@@ -15,6 +15,7 @@ import { ReviewsModule } from './reviews/reviews.module';
 import { ReviewCommentsModule } from './comments/review-comments.module';
 import { ModerationModule } from './moderation/moderation.module';
 import { MediaCommentsModule } from './media-comments/media-comments.module';
+import { PlaybackAdsModule } from './playback-ads/playback-ads.module';
 
 // Both delivery modes use the same catalog, accounts and library implementation.
 @Module({
@@ -33,6 +34,7 @@ import { MediaCommentsModule } from './media-comments/media-comments.module';
     MediaCommentsModule,
     ModerationModule,
     ProfileModule,
+    PlaybackAdsModule,
   ],
   providers: [AppLogger, ApiExceptionFilter],
   exports: [AppLogger, ApiExceptionFilter],

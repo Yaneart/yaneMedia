@@ -199,6 +199,7 @@ function fixture(
     if (!String(input).startsWith('http://127.0.0.1:45723')) {
       const url = String(input);
       expect(url).not.toContain('torrent-sessions');
+      if (url.endsWith('/playback/ads')) return Response.json({ data: null });
       if (url.includes('/continue-watching')) {
         if (init?.method === 'PUT') {
           const body = JSON.parse(init.body as string);
@@ -438,6 +439,11 @@ test.each([false, true])(
   async (animeMovie) => {
     fixture(animeMovie ? { animeMovie: true } : { movie: true });
     const player = await startLocal();
+    await waitFor(() =>
+      expect(
+        client.getQueriesData({ queryKey: ['playback-ads', 'guest'] }).map(([, data]) => data),
+      ).toContain(null),
+    );
     expect(player.navigation.select).toBeUndefined();
     expect(player.navigation.episodes).toBeUndefined();
     expect(player.navigation.seasons).toBeUndefined();

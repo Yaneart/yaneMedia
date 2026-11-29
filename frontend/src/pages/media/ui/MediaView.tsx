@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/entities/auth';
+import { playbackAdsQueryOptions } from '@/entities/playback-ads';
 import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import type { AnimeSeasonChainEntry, MediaDetails } from '@/entities/media';
 import {
@@ -864,6 +865,14 @@ export function MediaView({
       : retainedDirectPlayback !== null ||
         (sessionSourceMatches &&
           (!usesPlayerEpisodes || hasSameEpisode(sessionPlaybackEpisode, selectedPlaybackEpisode)));
+  const adConfigLaunchKey = localSelected
+    ? local.playback && local.snapshot
+      ? `local:${local.snapshot.sessionId}:${local.playback.fileRef}`
+      : null
+    : isPlayerStarted && selectedSource?.url && selectedSource.kind !== 'embed'
+      ? (mediaSession?.playbackKey ?? null)
+      : null;
+  useQuery(playbackAdsQueryOptions(accountKey, adConfigLaunchKey));
   const isSelectingSource =
     isInitialSourceSearch &&
     selectedPlaybackMode === null &&

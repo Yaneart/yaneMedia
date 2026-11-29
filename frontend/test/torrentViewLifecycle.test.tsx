@@ -144,7 +144,7 @@ test.each([`torrent:${id}`, 'local-torrent'])(
       ...playback,
       session: { mediaRef, sourceRef, state: 'paused', positionSeconds: 42, episode: null },
       startSession: (input: any) => {
-        playback = { ...playback, session: { ...input, state: 'playing' } };
+        playback = { ...playback, session: { ...input, state: 'playing', playbackKey: 'home-1' } };
       },
       endSession: () => {
         playback = { ...playback, session: null };
@@ -181,7 +181,11 @@ test.each([`torrent:${id}`, 'local-torrent'])(
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const key = torrentSessionQueryKeys.session(email, id);
     client.setQueryData(key, ready);
-    globalThis.fetch = mock(() => new Promise<Response>(() => {}));
+    globalThis.fetch = mock((url) =>
+      String(url).endsWith('/playback/ads')
+        ? Promise.resolve(Response.json({ data: null }))
+        : new Promise<Response>(() => {}),
+    );
     const tree = () => (
       <QueryClientProvider client={client}>
         <MemoryRouter>
@@ -232,6 +236,7 @@ test.each([`torrent:${id}`, 'local-torrent'])(
       expect(playback.session.sourceRef).toBe(`torrent:${id}`);
     }
     await waitFor(() => expect(players).toHaveLength(1));
+    await waitFor(() => expect(client.getQueryData(['playback-ads', email, 'home-1'])).toBeNull());
     expect(screen.queryByRole('heading', { name: 'В ролях' })).toBeNull();
     expect(screen.queryByText('Fallback actor')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Торрент', exact: true }));

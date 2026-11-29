@@ -219,6 +219,35 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
+test.each(['mp4', 'embed'] as const)(
+  'loads the ad configuration only for a confirmed native launch (%s)',
+  async (kind) => {
+    const config = {
+      videoUrls: ['https://fixture.test/advert.mp4', 'https://fixture.test/second.mp4'],
+      prerollEnabled: true,
+      midrollEnabled: false,
+      skipAfterSeconds: 8,
+      midrollIntervalMinutes: 30,
+    };
+    const fetchConfig = mock(async (url: string) =>
+      url.endsWith('/playback/ads') ? Response.json({ data: config }) : response(),
+    );
+    globalThis.fetch = fetchConfig as unknown as typeof fetch;
+    const { view, tree, client } = mount(kind);
+    expect(fetchConfig.mock.calls.some(([url]) => url.endsWith('/playback/ads'))).toBe(false);
+
+    playback = { ...playback, session: { ...playback.session, playbackKey: 'launch-1' } };
+    view.rerender(tree());
+    if (kind === 'mp4') {
+      await waitFor(() =>
+        expect(client.getQueryData(['playback-ads', 'guest', 'launch-1'])).toEqual(config),
+      );
+    } else {
+      expect(fetchConfig.mock.calls.some(([url]) => url.endsWith('/playback/ads'))).toBe(false);
+    }
+  },
+);
+
 test('menu confirms a fetched season only after success and keeps the same paused player', async () => {
   let release!: (response: Response) => void;
   globalThis.fetch = mock(

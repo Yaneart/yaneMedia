@@ -2,6 +2,7 @@ export interface AuthUser {
   displayName: string;
   email: string;
   createdAt: string;
+  canManagePlaybackAds?: true;
 }
 
 export interface RegisterPayload {

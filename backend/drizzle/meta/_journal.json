@@ -176,6 +176,20 @@
       "when": 1793200944340,
       "tag": "0024_torrent_timeline",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795937582536,
+      "tag": "0025_playback_ad_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1795938889594,
+      "tag": "0026_playback_ad_video_list",
+      "breakpoints": true
     }
   ]
 }

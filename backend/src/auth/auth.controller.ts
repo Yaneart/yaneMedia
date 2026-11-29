@@ -55,6 +55,7 @@ export class AuthController {
             displayName: user.displayName,
             email: user.email,
             createdAt: user.createdAt,
+            ...(user.role === 'admin' ? { canManagePlaybackAds: true } : {}),
           }
         : null,
     };

@@ -28,6 +28,7 @@ import {
   type IconProps,
 } from '@/shared';
 import { getProfileCountHint, isGeneratedProfileHandle } from '../model/profilePresentation';
+import { PlaybackAdsSettings } from './PlaybackAdsSettings';
 import { ProfileAvatarEditor } from './ProfileAvatarEditor';
 import { ProfileEditForm } from './ProfileEditForm';
 
@@ -121,10 +122,12 @@ function ProfileNavigation() {
 
 function PrivateProfileView({
   accountKey,
+  canManagePlaybackAds,
   profile,
   settings,
 }: {
   accountKey: string;
+  canManagePlaybackAds: boolean;
   profile: PrivateProfile;
   settings: import('@/entities/profile').ProfileSettings;
 }) {
@@ -212,6 +215,8 @@ function PrivateProfileView({
           </h2>
           <ThemeToggle />
         </section>
+
+        {canManagePlaybackAds && <PlaybackAdsSettings key={accountKey} accountKey={accountKey} />}
 
         <div className="grid gap-3 xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.85fr)] wide:gap-5">
           <ProfileEditForm
@@ -373,6 +378,7 @@ export function ProfilePage() {
   return (
     <PrivateProfileView
       accountKey={accountKey}
+      canManagePlaybackAds={state.user.canManagePlaybackAds === true}
       profile={query.data}
       settings={settingsQuery.data}
     />

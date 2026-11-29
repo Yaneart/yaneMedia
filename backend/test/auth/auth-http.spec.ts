@@ -235,7 +235,7 @@ describe('auth HTTP contract', () => {
     expect(findUserBySessionHash).not.toHaveBeenCalled();
   });
 
-  it('returns the current user for a valid session', async () => {
+  it('returns the current administrator with the ad management capability', async () => {
     const token = generateToken();
     findUserBySessionHash.mockResolvedValue({
       id,
@@ -256,6 +256,7 @@ describe('auth HTTP contract', () => {
           displayName: 'Artem',
           email: 'artem@example.com',
           createdAt: createdAt.toISOString(),
+          canManagePlaybackAds: true,
         },
       },
     });

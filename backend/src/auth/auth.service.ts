@@ -116,6 +116,7 @@ export class AuthService {
         displayName: user.displayName,
         email: user.email,
         createdAt: user.createdAt.toISOString(),
+        ...(user.role === 'admin' ? { canManagePlaybackAds: true } : {}),
       },
       token,
       expiresAt,
