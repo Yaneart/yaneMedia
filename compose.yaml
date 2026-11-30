@@ -100,6 +100,7 @@ services:
       DATABASE_URL: postgresql://yanemedia:yanemedia@postgres:5432/yanemedia
       MEDIA_ASSETS_ROOT: /app/storage/media-assets
       PROFILE_ASSETS_ROOT: /app/storage/profile-assets
+      PLAYBACK_AD_VIDEOS_ROOT: /app/storage/playback-ad-videos
       SESSION_TTL_DAYS: "30"
       TORRENT_STREAMING_ENABLED: "true"
       TORRSERVER_BASE_URL: http://torrserver:8090
@@ -115,6 +116,7 @@ services:
     volumes:
       - ./storage/media-assets:/app/storage/media-assets
       - ./storage/profile-assets:/app/storage/profile-assets
+      - ./storage/playback-ad-videos:/app/storage/playback-ad-videos
     depends_on:
       postgres:
         condition: service_healthy

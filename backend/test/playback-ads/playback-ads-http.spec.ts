@@ -5,6 +5,9 @@ import cookieParser from 'cookie-parser';
 import { type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { createHash, randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { AuthRepository } from '../../src/auth/auth.repository';
 import { SESSION_COOKIE_NAME } from '../../src/auth/session-cookie';
 import { AppConfigModule } from '../../src/config/config.module';
@@ -17,12 +20,17 @@ import { ApiResponseInterceptor } from '../../src/platform/http/api-response/api
   providers: [
     {
       provide: ConfigService,
-      useValue: new ConfigService({ FRONTEND_ORIGIN: 'http://localhost:5173' }),
+      useFactory: () =>
+        new ConfigService({
+          FRONTEND_ORIGIN: 'http://localhost:5173',
+          PLAYBACK_AD_VIDEOS_ROOT: videoRoot,
+        }),
     },
   ],
   exports: [ConfigService],
 })
 class TestConfigModule {}
+let videoRoot: string;
 
 describe('playback ads HTTP contract', () => {
   let app: INestApplication;
@@ -30,6 +38,7 @@ describe('playback ads HTTP contract', () => {
   let saved: PlaybackAdSettingsDto | undefined;
   const saveClips = jest.fn<void, [unknown]>();
   const writeEvent = jest.fn<void, [unknown[]]>();
+  const deleteImpressions = jest.fn<void, [ReturnType<PgDialect['sqlToQuery']>]>();
   const clipIds = (urls: string[]) =>
     urls.map((url) => createHash('sha256').update(url).digest('hex'));
   const findUserBySessionHash = jest.fn();
@@ -45,6 +54,7 @@ describe('playback ads HTTP contract', () => {
   const adminHeaders = { Cookie: cookie, 'X-YaneMedia-CSRF': '1' };
 
   beforeAll(async () => {
+    videoRoot = await mkdtemp(join(tmpdir(), 'yane-ad-video-test-'));
     const module = await Test.createTestingModule({ imports: [PlaybackAdsModule] })
       .overrideModule(AppConfigModule)
       .useModule(TestConfigModule)
@@ -71,6 +81,9 @@ describe('playback ads HTTP contract', () => {
               }),
             }),
           execute: (query: SQL) => writeEvent(new PgDialect().sqlToQuery(query).params),
+          delete: () => ({
+            where: (query: SQL) => deleteImpressions(new PgDialect().sqlToQuery(query)),
+          }),
         },
       })
       .compile();
@@ -87,10 +100,16 @@ describe('playback ads HTTP contract', () => {
     saved = undefined;
     saveClips.mockClear();
     writeEvent.mockClear();
+    deleteImpressions.mockClear();
     authorize('admin');
   });
 
-  afterAll(async () => app?.close());
+  afterAll(async () => {
+    await app?.close();
+    if (videoRoot && dirname(resolve(videoRoot)) === resolve(tmpdir())) {
+      await rm(videoRoot, { recursive: true });
+    }
+  });
 
   function authorize(role: 'user' | 'admin') {
     findUserBySessionHash.mockReset().mockResolvedValue({
@@ -146,6 +165,69 @@ describe('playback ads HTTP contract', () => {
     expect(saveClips.mock.calls[0]).toEqual(saveClips.mock.calls[1]);
   });
 
+  it('uploads an MP4 as admin, mixes it with a URL, and serves byte ranges anonymously', async () => {
+    const bytes = Buffer.from(
+      '000000106674797069736f6d00000000000000096d6f6f7601000000096d64617402',
+      'hex',
+    );
+    const upload = (headers: Record<string, string>, blob: Blob = new Blob([bytes])) => {
+      const body = new FormData();
+      body.append('name', 'Рекламный ролик.mp4');
+      body.append('video', blob, 'upload.mp4');
+      return fetch(`${baseUrl}/admin/playback-ads/videos`, { method: 'POST', headers, body });
+    };
+
+    expect((await upload({})).status).toBe(401);
+    expect((await upload({ Cookie: cookie })).status).toBe(403);
+    authorize('user');
+    expect((await upload(adminHeaders)).status).toBe(403);
+    authorize('admin');
+    expect((await upload(adminHeaders, new Blob(['fake MP4']))).status).toBe(415);
+    const uploaded = await upload(adminHeaders);
+    expect(uploaded.status).toBe(201);
+    const { data } = (await uploaded.json()) as { data: { videoUrl: string } };
+    const { videoUrl } = data;
+    expect(decodeURIComponent(videoUrl)).toMatch(/\/Рекламный ролик\.mp4$/);
+    expect(await (await upload(adminHeaders)).json()).toEqual({ data });
+    expect(
+      (await update({ ...settings, videoUrls: [videoUrl.replace(/[a-f0-9]{64}/, '0'.repeat(64))] }))
+        .status,
+    ).toBe(400);
+
+    const videoUrls = [...settings.videoUrls, videoUrl];
+    expect((await update({ ...settings, videoUrls })).status).toBe(200);
+    expect(await (await fetch(`${baseUrl}/playback/ads`)).json()).toMatchObject({
+      data: { videoUrls, clipIds: clipIds(videoUrls) },
+    });
+    const range = await fetch(baseUrl + videoUrl, { headers: { Range: 'bytes=4-7' } });
+    expect(range.status).toBe(206);
+    expect(range.headers.get('Content-Type')).toBe('video/mp4');
+    expect(range.headers.get('Content-Range')).toBe(`bytes 4-7/${bytes.length}`);
+    expect(await range.text()).toBe('ftyp');
+    expect(
+      (await fetch(baseUrl + videoUrl, { method: 'HEAD' })).headers.get('Content-Length'),
+    ).toBe(String(bytes.length));
+  });
+
+  it('saves optional destinations in queue order and can clear them', async () => {
+    const clickUrls = [null, 'https://advertiser.example/campaign'];
+    expect(await (await update({ ...settings, clickUrls })).json()).toEqual({
+      data: { ...settings, clickUrls },
+    });
+    expect(await (await fetch(`${baseUrl}/playback/ads`)).json()).toMatchObject({
+      data: { clickUrls, clipIds: clipIds(settings.videoUrls) },
+    });
+    expect(
+      await (await fetch(`${baseUrl}/admin/playback-ads`, { headers: adminHeaders })).json(),
+    ).toEqual({ data: { ...settings, clickUrls } });
+    expect(await (await update({ ...settings, clickUrls: [null, null] })).json()).toEqual({
+      data: settings,
+    });
+    expect(await (await fetch(`${baseUrl}/playback/ads`)).json()).not.toHaveProperty(
+      'data.clickUrls',
+    );
+  });
+
   it('accepts anonymous events with strict fields and restricts the report to administrators', async () => {
     const [clipId] = clipIds(settings.videoUrls);
     const impressionId = randomUUID();
@@ -176,6 +258,35 @@ describe('playback ads HTTP contract', () => {
     expect((await fetch(report, { headers: adminHeaders })).status).toBe(403);
   });
 
+  it('clears impressions for one clip and placement with admin and CSRF protection', async () => {
+    const [clipId] = clipIds(settings.videoUrls);
+    const remove = (
+      id: string,
+      placement: string,
+      headers: Record<string, string> = adminHeaders,
+    ) =>
+      fetch(`${baseUrl}/admin/playback-ads/statistics/${id}/${placement}`, {
+        method: 'DELETE',
+        headers,
+      });
+
+    expect((await remove(clipId, 'midroll', {})).status).toBe(401);
+    expect((await remove(clipId, 'midroll', { Cookie: cookie })).status).toBe(403);
+    expect((await remove('invalid', 'midroll')).status).toBe(400);
+    expect((await remove(clipId, 'invalid')).status).toBe(400);
+    authorize('user');
+    expect((await remove(clipId, 'midroll')).status).toBe(403);
+    expect(deleteImpressions).not.toHaveBeenCalled();
+    authorize('admin');
+    const response = await remove(clipId, 'midroll');
+    expect(response.status).toBe(204);
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expect(deleteImpressions).toHaveBeenCalledTimes(1);
+    const [[query]] = deleteImpressions.mock.calls;
+    expect(query.sql).toMatch(/"clip_id" = \$1 and .*"placement" = \$2/);
+    expect(query.params).toEqual([clipId, 'midroll']);
+  });
+
   it('requires an administrator and CSRF protection', async () => {
     expect((await update(settings, {})).status).toBe(401);
     expect((await update(settings, { Cookie: cookie })).status).toBe(403);
@@ -200,6 +311,11 @@ describe('playback ads HTTP contract', () => {
     { videoUrls: [] },
     { videoUrls: null },
     { videoUrls: undefined },
+    { clickUrls: null },
+    { clickUrls: ['https://advertiser.example'] },
+    { clickUrls: [null, 42] },
+    { clickUrls: [null, 'https://person:secret@advertiser.example'] },
+    { clickUrls: ['javascript:alert(1)', null] },
     { skipAfterSeconds: 1.5 },
     { skipAfterSeconds: -1 },
     { midrollIntervalMinutes: 0 },

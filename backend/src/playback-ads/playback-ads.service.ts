@@ -1,13 +1,15 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { asc, eq, getTableColumns, sql } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
 import { playbackAdSettings } from './playback-ad-settings.entity';
 import { playbackAdClips, playbackAdImpressions } from './playback-ad-statistics.entity';
+import { PlaybackAdVideoStore } from './playback-ad-video.store';
 import type {
   ActivePlaybackAdsDto,
   PlaybackAdEventDto,
   PlaybackAdSettingsDto,
+  PlaybackAdStatisticsParamsDto,
 } from './playback-ads.dto';
 
 const defaults: PlaybackAdSettingsDto = {
@@ -25,7 +27,7 @@ function clipId(videoUrl: string) {
   return createHash('sha256').update(videoUrl).digest('hex');
 }
 
-function normalizeVideoUrl(input: string): string {
+function normalizeHttpsUrl(input: string, message: string): string {
   const value = input.trim();
   const url = URL.parse(value);
   if (
@@ -35,21 +37,42 @@ function normalizeVideoUrl(input: string): string {
     url.username ||
     url.password
   ) {
-    throw new BadRequestException('Укажите прямую HTTPS-ссылку на рекламное видео.');
+    throw new BadRequestException(message);
   }
   return value;
 }
 
+function normalizeClickUrls(input: PlaybackAdSettingsDto): (string | null)[] | undefined {
+  if (input.clickUrls === undefined) return;
+  if (input.clickUrls.length !== input.videoUrls.length) {
+    throw new BadRequestException(
+      'Для каждого ролика укажите ссылку для перехода или оставьте поле пустым.',
+    );
+  }
+  const message = 'Укажите HTTPS-ссылку для перехода по рекламе.';
+  const urls = input.clickUrls.map((url) => {
+    if (url === null) return null;
+    if (typeof url !== 'string' || url.length > 4096) throw new BadRequestException(message);
+    return normalizeHttpsUrl(url, message);
+  });
+  return urls.some(Boolean) ? urls : undefined;
+}
+
 @Injectable()
 export class PlaybackAdsService {
-  constructor(private readonly database: DatabaseService) {}
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly videos: PlaybackAdVideoStore,
+  ) {}
 
   async getSettings(): Promise<PlaybackAdSettingsDto> {
     const [settings] = await this.database.db
       .select(settingsColumns)
       .from(playbackAdSettings)
       .limit(1);
-    return settings ?? defaults;
+    if (!settings) return defaults;
+    const { clickUrls, ...config } = settings;
+    return clickUrls ? { ...config, clickUrls } : config;
   }
 
   async getActiveConfig(): Promise<ActivePlaybackAdsDto | null> {
@@ -96,8 +119,31 @@ export class PlaybackAdsService {
       .orderBy(asc(playbackAdClips.videoUrl), asc(placement));
   }
 
+  async deleteStatistics({ clipId, placement }: PlaybackAdStatisticsParamsDto): Promise<void> {
+    await this.database.db
+      .delete(playbackAdImpressions)
+      .where(
+        and(
+          eq(playbackAdImpressions.clipId, clipId),
+          eq(playbackAdImpressions.placement, placement),
+        ),
+      );
+  }
+
   async saveSettings(input: PlaybackAdSettingsDto): Promise<PlaybackAdSettingsDto> {
-    const videoUrls = input.videoUrls.map(normalizeVideoUrl);
+    const videoUrls: string[] = [];
+    for (const inputUrl of input.videoUrls) {
+      const url = inputUrl.trim();
+      if (url.startsWith('/')) {
+        if (!(await this.videos.hasUrl(url))) {
+          throw new BadRequestException('Загруженный ролик не найден. Выберите файл заново.');
+        }
+        videoUrls.push(url);
+      } else {
+        videoUrls.push(normalizeHttpsUrl(url, 'Укажите прямую HTTPS-ссылку на рекламное видео.'));
+      }
+    }
+    const clickUrls = normalizeClickUrls(input);
     if (input.enabled && videoUrls.length === 0) {
       throw new BadRequestException('Добавьте хотя бы один рекламный ролик.');
     }
@@ -105,7 +151,8 @@ export class PlaybackAdsService {
       throw new BadRequestException('Выберите хотя бы один режим показа.');
     }
 
-    const settings = { ...input, videoUrls };
+    const settings = { ...input, videoUrls, clickUrls };
+    const saved = { ...settings, clickUrls: clickUrls ?? null };
     await this.database.db.transaction(async (tx) => {
       if (videoUrls.length > 0) {
         await tx
@@ -117,8 +164,8 @@ export class PlaybackAdsService {
       }
       await tx
         .insert(playbackAdSettings)
-        .values({ id: 1, ...settings })
-        .onConflictDoUpdate({ target: id, set: settings });
+        .values({ id: 1, ...saved })
+        .onConflictDoUpdate({ target: id, set: saved });
     });
     return settings;
   }

@@ -10,7 +10,7 @@
         "@tanstack/react-query": "^5.102.8",
         "@tanstack/react-query-persist-client": "5.102.8",
         "@tanstack/react-virtual": "3.14.24",
-        "@yaneart/yaneplayer": "0.1.26",
+        "@yaneart/yaneplayer": "0.1.27",
         "react": "^19.2.8",
         "react-dom": "^19.2.8",
         "react-router": "^8.3.0",
@@ -34,6 +34,9 @@
         "vite": "^8.2.0",
       },
     },
+  },
+  "patchedDependencies": {
+    "@yaneart/yaneplayer@0.1.27": "patches/@yaneart%2Fyaneplayer@0.1.27.patch",
   },
   "packages": {
     "@babel/code-frame": ["@babel/code-frame@7.29.7", "", { "dependencies": { "@babel/helper-validator-identifier": "^7.29.7", "js-tokens": "^4.0.0", "picocolors": "^1.1.1" } }, "sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw=="],
@@ -240,7 +243,7 @@
 
     "@vitejs/plugin-react": ["@vitejs/plugin-react@6.0.5", "", { "dependencies": { "@rolldown/pluginutils": "^1.0.1" }, "peerDependencies": { "@rolldown/plugin-babel": "^0.1.7 || ^0.2.0", "babel-plugin-react-compiler": "^1.0.0", "vite": "^8.0.0" }, "optionalPeers": ["@rolldown/plugin-babel", "babel-plugin-react-compiler"] }, "sha512-BOVzne/NL162sMdResB25mUv+vWMF5NoAjNf09TeGlE7ZpszZWSD3winycicLJw72yeVsoCn/2kOhEuCvEShMA=="],
 
-    "@yaneart/yaneplayer": ["@yaneart/yaneplayer@0.1.26", "", {}, "sha512-Z598gowqKljvkfKB6Z6xH7OtfVpYHV42c1qstAy5ltVRZ/sw56bVy7uJMdrphRuykVnhUWnRnE38+LM5wUhK7w=="],
+    "@yaneart/yaneplayer": ["@yaneart/yaneplayer@0.1.27", "", {}, "sha512-2lEV0B6hRQ/3knc5Warvtd6Kwe0tfoxVQ56BEJpVExEHaCS67CPITIxB9BHPvC1JgFv3mF2COvFTjBQxiKh4aA=="],
 
     "ansi-regex": ["ansi-regex@5.0.1", "", {}, "sha512-quJQXlTSUGL2LH9SUXo8VwsY4soanhgo6LNSm84E1LBcE8s3O0wpdiRzyR9z/ZZJMlMWv37qOOb9pdJlMUEKFQ=="],
 

@@ -7,6 +7,7 @@ export const playbackAdSettings = pgTable(
     id: integer('id').primaryKey(),
     enabled: boolean('enabled').notNull(),
     videoUrls: text('video_urls').array().notNull(),
+    clickUrls: text('click_urls').array().$type<(string | null)[]>(),
     prerollEnabled: boolean('preroll_enabled').notNull(),
     midrollEnabled: boolean('midroll_enabled').notNull(),
     skipAfterSeconds: integer('skip_after_seconds').notNull(),

@@ -1,56 +1,142 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type SubmitEvent } from 'react';
+import { useRef, useState, type ComponentPropsWithoutRef, type SubmitEvent } from 'react';
 import {
   adminPlaybackAdsQueryOptions,
   adminPlaybackAdStatisticsQueryOptions,
+  deletePlaybackAdStatistics,
+  PLAYBACK_AD_VIDEO_MAX_BYTES,
   savePlaybackAdSettings,
+  uploadedAdVideoName,
+  uploadPlaybackAdVideo,
+  type PlaybackAdSettings,
 } from '@/entities/playback-ads';
 import { Button, Input } from '@/shared';
 import { ApiClientError } from '@/shared/api';
 
+function AdSwitch({
+  label,
+  ...props
+}: Pick<ComponentPropsWithoutRef<'input'>, 'name' | 'checked' | 'defaultChecked' | 'onChange'> & {
+  label: string;
+}) {
+  return (
+    <label className="inline-flex min-h-8 cursor-pointer items-center gap-2 text-sm">
+      <input {...props} type="checkbox" role="switch" className="peer sr-only" />
+      <span
+        aria-hidden="true"
+        className="relative h-5 w-9 shrink-0 rounded-full border border-text-secondary bg-control transition-colors after:absolute after:top-0.5 after:left-0.5 after:size-3.5 after:rounded-full after:bg-text-secondary after:transition-transform peer-checked:border-action peer-checked:bg-action peer-checked:after:translate-x-4 peer-checked:after:bg-action-text peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-action peer-disabled:opacity-50 motion-reduce:transition-none motion-reduce:after:transition-none"
+      />
+      {label}
+    </label>
+  );
+}
+
 function PlaybackAdStatistics({ accountKey }: { accountKey: string }) {
-  const report = useQuery(adminPlaybackAdStatisticsQueryOptions(accountKey));
+  const queryClient = useQueryClient();
+  const options = adminPlaybackAdStatisticsQueryOptions(accountKey);
+  const report = useQuery(options);
+  const remove = useMutation({
+    mutationFn: deletePlaybackAdStatistics,
+    onSuccess: async (_, { clipId, placement }) => {
+      await queryClient.cancelQueries({ queryKey: options.queryKey });
+      queryClient.setQueryData(options.queryKey, (rows) =>
+        rows?.filter((row) => row.clipId !== clipId || row.placement !== placement),
+      );
+      await queryClient.invalidateQueries({ queryKey: options.queryKey });
+    },
+  });
   return (
     <div className="space-y-2 border-t border-border pt-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">Статистика роликов за всё время</h3>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h3 className="text-sm font-semibold">Статистика роликов</h3>
+          {remove.isSuccess && (
+            <p role="status" className="text-xs text-text-secondary">
+              Статистика удалена.
+            </p>
+          )}
+        </div>
         <Button
           size="small"
           variant="secondary"
-          disabled={report.isFetching}
+          aria-label="Обновить статистику"
+          disabled={report.isFetching || remove.isPending}
           onClick={() => void report.refetch()}
         >
-          Обновить статистику
+          Обновить
         </Button>
       </div>
       {report.isError && <p role="alert">Не удалось обновить статистику роликов.</p>}
+      {remove.isError && (
+        <p role="alert" className="text-error">
+          Не удалось удалить статистику.
+        </p>
+      )}
       {report.isPending && <p role="status">Загрузка статистики…</p>}
       {report.data?.length === 0 && <p>Событий по роликам пока нет.</p>}
       {!!report.data?.length && (
         <div className="overflow-x-auto">
-          <table aria-label="Статистика роликов" className="w-full text-left text-sm">
+          <table aria-label="Статистика роликов" className="w-full table-auto text-left text-sm">
             <thead>
               <tr>
-                {['Ролик', 'Показ', 'Старты', 'Пропуски', 'Досмотры', 'Ошибки'].map((label) => (
-                  <th key={label} scope="col" className="p-2">
+                <th scope="col" className="min-w-32 p-2 sm:w-[35%]">
+                  Ролик
+                </th>
+                {['Показ', 'Старты', 'Пропуски', 'Досмотры', 'Ошибки'].map((label) => (
+                  <th key={label} scope="col" className="p-2 text-center">
                     {label}
                   </th>
                 ))}
+                <th scope="col" className="sr-only">
+                  Действия
+                </th>
               </tr>
             </thead>
             <tbody>
-              {report.data.map((row) => (
-                <tr key={`${row.clipId}:${row.placement}`} className="border-t border-border">
-                  <th scope="row" className="min-w-36 break-all p-2 font-normal">
-                    {row.videoUrl}
-                  </th>
-                  <td className="p-2">{row.placement === 'preroll' ? 'Преролл' : 'Мидролл'}</td>
-                  <td className="p-2 tabular-nums">{row.starts}</td>
-                  <td className="p-2 tabular-nums">{row.skips}</td>
-                  <td className="p-2 tabular-nums">{row.completions}</td>
-                  <td className="p-2 tabular-nums">{row.errors}</td>
-                </tr>
-              ))}
+              {report.data.map((row) => {
+                const url = URL.canParse(row.videoUrl) ? new URL(row.videoUrl) : null;
+                const name =
+                  uploadedAdVideoName(row.videoUrl) ??
+                  url?.pathname.split('/').filter(Boolean).at(-1) ??
+                  row.videoUrl;
+                const placement = row.placement === 'preroll' ? 'Преролл' : 'Мидролл';
+                return (
+                  <tr key={`${row.clipId}:${row.placement}`} className="border-t border-border">
+                    <th scope="row" className="p-2 font-normal" title={row.videoUrl}>
+                      <span className="block max-w-40 truncate sm:max-w-64">{name}</span>
+                      {url && (
+                        <span className="block max-w-40 truncate text-xs text-text-secondary sm:max-w-64">
+                          {url.host}
+                        </span>
+                      )}
+                    </th>
+                    <td className="p-2 text-center">{placement}</td>
+                    <td className="p-2 text-center tabular-nums">{row.starts}</td>
+                    <td className="p-2 text-center tabular-nums">{row.skips}</td>
+                    <td className="p-2 text-center tabular-nums">{row.completions}</td>
+                    <td className="p-2 text-center tabular-nums">{row.errors}</td>
+                    <td className="p-1 text-right">
+                      <Button
+                        size="small"
+                        variant="ghost"
+                        aria-label={`Удалить статистику: ${name}, ${placement}`}
+                        disabled={remove.isPending}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `Удалить статистику «${placement}» для ролика?\n${row.videoUrl}\n\nНастройки очереди сохранятся. Новые события продолжат учитываться.`,
+                            )
+                          ) {
+                            remove.mutate(row);
+                          }
+                        }}
+                      >
+                        Удалить
+                      </Button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -59,25 +145,50 @@ function PlaybackAdStatistics({ accountKey }: { accountKey: string }) {
   );
 }
 
+type AdClip = { videoUrl: string; clickUrl: string; file?: File };
+
 export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
   const queryClient = useQueryClient();
   const options = adminPlaybackAdsQueryOptions(accountKey);
   const query = useQuery(options);
   const [enabled, setEnabled] = useState<boolean>();
-  const [editedUrls, setEditedUrls] = useState<string[]>();
+  const [editedClips, setEditedClips] = useState<AdClip[]>();
+  const [fileError, setFileError] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
   const save = useMutation({
-    mutationFn: savePlaybackAdSettings,
-    onSuccess: (settings) => queryClient.setQueryData(options.queryKey, settings),
+    mutationFn: async ({
+      fields,
+      clips,
+    }: {
+      fields: Omit<PlaybackAdSettings, 'videoUrls'>;
+      clips: AdClip[];
+    }) => {
+      const videoUrls = [];
+      for (const clip of clips) {
+        videoUrls.push(clip.file ? await uploadPlaybackAdVideo(clip.file) : clip.videoUrl.trim());
+      }
+      return savePlaybackAdSettings({ ...fields, videoUrls });
+    },
+    onSuccess: (settings) => {
+      queryClient.setQueryData(options.queryKey, settings);
+      setEditedClips(undefined);
+    },
   });
 
   const settings = query.data;
-  const videoUrls = editedUrls ?? settings?.videoUrls ?? [];
+  const clips =
+    editedClips ??
+    settings?.videoUrls.map((videoUrl, index) => ({
+      videoUrl,
+      clickUrl: settings.clickUrls?.[index] ?? '',
+    })) ??
+    [];
 
   const moveVideo = (index: number, offset: -1 | 1) => {
-    const next = [...videoUrls];
+    const next = [...clips];
     const target = index + offset;
     [next[index], next[target]] = [next[target]!, next[index]!];
-    setEditedUrls(next);
+    setEditedClips(next);
     save.reset();
   };
 
@@ -85,12 +196,15 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     save.mutate({
-      enabled: fields.has('enabled'),
-      videoUrls: videoUrls.map((url) => url.trim()),
-      prerollEnabled: fields.has('prerollEnabled'),
-      midrollEnabled: fields.has('midrollEnabled'),
-      skipAfterSeconds: Number(fields.get('skipAfterSeconds')),
-      midrollIntervalMinutes: Number(fields.get('midrollIntervalMinutes')),
+      clips,
+      fields: {
+        enabled: fields.has('enabled'),
+        clickUrls: clips.map(({ clickUrl }) => clickUrl.trim() || null),
+        prerollEnabled: fields.has('prerollEnabled'),
+        midrollEnabled: fields.has('midrollEnabled'),
+        skipAfterSeconds: Number(fields.get('skipAfterSeconds')),
+        midrollIntervalMinutes: Number(fields.get('midrollIntervalMinutes')),
+      },
     });
   };
 
@@ -109,55 +223,134 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
   return (
     <section
       aria-labelledby="playback-ads-heading"
-      className="space-y-3 rounded-card border border-border bg-surface/40 p-3 sm:p-4"
+      className="min-w-0 space-y-3 rounded-card border border-border bg-surface/40 p-3 sm:p-4"
     >
       <h2 id="playback-ads-heading" className="text-heading text-text-primary">
         Реклама в плеере
       </h2>
       {settings ? (
-        <form className="max-w-2xl space-y-3" onSubmit={submit} onChange={() => save.reset()}>
-          <fieldset className="space-y-3" disabled={save.isPending}>
-            <label className="flex min-h-10 items-center gap-2 text-sm font-semibold">
-              <input
-                type="checkbox"
-                name="enabled"
-                checked={adsEnabled}
-                onChange={(event) => setEnabled(event.currentTarget.checked)}
-                className="size-4 accent-action"
-              />
-              Показывать рекламу
-            </label>
-            <div hidden={!adsEnabled}>
-              <div className="flex flex-wrap gap-x-5 gap-y-2">
-                {switches.map(({ name, label, checked }) => (
-                  <label key={name} className="flex min-h-10 items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      name={name}
-                      defaultChecked={checked}
-                      className="size-4 accent-action"
-                    />
-                    {label}
-                  </label>
-                ))}
+        <form className="space-y-3" onSubmit={submit} onChange={() => save.reset()}>
+          <fieldset className="min-w-0 space-y-3" disabled={save.isPending}>
+            <div className="space-y-2 rounded-control border border-border p-3">
+              <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
+                <div className="pb-1 font-semibold">
+                  <AdSwitch
+                    name="enabled"
+                    label="Показывать рекламу"
+                    checked={adsEnabled}
+                    onChange={(event) => setEnabled(event.currentTarget.checked)}
+                  />
+                </div>
+                <div className="grid w-full max-w-72 grid-cols-2 items-end gap-2">
+                  <Input
+                    name="skipAfterSeconds"
+                    type="number"
+                    label="До пропуска, с"
+                    required
+                    min={0}
+                    max={3600}
+                    defaultValue={settings.skipAfterSeconds}
+                  />
+                  <Input
+                    name="midrollIntervalMinutes"
+                    type="number"
+                    label="Интервал, мин"
+                    required
+                    min={1}
+                    max={1440}
+                    defaultValue={settings.midrollIntervalMinutes}
+                  />
+                </div>
+              </div>
+              <div hidden={!adsEnabled}>
+                <div className="flex flex-wrap gap-x-4 gap-y-1">
+                  {switches.map(({ name, label, checked }) => (
+                    <AdSwitch key={name} name={name} label={label} defaultChecked={checked} />
+                  ))}
+                </div>
               </div>
             </div>
             <div className="space-y-2">
-              {videoUrls.map((url, index) => (
-                <div key={index} className="rounded-control border border-border p-3">
-                  <Input
-                    type="url"
-                    label={`Ролик ${index + 1} · HTTPS-ссылка на MP4`}
-                    required
-                    maxLength={4096}
-                    value={url}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold">Очередь роликов</h3>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    size="small"
+                    variant="secondary"
+                    onClick={() => {
+                      setEditedClips([...clips, { videoUrl: '', clickUrl: '' }]);
+                      save.reset();
+                    }}
+                  >
+                    Добавить ссылку
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="secondary"
+                    onClick={() => fileInput.current?.click()}
+                  >
+                    Выбрать MP4
+                  </Button>
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    accept=".mp4,video/mp4"
+                    aria-label="Выбрать MP4 с компьютера"
+                    hidden
                     onChange={(event) => {
-                      const next = [...videoUrls];
-                      next[index] = event.currentTarget.value;
-                      setEditedUrls(next);
+                      const file = event.currentTarget.files?.[0];
+                      event.currentTarget.value = '';
+                      if (!file) return;
+                      if (
+                        !/\.mp4$/i.test(file.name) ||
+                        !file.size ||
+                        file.size > PLAYBACK_AD_VIDEO_MAX_BYTES
+                      ) {
+                        setFileError('Выберите файл MP4 размером до 50 МБ.');
+                        return;
+                      }
+                      setFileError('');
+                      setEditedClips([...clips, { videoUrl: '', clickUrl: '', file }]);
                     }}
                   />
-                  <div className="mt-2 flex flex-wrap gap-2">
+                </div>
+              </div>
+              {fileError && (
+                <p role="alert" className="text-error">
+                  {fileError}
+                </p>
+              )}
+              {clips.length === 0 && <p className="text-sm text-text-secondary">Очередь пуста.</p>}
+              {clips.map((clip, index) => (
+                <div
+                  key={index}
+                  className="grid items-end gap-2 rounded-control border border-border p-2 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+                >
+                  <Input
+                    type={clip.file || uploadedAdVideoName(clip.videoUrl) ? 'text' : 'url'}
+                    label={`Ролик ${index + 1} · MP4`}
+                    required
+                    maxLength={4096}
+                    readOnly={!!clip.file || uploadedAdVideoName(clip.videoUrl) !== null}
+                    value={clip.file?.name ?? uploadedAdVideoName(clip.videoUrl) ?? clip.videoUrl}
+                    onChange={(event) => {
+                      const next = [...clips];
+                      next[index] = { ...clip, videoUrl: event.currentTarget.value };
+                      setEditedClips(next);
+                    }}
+                  />
+                  <Input
+                    type="url"
+                    label="Ссылка рекламодателя"
+                    maxLength={4096}
+                    value={clip.clickUrl}
+                    onChange={(event) => {
+                      const next = [...clips];
+                      next[index] = { ...clip, clickUrl: event.currentTarget.value };
+                      setEditedClips(next);
+                    }}
+                  />
+                  <div className="flex flex-wrap items-center gap-1 sm:col-span-2 xl:col-span-1 xl:mb-1">
                     <Button
                       size="small"
                       variant="secondary"
@@ -171,7 +364,7 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
                       size="small"
                       variant="secondary"
                       aria-label={`Опустить ролик ${index + 1}`}
-                      disabled={index === videoUrls.length - 1}
+                      disabled={index === clips.length - 1}
                       onClick={() => moveVideo(index, 1)}
                     >
                       Ниже
@@ -181,7 +374,7 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
                       variant="ghost"
                       aria-label={`Удалить ролик ${index + 1}`}
                       onClick={() => {
-                        setEditedUrls(videoUrls.filter((_, position) => position !== index));
+                        setEditedClips(clips.filter((_, position) => position !== index));
                         save.reset();
                       }}
                     >
@@ -190,44 +383,23 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
                   </div>
                 </div>
               ))}
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setEditedUrls([...videoUrls, '']);
-                  save.reset();
-                }}
-              >
-                Добавить ролик
-              </Button>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Input
-                name="skipAfterSeconds"
-                type="number"
-                label="До пропуска, секунд"
-                required
-                min={0}
-                max={3600}
-                defaultValue={settings.skipAfterSeconds}
-              />
-              <Input
-                name="midrollIntervalMinutes"
-                type="number"
-                label="Интервал во время просмотра, минут"
-                required
-                min={1}
-                max={1440}
-                defaultValue={settings.midrollIntervalMinutes}
-              />
-            </div>
-            <Button type="submit">{save.isPending ? 'Сохранение…' : 'Сохранить настройки'}</Button>
+            <Button type="submit" size="small">
+              {save.isPending
+                ? clips.some((clip) => clip.file)
+                  ? 'Загрузка и сохранение…'
+                  : 'Сохранение…'
+                : 'Сохранить настройки'}
+            </Button>
           </fieldset>
           {save.isSuccess && <p role="status">Настройки сохранены.</p>}
           {save.isError && (
             <p role="alert" className="text-error">
-              {save.error instanceof ApiClientError && save.error.status < 500
-                ? save.error.message
-                : 'Не удалось сохранить настройки рекламы.'}
+              {save.error instanceof ApiClientError && save.error.status === 413
+                ? 'Выберите файл MP4 размером до 50 МБ.'
+                : save.error instanceof ApiClientError && save.error.status < 500
+                  ? save.error.message
+                  : 'Не удалось сохранить настройки рекламы.'}
             </p>
           )}
         </form>

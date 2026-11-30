@@ -431,8 +431,8 @@
   border-color: color-mix(in srgb, var(--playback-source-accent) 36%, transparent);
 }
 
-/* The package owns the appearance; the app only sizes the player. */
 .media-video-player {
+  --yp-font-family: var(--font-sans);
   display: block;
   width: 100%;
   height: 100%;

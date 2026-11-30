@@ -862,11 +862,18 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
             : (retainedPosition ?? props.initialPositionSeconds),
       };
       initializingRef.current = initial;
+      // Let HLS start at its first decodable frame when the timestamp at the
+      // beginning of a continuous Home stream is already ahead of zero.
+      const startAtFirstFrame =
+        timeline?.timeline.continuous &&
+        timeline.timeline.absoluteAnchorSeconds === 0 &&
+        timeline.timeline.mediaAnchorSeconds > 0 &&
+        initial.position === 0;
       const statistics = adBreak ? createAdStatistics('preroll', props.playbackAds?.clipIds) : null;
       adStatisticsRef.current = statistics;
       void player
         .setSource(descriptor, {
-          positionSeconds: initial.position,
+          ...(startAtFirstFrame ? {} : { positionSeconds: initial.position }),
           intent: current?.intent ?? localIntent ?? (props.shouldAutoPlay ? 'playing' : 'paused'),
           ...(timeline || local ? { trackPreferences: { text: null } } : {}),
           ...(adBreak ? { adBreak } : {}),

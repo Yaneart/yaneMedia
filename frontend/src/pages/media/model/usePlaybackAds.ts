@@ -3,9 +3,11 @@ import { useId, useMemo, useRef, useState } from 'react';
 import {
   createMidrollClock,
   playbackAdsQueryOptions,
+  uploadedAdVideoName,
   type PlaybackAds,
 } from '@/entities/playback-ads';
 import type { PlaybackEpisodeSelection } from '@/entities/playback';
+import { createApiUrl } from '@/shared/api';
 
 type ViewPlayback = {
   episode: PlaybackEpisodeSelection | null;
@@ -58,7 +60,15 @@ export function usePlaybackAds(accountKey: string, playback: ViewPlayback | null
   const settings = config.data;
   const adBreak =
     settings && settings.videoUrls.length > 0
-      ? { videoUrls: settings.videoUrls, skipAfterSeconds: settings.skipAfterSeconds }
+      ? {
+          videoUrls: settings.videoUrls.map((url) =>
+            uploadedAdVideoName(url) === null
+              ? url
+              : new URL(createApiUrl(url), window.location.href).href,
+          ),
+          ...(settings.clickUrls ? { clickUrls: settings.clickUrls } : {}),
+          skipAfterSeconds: settings.skipAfterSeconds,
+        }
       : null;
   return {
     playbackAds:

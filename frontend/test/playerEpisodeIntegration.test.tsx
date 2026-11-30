@@ -251,6 +251,7 @@ test.each(['mp4', 'embed'] as const)(
   async (kind) => {
     const config = {
       videoUrls: ['https://fixture.test/advert.mp4', 'https://fixture.test/second.mp4'],
+      clickUrls: [null, 'https://advertiser.test/campaign'],
       prerollEnabled: true,
       midrollEnabled: false,
       skipAfterSeconds: 8,
@@ -269,6 +270,7 @@ test.each(['mp4', 'embed'] as const)(
       await waitFor(() =>
         expect(player()?.options?.adBreak).toEqual({
           videoUrls: config.videoUrls,
+          clickUrls: config.clickUrls,
           skipAfterSeconds: 8,
         }),
       );
@@ -325,12 +327,9 @@ test('loads one preroll per episode launch and checks again after reopening the 
 });
 
 test('preroll reports each clip event with its stable clip and impression identifiers', async () => {
+  const uploaded = `/playback/ads/videos/${'a'.repeat(64)}/skip.mp4`;
   const config = {
-    videoUrls: [
-      'https://fixture.test/skip.mp4',
-      'https://fixture.test/full.mp4',
-      'https://fixture.test/error.mp4',
-    ],
+    videoUrls: [uploaded, 'https://fixture.test/full.mp4', 'https://fixture.test/error.mp4'],
     clipIds: ['a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64)],
     skipAfterSeconds: 0,
     prerollEnabled: true,
@@ -351,7 +350,12 @@ test('preroll reports each clip event with its stable clip and impression identi
     element.options = options;
     await new Promise<void>((resolve) => (finish = resolve));
   });
-  await waitFor(() => expect(element.options?.adBreak?.videoUrls).toEqual(config.videoUrls));
+  await waitFor(() =>
+    expect(element.options?.adBreak?.videoUrls).toEqual([
+      `http://localhost:3000/api/v1${uploaded}`,
+      ...config.videoUrls.slice(1),
+    ]),
+  );
   await act(async () => {
     element.emitAd('adstart', 0, 3);
     element.emitAd('adskip', 0, 3);
@@ -375,7 +379,11 @@ test('preroll reports each clip event with its stable clip and impression identi
 });
 
 test('midroll works independently, excludes ad time and starts a new interval in the next episode', async () => {
-  const adBreak = { videoUrls: ['https://fixture.test/ad.mp4'], skipAfterSeconds: 8 };
+  const adBreak = {
+    videoUrls: ['https://fixture.test/ad.mp4'],
+    clickUrls: ['https://advertiser.test/campaign'],
+    skipAfterSeconds: 8,
+  };
   const config = {
     ...adBreak,
     clipIds: ['a'.repeat(64)],

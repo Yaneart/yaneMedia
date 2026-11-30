@@ -1287,6 +1287,53 @@ describe('torrent player adapter contract', () => {
     view.unmount();
   });
 
+  test.each([
+    [0, undefined],
+    [42, 42],
+  ])('starts a continuous Home stream at %s with the appropriate seek', async (position, seek) => {
+    const noop = () => {};
+    render(
+      <MediaVideoRenderer
+        source={{
+          sourceRef: `torrent:${id}`,
+          kind: 'hls',
+          provider: 'torrent',
+          label: 'Torrent',
+          url: `http://localhost:3000/api/v1/torrent-sessions/${id}/hls/master.m3u8`,
+          availability: 'available',
+          browserSupported: true,
+        }}
+        mediaTitle="Fixture"
+        shouldAutoPlay
+        initialPositionSeconds={position}
+        torrentTimeline={{
+          generation: 1,
+          startPositionSeconds: position,
+          timeline: {
+            continuous: true,
+            absoluteAnchorSeconds: 0,
+            mediaAnchorSeconds: 0.083333,
+            windowEndSeconds: 120,
+          },
+          playbackRates: [1],
+          durationSeconds: 1200,
+          audioTracks: [],
+          selectedAudioTrackRef: 'audio',
+          onReplace: async () => {
+            throw new Error('Unexpected AV replacement');
+          },
+        }}
+        onReady={noop}
+        onError={noop}
+        onProgress={noop}
+        onPlay={noop}
+        onPause={noop}
+      />,
+    );
+    await act(async () => {});
+    expect(players[0]!.options.positionSeconds).toBe(seek);
+  });
+
   test('maps authenticated HLS and absolute progress, ignores pending/stale events and disconnects', async () => {
     const progress = mock(() => {}),
       ready = mock(() => {}),

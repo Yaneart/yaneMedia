@@ -1,0 +1,1 @@
+ALTER TABLE "playback_ad_settings" ADD COLUMN "click_urls" text[];

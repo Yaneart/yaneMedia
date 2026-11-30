@@ -9,6 +9,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 import { playbackAdOutcomes, playbackAdPlacements } from './playback-ad-statistics.entity';
 
@@ -20,6 +21,10 @@ export class PlaybackAdSettingsDto {
   @IsString({ each: true })
   @MaxLength(4096, { each: true })
   videoUrls!: string[];
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsArray()
+  clickUrls?: (string | null)[];
 
   @IsBoolean()
   prerollEnabled!: boolean;
@@ -44,15 +49,17 @@ export type ActivePlaybackAdsDto = Omit<PlaybackAdSettingsDto, 'enabled'> & {
 
 const playbackAdEvents = ['start', ...playbackAdOutcomes] as const;
 
-export class PlaybackAdEventDto {
-  @IsUUID('4')
-  impressionId!: string;
-
+export class PlaybackAdStatisticsParamsDto {
   @Matches(/^[0-9a-f]{64}$/)
   clipId!: string;
 
   @IsIn(playbackAdPlacements)
   placement!: (typeof playbackAdPlacements)[number];
+}
+
+export class PlaybackAdEventDto extends PlaybackAdStatisticsParamsDto {
+  @IsUUID('4')
+  impressionId!: string;
 
   @IsIn(playbackAdEvents)
   event!: (typeof playbackAdEvents)[number];
