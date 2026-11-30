@@ -12,6 +12,8 @@ const { MemoryRouter } = await import('react-router');
 const { AuthContext } = await import('../src/entities/auth/model/authContext');
 import type { MediaDetails } from '../src/entities/media';
 import type { MediaAvailability, MediaSourceOption } from '../src/entities/media-source';
+import type { PlayerAdEvent } from '@yaneart/yaneplayer';
+type RecordedAdEvent = { clipId: string; impressionId: string; placement: string; event: string };
 const noop = () => {};
 mock.module('@/features/favorite', () => ({
   FavoriteButton: () => null,
@@ -55,6 +57,10 @@ class FakePlayer extends HTMLElement {
   selectQuality = mock(async () => {});
   pause = mock(async () => {});
   playAdBreak = mock(async (_adBreak: unknown) => true);
+
+  emitAd(type: PlayerAdEvent['type'], index: number, count: number) {
+    this.dispatchEvent(new CustomEvent(`yp-${type}`, { detail: { type, index, count } }));
+  }
 
   emitPlayback(positionSeconds: number, overrides: Record<string, unknown> = {}) {
     const snapshot = {
@@ -318,17 +324,72 @@ test('loads one preroll per episode launch and checks again after reopening the 
   reopened.unmount();
 });
 
+test('preroll reports each clip event with its stable clip and impression identifiers', async () => {
+  const config = {
+    videoUrls: [
+      'https://fixture.test/skip.mp4',
+      'https://fixture.test/full.mp4',
+      'https://fixture.test/error.mp4',
+    ],
+    clipIds: ['a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64)],
+    skipAfterSeconds: 0,
+    prerollEnabled: true,
+  };
+  const events = mock((_body: RecordedAdEvent) => new Response(null, { status: 204 }));
+  globalThis.fetch = mock(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/playback/ads/events')) {
+      expect(init).toMatchObject({ method: 'POST', credentials: 'omit', keepalive: true });
+      return events(JSON.parse(String(init?.body)));
+    }
+    return url.endsWith('/playback/ads') ? Response.json({ data: config }) : response();
+  }) as unknown as typeof fetch;
+  const { player } = mount('mp4', false, true, true, false, true);
+  const element = player();
+  let finish!: () => void;
+  element.setSource.mockImplementationOnce(async (source, options) => {
+    element.descriptor = source;
+    element.options = options;
+    await new Promise<void>((resolve) => (finish = resolve));
+  });
+  await waitFor(() => expect(element.options?.adBreak?.videoUrls).toEqual(config.videoUrls));
+  await act(async () => {
+    element.emitAd('adstart', 0, 3);
+    element.emitAd('adskip', 0, 3);
+    element.emitAd('adstart', 1, 3);
+    element.emitAd('adcomplete', 1, 3);
+    element.emitAd('aderror', 2, 3);
+    finish();
+  });
+  element.emitAd('aderror', 2, 3);
+  const sent = events.mock.calls.map(([body]) => body);
+  expect(sent.map(({ clipId, placement, event }) => [clipId, placement, event])).toEqual([
+    [config.clipIds[0], 'preroll', 'start'],
+    [config.clipIds[0], 'preroll', 'skip'],
+    [config.clipIds[1], 'preroll', 'start'],
+    [config.clipIds[1], 'preroll', 'complete'],
+    [config.clipIds[2], 'preroll', 'error'],
+  ]);
+  expect(sent[0]?.impressionId).toBe(sent[1]?.impressionId);
+  expect(sent[2]?.impressionId).toBe(sent[3]?.impressionId);
+  expect(new Set(sent.map(({ impressionId }) => impressionId)).size).toBe(3);
+});
+
 test('midroll works independently, excludes ad time and starts a new interval in the next episode', async () => {
   const adBreak = { videoUrls: ['https://fixture.test/ad.mp4'], skipAfterSeconds: 8 };
   const config = {
     ...adBreak,
+    clipIds: ['a'.repeat(64)],
     prerollEnabled: false,
     midrollEnabled: true,
     midrollIntervalMinutes: 1,
   };
-  globalThis.fetch = mock(async (url: string) =>
-    url.endsWith('/playback/ads') ? Response.json({ data: config }) : response([source(1, 2)]),
-  ) as unknown as typeof fetch;
+  const events = mock((_body: RecordedAdEvent) => new Response(null, { status: 204 }));
+  globalThis.fetch = mock(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/playback/ads/events')) return events(JSON.parse(String(init?.body)));
+    return url.endsWith('/playback/ads')
+      ? Response.json({ data: config })
+      : response([source(1, 2)]);
+  }) as unknown as typeof fetch;
   const { player } = mount('mp4', false, true, true, false, true);
   await waitFor(() => expect(player()?.options?.positionSeconds).toBe(67));
   const element = player();
@@ -358,9 +419,29 @@ test('midroll works independently, excludes ad time and starts a new interval in
     expect(progress).toHaveBeenCalledTimes(confirmed);
 
     await act(async () => {
+      element.emitAd('adstart', 0, 1);
+      element.emitAd('adcomplete', 0, 1);
       element.emitPlayback(127);
       finish(true);
     });
+    expect(events.mock.calls).toEqual([
+      [
+        {
+          clipId: config.clipIds[0],
+          placement: 'midroll',
+          event: 'start',
+          impressionId: expect.any(String),
+        },
+      ],
+      [
+        {
+          clipId: config.clipIds[0],
+          placement: 'midroll',
+          event: 'complete',
+          impressionId: events.mock.calls[0]?.[0].impressionId,
+        },
+      ],
+    ]);
     await emit(186, 258);
     expect(element.playAdBreak).toHaveBeenCalledTimes(1);
     await act(async () => {

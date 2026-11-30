@@ -12,12 +12,26 @@ export type PlaybackAdSettings = {
   midrollIntervalMinutes: number;
 };
 
-export type ActivePlaybackAds = Omit<PlaybackAdSettings, 'enabled'>;
+export type ActivePlaybackAds = Omit<PlaybackAdSettings, 'enabled'> & { clipIds?: string[] };
+
+export type PlaybackAdPlacement = 'preroll' | 'midroll';
+
+type PlaybackAdStatistics = {
+  clipId: string;
+  videoUrl: string;
+  placement: PlaybackAdPlacement;
+  starts: number;
+  skips: number;
+  completions: number;
+  errors: number;
+};
 
 export { createMidrollClock } from './midrollClock';
+export { createAdStatistics, playerAdEvents } from './adStatistics';
 
 export type PlaybackAds = {
   launch: string;
+  clipIds?: readonly string[];
   takePreroll: () => PlayerAdBreak | null | undefined;
   midroll?: {
     adBreak: PlayerAdBreak;
@@ -53,6 +67,19 @@ export function adminPlaybackAdsQueryOptions(accountKey: string) {
         signal,
       }),
     staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+}
+
+export function adminPlaybackAdStatisticsQueryOptions(accountKey: string) {
+  return queryOptions({
+    queryKey: ['admin-playback-ad-statistics', accountKey],
+    queryFn: ({ signal }) =>
+      apiRequest<PlaybackAdStatistics[]>('/admin/playback-ads/statistics', {
+        credentials: 'include',
+        signal,
+      }),
     gcTime: 0,
     retry: false,
   });

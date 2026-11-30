@@ -2,7 +2,8 @@ import { afterAll, expect, mock, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 
 GlobalRegistrator.register({ url: 'http://localhost:5173' });
-const { cleanup, fireEvent, render, screen } = await import('@testing-library/react');
+const { cleanup, fireEvent, render, screen, waitFor, within } =
+  await import('@testing-library/react');
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { PlaybackAdsSettings } = await import('../src/pages/profile/ui/PlaybackAdsSettings');
 const originalFetch = globalThis.fetch;
@@ -16,10 +17,22 @@ afterAll(() => {
 });
 
 test('an administrator can order the MP4 clips, switch modes, and save timing', async () => {
-  const fetchSettings = mock(async (_url: string, init?: RequestInit) =>
+  let reports = 0;
+  const fetchSettings = mock(async (url: string, init?: RequestInit) =>
     Response.json({
-      data:
-        init?.method === 'PUT'
+      data: url.endsWith('/statistics')
+        ? [
+            {
+              clipId: 'fixture',
+              videoUrl: 'https://cdn.example/advert.mp4',
+              placement: 'midroll',
+              starts: ++reports,
+              skips: 3,
+              completions: 2,
+              errors: 1,
+            },
+          ]
+        : init?.method === 'PUT'
           ? JSON.parse(String(init.body))
           : {
               enabled: false,
@@ -40,6 +53,16 @@ test('an administrator can order the MP4 clips, switch modes, and save timing', 
   );
 
   await screen.findByLabelText('Ролик 1 · HTTPS-ссылка на MP4');
+  const report = within(await screen.findByRole('table', { name: 'Статистика роликов' }));
+  expect(report.getAllByRole('cell').map(({ textContent }) => textContent)).toEqual([
+    'Мидролл',
+    '1',
+    '3',
+    '2',
+    '1',
+  ]);
+  fireEvent.click(screen.getByRole('button', { name: 'Обновить статистику' }));
+  await waitFor(() => expect(report.getAllByRole('cell', { name: '2' })).toHaveLength(2));
   fireEvent.click(screen.getByRole('button', { name: 'Добавить ролик' }));
   fireEvent.change(screen.getByLabelText('Ролик 2 · HTTPS-ссылка на MP4'), {
     target: { value: 'https://cdn.example/second.mp4' },
@@ -63,7 +86,9 @@ test('an administrator can order the MP4 clips, switch modes, and save timing', 
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить настройки' }));
 
   expect(await screen.findByText('Настройки сохранены.')).toBeTruthy();
-  const [requestUrl, request] = fetchSettings.mock.calls[1]!;
+  const [requestUrl, request] = fetchSettings.mock.calls.find(
+    ([, init]) => init?.method === 'PUT',
+  )!;
   expect(requestUrl.endsWith('/admin/playback-ads')).toBe(true);
   expect(request).toMatchObject({
     method: 'PUT',

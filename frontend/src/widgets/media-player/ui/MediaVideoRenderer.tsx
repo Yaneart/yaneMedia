@@ -1,10 +1,11 @@
 ﻿import type { MediaSourceOption } from '@/entities/media-source';
 import type { SelectOption } from '@/shared';
-import type { PlaybackAds } from '@/entities/playback-ads';
+import { createAdStatistics, playerAdEvents, type PlaybackAds } from '@/entities/playback-ads';
 import { rememberTorrentAudio, type TorrentSession } from '@/entities/torrent-session';
 import { useLayoutEffect, useRef } from 'react';
 import {
   type HostResult,
+  type PlayerAdEvent,
   type PlayerEvent,
   type PlayerNavigation,
   type PlayerSource,
@@ -154,6 +155,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
   const loadedLaunchRef = useRef<string | null>(null);
   const waitingLaunchRef = useRef<string | null>(null);
   const initializingRef = useRef<{ position: number; preroll: boolean } | null>(null);
+  const adStatisticsRef = useRef<ReturnType<typeof createAdStatistics>>(null);
   const settleSourceRef = useRef<() => void>(() => undefined);
 
   useLayoutEffect(() => {
@@ -319,6 +321,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
         let attempted = false;
         let played = false;
         let stopKeepingViewerActive: (() => void) | undefined;
+        let statistics: ReturnType<typeof createAdStatistics> = null;
         try {
           if (
             disposed ||
@@ -336,10 +339,13 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
           report({ ...event, snapshot: current }, 'periodic');
           attempted = true;
           stopKeepingViewerActive = stream.keepViewerActive(current.positionSeconds);
+          statistics = createAdStatistics('midroll', propsRef.current.playbackAds?.clipIds);
+          adStatisticsRef.current = statistics;
           played = await player.playAdBreak(midroll.adBreak);
         } catch {
           // A rejected break should leave content playback available.
         } finally {
+          if (adStatisticsRef.current === statistics) adStatisticsRef.current = null;
           stopKeepingViewerActive?.();
           if (attempted) midroll.clock.finish(played);
           else midroll.clock.suspend();
@@ -519,6 +525,9 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
       if (initializingRef.current?.preroll && !changingLaunch()) propsRef.current.onReady();
     };
     player.addEventListener('yp-adstart', onAdStart);
+    const onAdStatistics = ({ detail }: CustomEvent<PlayerAdEvent>) =>
+      adStatisticsRef.current?.(detail);
+    for (const name of playerAdEvents) player.addEventListener(name, onAdStatistics);
     player.host = {
       execute(command, context) {
         const current = propsRef.current;
@@ -678,6 +687,8 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
       player.removeEventListener('yp-error', onError);
       player.removeEventListener('yp-ended', onEnded);
       player.removeEventListener('yp-adstart', onAdStart);
+      for (const name of playerAdEvents) player.removeEventListener(name, onAdStatistics);
+      adStatisticsRef.current = null;
       pendingRef.current?.();
       player.remove(); // disconnect disposes transport/workers
       elementRef.current = null;
@@ -851,6 +862,8 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
             : (retainedPosition ?? props.initialPositionSeconds),
       };
       initializingRef.current = initial;
+      const statistics = adBreak ? createAdStatistics('preroll', props.playbackAds?.clipIds) : null;
+      adStatisticsRef.current = statistics;
       void player
         .setSource(descriptor, {
           positionSeconds: initial.position,
@@ -859,6 +872,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
           ...(adBreak ? { adBreak } : {}),
         })
         .then(async () => {
+          if (adStatisticsRef.current === statistics) adStatisticsRef.current = null;
           if (
             initializingRef.current !== initial ||
             loadedSourceIdRef.current !== descriptor.id ||
@@ -931,6 +945,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
           /* yp-error carries normalized fatal errors. */
         })
         .finally(() => {
+          if (adStatisticsRef.current === statistics) adStatisticsRef.current = null;
           if (initializingRef.current === initial) {
             initializingRef.current = null;
             settleSourceRef.current();

@@ -1,8 +1,14 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { getTableColumns } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
+import { asc, eq, getTableColumns, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
 import { playbackAdSettings } from './playback-ad-settings.entity';
-import type { ActivePlaybackAdsDto, PlaybackAdSettingsDto } from './playback-ads.dto';
+import { playbackAdClips, playbackAdImpressions } from './playback-ad-statistics.entity';
+import type {
+  ActivePlaybackAdsDto,
+  PlaybackAdEventDto,
+  PlaybackAdSettingsDto,
+} from './playback-ads.dto';
 
 const defaults: PlaybackAdSettingsDto = {
   enabled: false,
@@ -14,6 +20,10 @@ const defaults: PlaybackAdSettingsDto = {
 };
 
 const { id, ...settingsColumns } = getTableColumns(playbackAdSettings);
+
+function clipId(videoUrl: string) {
+  return createHash('sha256').update(videoUrl).digest('hex');
+}
 
 function normalizeVideoUrl(input: string): string {
   const value = input.trim();
@@ -44,7 +54,46 @@ export class PlaybackAdsService {
 
   async getActiveConfig(): Promise<ActivePlaybackAdsDto | null> {
     const { enabled, ...settings } = await this.getSettings();
-    return enabled && settings.videoUrls.length > 0 ? settings : null;
+    return enabled && settings.videoUrls.length > 0
+      ? { ...settings, clipIds: settings.videoUrls.map(clipId) }
+      : null;
+  }
+
+  async recordEvent(input: PlaybackAdEventDto): Promise<void> {
+    const started = input.event === 'start';
+    const outcome = started ? null : input.event;
+    // Keep one row per attempted clip. The start and outcome can arrive in either order.
+    await this.database.db.execute(sql`
+      INSERT INTO ${playbackAdImpressions} (id, clip_id, placement, started, outcome)
+      SELECT ${input.impressionId}::uuid, ${playbackAdClips.id},
+        ${input.placement}::playback_ad_placement, ${started}::boolean,
+        ${outcome}::playback_ad_outcome
+      FROM ${playbackAdClips}
+      WHERE ${playbackAdClips.id} = ${input.clipId}
+      ON CONFLICT (id) DO UPDATE SET
+        started = ${playbackAdImpressions.started} OR excluded.started,
+        outcome = coalesce(${playbackAdImpressions.outcome}, excluded.outcome)
+      WHERE ${playbackAdImpressions.clipId} = excluded.clip_id
+        AND ${playbackAdImpressions.placement} = excluded.placement
+    `);
+  }
+
+  getStatistics() {
+    const { started, outcome, placement } = playbackAdImpressions;
+    return this.database.db
+      .select({
+        clipId: playbackAdClips.id,
+        videoUrl: playbackAdClips.videoUrl,
+        placement,
+        starts: sql<number>`count(*) filter (where ${started})`.mapWith(Number),
+        skips: sql<number>`count(*) filter (where ${outcome} = 'skip')`.mapWith(Number),
+        completions: sql<number>`count(*) filter (where ${outcome} = 'complete')`.mapWith(Number),
+        errors: sql<number>`count(*) filter (where ${outcome} = 'error')`.mapWith(Number),
+      })
+      .from(playbackAdImpressions)
+      .innerJoin(playbackAdClips, eq(playbackAdImpressions.clipId, playbackAdClips.id))
+      .groupBy(playbackAdClips.id, placement)
+      .orderBy(asc(playbackAdClips.videoUrl), asc(placement));
   }
 
   async saveSettings(input: PlaybackAdSettingsDto): Promise<PlaybackAdSettingsDto> {
@@ -57,10 +106,20 @@ export class PlaybackAdsService {
     }
 
     const settings = { ...input, videoUrls };
-    await this.database.db
-      .insert(playbackAdSettings)
-      .values({ id: 1, ...settings })
-      .onConflictDoUpdate({ target: id, set: settings });
+    await this.database.db.transaction(async (tx) => {
+      if (videoUrls.length > 0) {
+        await tx
+          .insert(playbackAdClips)
+          .values(
+            [...new Set(videoUrls)].sort().map((videoUrl) => ({ id: clipId(videoUrl), videoUrl })),
+          )
+          .onConflictDoNothing();
+      }
+      await tx
+        .insert(playbackAdSettings)
+        .values({ id: 1, ...settings })
+        .onConflictDoUpdate({ target: id, set: settings });
+    });
     return settings;
   }
 }

@@ -1,4 +1,16 @@
-import { IsArray, IsBoolean, IsInt, IsString, Max, MaxLength, Min } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsString,
+  IsUUID,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+import { playbackAdOutcomes, playbackAdPlacements } from './playback-ad-statistics.entity';
 
 export class PlaybackAdSettingsDto {
   @IsBoolean()
@@ -26,4 +38,22 @@ export class PlaybackAdSettingsDto {
   midrollIntervalMinutes!: number;
 }
 
-export type ActivePlaybackAdsDto = Omit<PlaybackAdSettingsDto, 'enabled'>;
+export type ActivePlaybackAdsDto = Omit<PlaybackAdSettingsDto, 'enabled'> & {
+  clipIds: string[];
+};
+
+const playbackAdEvents = ['start', ...playbackAdOutcomes] as const;
+
+export class PlaybackAdEventDto {
+  @IsUUID('4')
+  impressionId!: string;
+
+  @Matches(/^[0-9a-f]{64}$/)
+  clipId!: string;
+
+  @IsIn(playbackAdPlacements)
+  placement!: (typeof playbackAdPlacements)[number];
+
+  @IsIn(playbackAdEvents)
+  event!: (typeof playbackAdEvents)[number];
+}

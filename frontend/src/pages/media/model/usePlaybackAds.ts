@@ -65,6 +65,7 @@ export function usePlaybackAds(accountKey: string, playback: ViewPlayback | null
       playback && currentLaunch && key !== null
         ? ({
             launch: key,
+            clipIds: settings?.clipIds,
             takePreroll() {
               if (admitted.current === key) return null;
               if (config.isPending) return undefined;

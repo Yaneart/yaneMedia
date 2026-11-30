@@ -1,8 +1,63 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type SubmitEvent } from 'react';
-import { adminPlaybackAdsQueryOptions, savePlaybackAdSettings } from '@/entities/playback-ads';
+import {
+  adminPlaybackAdsQueryOptions,
+  adminPlaybackAdStatisticsQueryOptions,
+  savePlaybackAdSettings,
+} from '@/entities/playback-ads';
 import { Button, Input } from '@/shared';
 import { ApiClientError } from '@/shared/api';
+
+function PlaybackAdStatistics({ accountKey }: { accountKey: string }) {
+  const report = useQuery(adminPlaybackAdStatisticsQueryOptions(accountKey));
+  return (
+    <div className="space-y-2 border-t border-border pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">Статистика роликов за всё время</h3>
+        <Button
+          size="small"
+          variant="secondary"
+          disabled={report.isFetching}
+          onClick={() => void report.refetch()}
+        >
+          Обновить статистику
+        </Button>
+      </div>
+      {report.isError && <p role="alert">Не удалось обновить статистику роликов.</p>}
+      {report.isPending && <p role="status">Загрузка статистики…</p>}
+      {report.data?.length === 0 && <p>Событий по роликам пока нет.</p>}
+      {!!report.data?.length && (
+        <div className="overflow-x-auto">
+          <table aria-label="Статистика роликов" className="w-full text-left text-sm">
+            <thead>
+              <tr>
+                {['Ролик', 'Показ', 'Старты', 'Пропуски', 'Досмотры', 'Ошибки'].map((label) => (
+                  <th key={label} scope="col" className="p-2">
+                    {label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {report.data.map((row) => (
+                <tr key={`${row.clipId}:${row.placement}`} className="border-t border-border">
+                  <th scope="row" className="min-w-36 break-all p-2 font-normal">
+                    {row.videoUrl}
+                  </th>
+                  <td className="p-2">{row.placement === 'preroll' ? 'Преролл' : 'Мидролл'}</td>
+                  <td className="p-2 tabular-nums">{row.starts}</td>
+                  <td className="p-2 tabular-nums">{row.skips}</td>
+                  <td className="p-2 tabular-nums">{row.completions}</td>
+                  <td className="p-2 tabular-nums">{row.errors}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
   const queryClient = useQueryClient();
@@ -186,6 +241,7 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
       ) : (
         <p role="status">Загрузка настроек…</p>
       )}
+      {settings && <PlaybackAdStatistics accountKey={accountKey} />}
     </section>
   );
 }
