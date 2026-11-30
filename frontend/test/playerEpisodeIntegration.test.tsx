@@ -53,6 +53,7 @@ class FakePlayer extends HTMLElement {
   });
   selectAudio = mock(async () => {});
   selectQuality = mock(async () => {});
+  pause = mock(async () => {});
 }
 customElements.define('yane-player', FakePlayer);
 const { MediaView } = await import('../src/pages/media/ui/MediaView');
@@ -98,10 +99,12 @@ function mount(
   started = true,
   confirmed = true,
   pending = false,
+  loadAds = false,
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity } },
   });
+  if (!loadAds) client.setQueryDefaults(['playback-ads'], { initialData: null });
   clients.push(client);
   const initial = source(1, 1, kind);
   const episodes = [1, 2, 3].map((episodeNumber) => ({ episodeNumber }));
@@ -233,20 +236,69 @@ test.each(['mp4', 'embed'] as const)(
       url.endsWith('/playback/ads') ? Response.json({ data: config }) : response(),
     );
     globalThis.fetch = fetchConfig as unknown as typeof fetch;
-    const { view, tree, client } = mount(kind);
+    const { view, tree, player } = mount(kind, false, false, true, false, true);
     expect(fetchConfig.mock.calls.some(([url]) => url.endsWith('/playback/ads'))).toBe(false);
 
-    playback = { ...playback, session: { ...playback.session, playbackKey: 'launch-1' } };
+    fireEvent.click(screen.getByRole('button', { name: 'Запустить Fixture' }));
     view.rerender(tree());
     if (kind === 'mp4') {
       await waitFor(() =>
-        expect(client.getQueryData(['playback-ads', 'guest', 'launch-1'])).toEqual(config),
+        expect(player()?.options?.adBreak).toEqual({
+          videoUrls: config.videoUrls,
+          skipAfterSeconds: 8,
+        }),
       );
     } else {
       expect(fetchConfig.mock.calls.some(([url]) => url.endsWith('/playback/ads'))).toBe(false);
     }
   },
 );
+
+test('loads one preroll per episode launch and checks again after reopening the page', async () => {
+  const adBreak = { videoUrls: ['https://fixture.test/ad.mp4'], skipAfterSeconds: 0 };
+  let releaseSettings!: (value: Response) => void;
+  const fetchAds = mock(() => new Promise<Response>((resolve) => (releaseSettings = resolve)));
+  globalThis.fetch = mock((url: string) =>
+    url.endsWith('/playback/ads') ? fetchAds() : Promise.resolve(response([source(1, 2)])),
+  ) as unknown as typeof fetch;
+  const { view, tree, player } = mount('mp4', false, true, true, false, true);
+  const original = player();
+  expect(original.setSource).not.toHaveBeenCalled();
+  await act(async () =>
+    releaseSettings(Response.json({ data: { ...adBreak, prerollEnabled: true } })),
+  );
+  await waitFor(() => expect(original.options).toMatchObject({ adBreak, positionSeconds: 67 }));
+
+  let quality!: Promise<unknown>;
+  await act(async () => {
+    quality = original.host.execute(
+      { type: 'quality', target: { qualityId: '1080\u001f1080p' } },
+      { signal: AbortSignal.timeout(2000), positionSeconds: 67, intent: 'paused' },
+    );
+  });
+  await quality;
+  expect(original.setSource).toHaveBeenCalledTimes(1);
+  expect(fetchAds).toHaveBeenCalledTimes(1);
+
+  let next!: Promise<void>;
+  await act(async () => {
+    next = original.navigation.next({ signal: AbortSignal.timeout(2000) });
+  });
+  expect(fetchAds).toHaveBeenCalledTimes(2);
+  await act(async () => {
+    releaseSettings(Response.json({ data: { ...adBreak, prerollEnabled: true } }));
+    await next;
+  });
+  expect(original.options).toMatchObject({ adBreak, positionSeconds: 0 });
+
+  view.unmount();
+  const reopened = render(tree());
+  expect(fetchAds).toHaveBeenCalledTimes(3);
+  await act(async () => releaseSettings(new Response(null, { status: 503 })));
+  await waitFor(() => expect(player()?.options?.positionSeconds).toBe(0));
+  expect(player().options.adBreak).toBeUndefined();
+  reopened.unmount();
+});
 
 test('menu confirms a fetched season only after success and keeps the same paused player', async () => {
   let release!: (response: Response) => void;

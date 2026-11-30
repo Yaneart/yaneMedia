@@ -100,9 +100,11 @@ class FakePlayer extends HTMLElement {
     this.options = options;
     this.position = options.positionSeconds;
     this.intent = options.intent;
+    if (options.adBreak) await holdPreroll?.();
   });
   selectAudio = mock(async () => {});
   selectQuality = mock(async () => {});
+  pause = mock(async () => {});
   navigate = mock(async (direction: 'previous' | 'next') => {
     await this.navigation[direction]({ signal: AbortSignal.timeout(2000) });
   });
@@ -126,7 +128,9 @@ mock.module('@yaneart/yaneplayer', () => ({}));
 const { MediaView } = await import('../src/pages/media/ui/MediaView');
 const originalFetch = globalThis.fetch;
 let client: InstanceType<typeof QueryClient>;
+let holdPreroll: (() => Promise<void>) | undefined;
 afterEach(async () => {
+  holdPreroll = undefined;
   await act(async () => {
     cleanup();
     client?.clear();
@@ -158,6 +162,7 @@ function fixture(
     nextProbeGate?: Promise<void>;
     movie?: boolean;
     animeMovie?: boolean;
+    loadAds?: () => Promise<Response>;
   } = {},
 ) {
   client = new QueryClient({
@@ -199,7 +204,8 @@ function fixture(
     if (!String(input).startsWith('http://127.0.0.1:45723')) {
       const url = String(input);
       expect(url).not.toContain('torrent-sessions');
-      if (url.endsWith('/playback/ads')) return Response.json({ data: null });
+      if (url.endsWith('/playback/ads'))
+        return options.loadAds?.() ?? Response.json({ data: null });
       if (url.includes('/continue-watching')) {
         if (init?.method === 'PUT') {
           const body = JSON.parse(init.body as string);
@@ -412,7 +418,9 @@ function fixture(
 }
 async function startLocal() {
   if (!screen.queryByRole('tab', { name: 'Торренты' }))
-    fireEvent.click(screen.getByRole('button', { name: /^(Direct|Торрент · на устройстве)$/ }));
+    fireEvent.click(
+      screen.getByRole('button', { name: /^(Выбрать источник|Direct|Торрент · на устройстве)$/ }),
+    );
   fireEvent.click(screen.getByRole('tab', { name: 'Торренты' }));
   act(() => {
     launch.onStart();
@@ -472,7 +480,9 @@ test('a missing saved episode still offers manual file selection', async () => {
     ],
   });
   await waitFor(() => expect(history.status).toBe('ready'));
-  fireEvent.click(screen.getByRole('button', { name: /^(Direct|Торрент · на устройстве)$/ }));
+  fireEvent.click(
+    screen.getByRole('button', { name: /^(Выбрать источник|Direct|Торрент · на устройстве)$/ }),
+  );
   fireEvent.click(screen.getByRole('tab', { name: 'Торренты' }));
   act(() => {
     launch.onStart();
@@ -618,6 +628,50 @@ test('episode navigation resolves only after replacing the imperative player sou
   });
 });
 
+test('Public gates episode attachment on its preroll and records only content progress', async () => {
+  const ads = {
+    videoUrls: ['https://fixture.test/ad.mp4', 'https://fixture.test/second.mp4'],
+    skipAfterSeconds: 8,
+    prerollEnabled: true,
+  };
+  let releaseSettings!: (response: Response) => void;
+  const loadAds = mock(async () =>
+    loadAds.mock.calls.length === 1
+      ? Response.json({ data: null })
+      : new Promise<Response>((resolve) => (releaseSettings = resolve)),
+  );
+  const app = fixture({ loadAds });
+  const player = await startLocal();
+  const previousSource = player.descriptor.id;
+  act(() => player.emit(30));
+  let finishAd!: () => void;
+  holdPreroll = () => new Promise<void>((resolve) => (finishAd = resolve));
+  let navigation!: Promise<void>;
+  act(() => {
+    navigation = player.navigation.next({ signal: AbortSignal.timeout(3000) });
+  });
+  await waitFor(() => expect(loadAds).toHaveBeenCalledTimes(2));
+  expect(player.descriptor.id).toBe(previousSource);
+  expect(app.posts).toHaveLength(2);
+  await act(async () => {
+    releaseSettings(Response.json({ data: ads }));
+    await navigation;
+    expect(player.descriptor.id).not.toBe(previousSource);
+  });
+  expect(player.options.adBreak).toEqual({ videoUrls: ads.videoUrls, skipAfterSeconds: 8 });
+  act(() => {
+    player.dispatchEvent(new CustomEvent('yp-adstart'));
+    player.emit(8);
+  });
+  expect(history.session).toMatchObject({ episode: { episodeNumber: 1 }, positionSeconds: 30 });
+  await act(async () => {
+    player.position = 0;
+    finishAd();
+  });
+  act(() => player.emit(4));
+  expect(history.session).toMatchObject({ episode: { episodeNumber: 2 }, positionSeconds: 4 });
+});
+
 test('a paused next episode confirms its own history when a different source restarts at revision one', async () => {
   const app = fixture();
   const player = await startLocal();
@@ -751,7 +805,7 @@ test('late account history selects its saved file before preparing and account w
     resolve = done;
   });
   const app = fixture({ auth: alice, historyGate });
-  fireEvent.click(screen.getByRole('button', { name: 'Direct', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Выбрать источник', exact: true }));
   fireEvent.click(screen.getByRole('tab', { name: 'Торренты' }));
   act(() => {
     launch.onStart();

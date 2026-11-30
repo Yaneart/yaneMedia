@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import { apiRequest } from '@/shared/api';
+import type { PlayerAdBreak } from '@yaneart/yaneplayer';
 
 export type PlaybackAdSettings = {
   enabled: boolean;
@@ -12,17 +13,24 @@ export type PlaybackAdSettings = {
 
 export type ActivePlaybackAds = Omit<PlaybackAdSettings, 'enabled'>;
 
+export type PlaybackPreroll = {
+  launch: string;
+  take: () => PlayerAdBreak | null | undefined;
+};
+
 export function playbackAdsQueryOptions(accountKey: string, playbackKey: string | null) {
   return queryOptions({
     queryKey: ['playback-ads', accountKey, playbackKey],
     queryFn: ({ signal }) =>
       apiRequest<ActivePlaybackAds | null>('/playback/ads', {
         credentials: 'include',
-        signal,
-      }),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(3_000)]),
+      }).catch(() => null),
     enabled: playbackKey !== null,
-    staleTime: 0,
-    gcTime: 0,
+    staleTime: Infinity,
+    gcTime: 30_000,
+    networkMode: 'always',
+    refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     retry: false,
   });

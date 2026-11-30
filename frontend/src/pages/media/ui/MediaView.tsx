@@ -1,6 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/entities/auth';
-import { playbackAdsQueryOptions } from '@/entities/playback-ads';
 import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import type { AnimeSeasonChainEntry, MediaDetails } from '@/entities/media';
 import {
@@ -81,6 +80,7 @@ import { useMediaEpisodeAvailability } from '../model/useMediaEpisodeAvailabilit
 import { useMediaEpisodePrefetch } from '../model/useMediaEpisodePrefetch';
 import { createAnimeSeasonSelectorState } from '../model/animeSeasonNavigation';
 import { createPlayerEpisodeNavigation } from '../model/playerEpisodeNavigation';
+import { usePlaybackPreroll } from '../model/usePlaybackPreroll';
 import { torrentEpisodeNavigation } from '../model/torrentEpisodeNavigation';
 import {
   createAnimePlaybackEpisodes,
@@ -865,14 +865,6 @@ export function MediaView({
       : retainedDirectPlayback !== null ||
         (sessionSourceMatches &&
           (!usesPlayerEpisodes || hasSameEpisode(sessionPlaybackEpisode, selectedPlaybackEpisode)));
-  const adConfigLaunchKey = localSelected
-    ? local.playback && local.snapshot
-      ? `local:${local.snapshot.sessionId}:${local.playback.fileRef}`
-      : null
-    : isPlayerStarted && selectedSource?.url && selectedSource.kind !== 'embed'
-      ? (mediaSession?.playbackKey ?? null)
-      : null;
-  useQuery(playbackAdsQueryOptions(accountKey, adConfigLaunchKey));
   const isSelectingSource =
     isInitialSourceSearch &&
     selectedPlaybackMode === null &&
@@ -894,6 +886,34 @@ export function MediaView({
   const playbackFailed =
     playerStatus === 'error' ||
     (directSourceUnconfirmed && isPlayerStarted && !episodeAvailabilityPending);
+  const playerSource = retainedDirectPlayback
+    ? { ...retainedDirectPlayback.source, expiresAt: undefined }
+    : selectedSource?.url && (!isPlayerStarted || !directSourceUnconfirmed)
+      ? selectedSource
+      : undefined;
+  const localFile = localSelected ? local.playback?.fileRef : undefined;
+  const localSessionId = localSelected ? local.snapshot?.sessionId : undefined;
+  const torrentFile = !localSelected && torrentPlayback ? torrentSession?.selectedFileRef : null;
+  const { preroll, prepareNext } = usePlaybackPreroll(
+    accountKey,
+    isPlayerStarted &&
+      !playbackFailed &&
+      !(localSelected ? local.error : torrentSwitching || torrentUnavailable) &&
+      (playerSource?.kind === 'mp4' || playerSource?.kind === 'hls') &&
+      !getMediaSourcePlaybackIssue(playerSource)
+      ? {
+          episode: localSelected
+            ? (localFiles.find((row) => row.file.ref === localFile)?.episode ?? null)
+            : sessionPlaybackEpisode,
+          file:
+            usesEpisodePlayback(media) && localFile && localSessionId
+              ? { sessionId: localSessionId, ref: localFile }
+              : usesEpisodePlayback(media) && torrentFile && torrentSession
+                ? { sessionId: torrentSession.id, ref: torrentFile }
+                : undefined,
+        }
+      : null,
+  );
   const alternativePanel = usableDirectSources.some(
     (source) => source.provider !== selectedSource?.provider,
   )
@@ -1081,6 +1101,12 @@ export function MediaView({
     const request = new AbortController();
     torrentSwitchRef.current = request;
     const signal = AbortSignal.any([hostSignal, request.signal]);
+    const adSettings = prepareNext({
+      episode: row.episode,
+      file: usesEpisodePlayback(media)
+        ? { sessionId: torrentSession.id, ref: row.file.ref }
+        : undefined,
+    });
     setTorrentSwitching(true);
     const audio = torrentPlayback?.audioTracks.find(
       (track) => track.ref === torrentPlayback.selectedAudioTrackRef,
@@ -1091,6 +1117,8 @@ export function MediaView({
         queryKey: torrentSessionQueryKeys.session(accountKey, torrentSession.id),
         exact: true,
       });
+      await adSettings;
+      signal.throwIfAborted();
       const updated = await switchTorrentFile(torrentSession, row.file.ref, 0, signal);
       signal.throwIfAborted();
       await queryClient.cancelQueries({
@@ -1200,6 +1228,9 @@ export function MediaView({
       episodeRequestRef.current = null;
       throw new Error('Серия недоступна');
     }
+    const adSettings = isPlayerStarted
+      ? prepareNext({ episode: getPlaybackEpisode(episode) })
+      : undefined;
     const options = mediaEpisodeAvailabilityQueryOptions(queryClient, media.mediaRef, coordinates);
     const cancel = () => {
       const query = queryClient.getQueryCache().find({ queryKey: options.queryKey, exact: true });
@@ -1231,6 +1262,8 @@ export function MediaView({
       }
       signal.throwIfAborted();
       if (!source) throw new Error('Для этой серии пока нет доступного источника');
+      await adSettings;
+      signal.throwIfAborted();
       userEpisodeSelectionRef.current = true;
       setSelectedPlaybackMode(playbackMode);
       setSelectedDirectEpisodeKey(episode.key);
@@ -1305,7 +1338,14 @@ export function MediaView({
             local.snapshot?.selectedFileRef ?? null,
             media.type !== 'series',
             async (row, signal) => {
-              await local.prepare(row.file.ref, 0, signal);
+              const adSettings = prepareNext({
+                episode: row.episode,
+                file:
+                  usesEpisodePlayback(media) && localSessionId
+                    ? { sessionId: localSessionId, ref: row.file.ref }
+                    : undefined,
+              });
+              await local.prepare(row.file.ref, 0, signal, adSettings);
             },
           ),
           pending: local.pending,
@@ -1567,6 +1607,7 @@ export function MediaView({
               <MediaPlayer
                 key={accountKey}
                 preferences={preferences}
+                preroll={preroll}
                 localPlayback={localSelected ? (local.playback ?? undefined) : undefined}
                 navigation={playerNavigation}
                 loading={
@@ -1616,13 +1657,7 @@ export function MediaView({
                 }
                 mediaTitle={media.title}
                 backdrop={media.backdrop}
-                source={
-                  retainedDirectPlayback
-                    ? { ...retainedDirectPlayback.source, expiresAt: undefined }
-                    : selectedSource?.url && (!isPlayerStarted || !directSourceUnconfirmed)
-                      ? selectedSource
-                      : undefined
-                }
+                source={playerSource}
                 isStarted={isPlayerStarted}
                 isSelectingSource={isSelectingSource}
                 shouldAutoPlay={localSelected ? !localPaused : mediaSession?.state === 'playing'}

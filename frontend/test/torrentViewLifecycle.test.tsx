@@ -97,6 +97,7 @@ class FakePlayer extends HTMLElement {
   });
   selectAudio = mock(async () => {});
   selectQuality = mock(async () => {});
+  pause = mock(async () => {});
   connectedCallback() {
     players.push(this);
   }
@@ -181,9 +182,12 @@ test.each([`torrent:${id}`, 'local-torrent'])(
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const key = torrentSessionQueryKeys.session(email, id);
     client.setQueryData(key, ready);
+    const videoUrls = ['https://fixture.test/ad.mp4'];
     globalThis.fetch = mock((url) =>
       String(url).endsWith('/playback/ads')
-        ? Promise.resolve(Response.json({ data: null }))
+        ? Promise.resolve(
+            Response.json({ data: { prerollEnabled: true, videoUrls, skipAfterSeconds: 8 } }),
+          )
         : new Promise<Response>(() => {}),
     );
     const tree = () => (
@@ -236,13 +240,17 @@ test.each([`torrent:${id}`, 'local-torrent'])(
       expect(playback.session.sourceRef).toBe(`torrent:${id}`);
     }
     await waitFor(() => expect(players).toHaveLength(1));
-    await waitFor(() => expect(client.getQueryData(['playback-ads', email, 'home-1'])).toBeNull());
+    await waitFor(() => expect(players[0]?.options).toBeDefined());
     expect(screen.queryByRole('heading', { name: 'В ролях' })).toBeNull();
     expect(screen.queryByText('Fallback actor')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Торрент', exact: true }));
     fireEvent.click(screen.getByRole('tab', { name: 'Торренты' }));
     await waitFor(() => expect(launch).toBeDefined());
     const player = players[0];
+    expect(player.options).toMatchObject({
+      positionSeconds: 42,
+      adBreak: { videoUrls, skipAfterSeconds: 8 },
+    });
     player.volume = 0.17;
     player.muted = true;
     const preparing = { ...ready, state: 'preparing' as const, version: 6, playback: null };
@@ -260,6 +268,7 @@ test.each([`torrent:${id}`, 'local-torrent'])(
       launch.onSessionChange(replacement);
     });
     expect(players).toHaveLength(1);
+    expect(player.options.adBreak).toBeUndefined();
     expect(player.volume).toBe(0.17);
     expect(player.muted).toBe(true);
     await act(async () => {
@@ -352,6 +361,7 @@ test.each([
       },
     };
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryDefaults(['playback-ads'], { initialData: null });
     client.setQueryData(torrentSessionQueryKeys.session(email, id), ready);
     let visible = true;
     const tree = () => (
@@ -533,7 +543,13 @@ test('torrent episode navigation switches real file refs, keeps the element and 
         }
       : null,
   });
-  globalThis.fetch = mock(async (_url: string, init: RequestInit = {}) => {
+  const adBreak = { videoUrls: ['https://fixture.test/ad.mp4'], skipAfterSeconds: 8 };
+  let adsReads = 0;
+  globalThis.fetch = mock(async (url: string, init: RequestInit = {}) => {
+    if (url.endsWith('/playback/ads')) {
+      adsReads++;
+      return Response.json({ data: { ...adBreak, prerollEnabled: true } });
+    }
     if (init.method === 'PUT') {
       const body = JSON.parse(String(init.body));
       selections.push(body);
@@ -626,7 +642,7 @@ test('torrent episode navigation switches real file refs, keeps the element and 
     launch.onPlaybackReady(ready);
   });
   await waitFor(() => expect(started).toHaveBeenCalled());
-  await waitFor(() => expect(players).toHaveLength(1));
+  await waitFor(() => expect(players[0]?.options?.adBreak).toEqual(adBreak));
   const player = players[0]!;
   started.mockClear();
   expect(player.navigation.seasons.map((season: any) => season.id)).toEqual(['1', '2']);
@@ -663,6 +679,8 @@ test('torrent episode navigation switches real file refs, keeps the element and 
     await navigation;
   });
   expect(selections[0]).toEqual({ fileRef: 'file-1', expectedVersion: 5 });
+  expect(adsReads).toBe(2);
+  expect(player.options).toMatchObject({ adBreak, positionSeconds: 0 });
   expect(started.mock.calls[0]?.[0]).toMatchObject({
     episode: { seasonNumber: 1, episodeNumber: 2 },
     positionSeconds: 0,
@@ -684,6 +702,7 @@ test('torrent episode navigation switches real file refs, keeps the element and 
 test('series next preserves pause and track, quality changes keep position, history reopens the saved episode', async () => {
   players.length = 0;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryDefaults(['playback-ads'], { initialData: null });
   globalThis.fetch = mock(() => new Promise<Response>(() => {}));
   const source = (episode: number, height: number) => ({
     sourceRef: `episode-${episode}-${height}`,

@@ -288,7 +288,12 @@ export function useLocalTorrent(preferences?: PreferencesAdapter) {
       }
     }
   };
-  const prepare = async (fileRef: string, position = 0, hostSignal?: AbortSignal) => {
+  const prepare = async (
+    fileRef: string,
+    position = 0,
+    hostSignal?: AbortSignal,
+    beforePrepare?: Promise<void>,
+  ) => {
     const active = current.current;
     if (!active?.media) throw new CompanionError('CONTROLLER_REQUIRED');
     preparing.current?.abort();
@@ -308,6 +313,7 @@ export function useLocalTorrent(preferences?: PreferencesAdapter) {
     // mounted while navigation is pending, but suppress its stale callbacks.
     try {
       const saved = await preferences?.load({ signal }).catch(() => null);
+      if (beforePrepare) await beforePrepare;
       signal.throwIfAborted();
       const ready = await active.media.prepare(fileRef, position, signal, saved?.tracks);
       signal.throwIfAborted();

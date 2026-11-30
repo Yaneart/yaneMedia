@@ -1,5 +1,6 @@
 ﻿import type { MediaSourceOption } from '@/entities/media-source';
 import type { SelectOption } from '@/shared';
+import type { PlaybackPreroll } from '@/entities/playback-ads';
 import { rememberTorrentAudio, type TorrentSession } from '@/entities/torrent-session';
 import { useLayoutEffect, useRef } from 'react';
 import {
@@ -117,6 +118,7 @@ type MediaVideoRendererProps = {
   localPlayback?: LocalPlayback;
   preferences?: PreferencesAdapter;
   navigation?: PlayerNavigation;
+  preroll?: PlaybackPreroll;
   onReady: () => void;
   onError: () => void;
   onPlay: () => void;
@@ -149,7 +151,9 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
   const localCommandRef = useRef(false);
   const navigationPendingRef = useRef(false);
   const loadedSourceIdRef = useRef<string | null>(null);
-  const initializingRef = useRef<{ position: number } | null>(null);
+  const loadedLaunchRef = useRef<string | null>(null);
+  const waitingLaunchRef = useRef<string | null>(null);
+  const initializingRef = useRef<{ position: number; preroll: boolean } | null>(null);
   const settleSourceRef = useRef<() => void>(() => undefined);
 
   useLayoutEffect(() => {
@@ -187,6 +191,10 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
       duration: number | undefined;
       props: MediaVideoRendererProps;
     } | null = null;
+    const changingLaunch = () => {
+      const launch = propsRef.current.preroll?.launch;
+      return launch !== undefined && launch !== loadedLaunchRef.current;
+    };
     const flush = () => {
       if (!confirmed) return;
       confirmed.props.onProgress(confirmed.position, confirmed.duration, 'pause');
@@ -285,6 +293,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
     const onState = ({ detail: event }: CustomEvent<PlayerEvent>) => {
       if (
         disposed ||
+        changingLaunch() ||
         resolvingUrlRef.current ||
         propsRef.current.navigation?.pending ||
         event.source?.id !== loadedSourceIdRef.current ||
@@ -295,6 +304,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
       const identity = JSON.stringify(snapshot.source);
       stream.update(snapshot);
       localStream.update(snapshot);
+      if (initializingRef.current?.preroll) return;
       // Initial track restoration can still be fetching captions after video
       // starts. Release the app's loading overlay without confirming progress
       // or pause/seek intent until initialization actually settles.
@@ -367,6 +377,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
     const onPosition = ({ detail: event }: CustomEvent<PlayerEvent>) => {
       if (
         disposed ||
+        changingLaunch() ||
         resolvingUrlRef.current ||
         propsRef.current.navigation?.pending ||
         event.source?.id !== loadedSourceIdRef.current ||
@@ -375,6 +386,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
         return;
       stream.update(event.snapshot);
       localStream.update(event.snapshot);
+      if (initializingRef.current?.preroll) return;
       const windowEnded =
         event.snapshot.playback === 'ended' &&
         propsRef.current.torrentTimeline &&
@@ -394,6 +406,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
     const onError = ({ detail: event }: CustomEvent<PlayerEvent>) => {
       if (
         disposed ||
+        changingLaunch() ||
         resolvingUrlRef.current ||
         event.source?.id !== loadedSourceIdRef.current ||
         event.source?.revision !== loadedRevisionRef.current
@@ -411,6 +424,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
     const onEnded = ({ detail: event }: CustomEvent<PlayerEvent>) => {
       if (
         disposed ||
+        changingLaunch() ||
         resolvingUrlRef.current ||
         event.source?.id !== loadedSourceIdRef.current ||
         event.source?.revision !== loadedRevisionRef.current ||
@@ -440,6 +454,10 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
     player.addEventListener('yp-positionchange', onPosition);
     player.addEventListener('yp-error', onError);
     player.addEventListener('yp-ended', onEnded);
+    const onAdStart = () => {
+      if (initializingRef.current?.preroll && !changingLaunch()) propsRef.current.onReady();
+    };
+    player.addEventListener('yp-adstart', onAdStart);
     player.host = {
       execute(command, context) {
         const current = propsRef.current;
@@ -597,12 +615,16 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
       player.removeEventListener('yp-positionchange', onPosition);
       player.removeEventListener('yp-error', onError);
       player.removeEventListener('yp-ended', onEnded);
+      player.removeEventListener('yp-adstart', onAdStart);
       pendingRef.current?.();
       player.remove(); // disconnect disposes transport/workers
       elementRef.current = null;
       loadedRevisionRef.current = null;
       loadedMediaRef.current = null;
       loadedSourceIdRef.current = null;
+      loadedLaunchRef.current = null;
+      waitingLaunchRef.current = null;
+      initializingRef.current = null;
       appliedLocalRef.current = null;
       localCommandRef.current = false;
       torrentCommandRef.current = null;
@@ -620,6 +642,8 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
     const player = elementRef.current!;
     const { source, directControls: controls, torrentTimeline: timeline } = props;
     const local = props.localPlayback;
+    const launch = props.preroll?.launch;
+    const newLaunch = launch && loadedLaunchRef.current !== launch;
     const navigationSettled = navigationPendingRef.current && !props.navigation?.pending;
     navigationPendingRef.current = !!props.navigation?.pending;
     const descriptor: PlayerSource = local
@@ -673,7 +697,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
       timeline || local ? { ...props.navigation, autoAdvance: false } : (props.navigation ?? {});
     const timeout = timeline || local ? 125_000 : 15_000;
     if (player.commandTimeoutMs !== timeout) player.commandTimeoutMs = timeout;
-    if (local && appliedLocalRef.current === local) {
+    if (!newLaunch && local && appliedLocalRef.current === local) {
       if (navigationSettled) settleSourceRef.current();
       return;
     }
@@ -686,11 +710,13 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
         source.provider === 'torrent' &&
         command.sourceRef.split(':').slice(0, 2).join(':') ===
           source.sourceRef.split(':').slice(0, 2).join(':')) ||
-      (loadedSourceIdRef.current === descriptor.id &&
+      (!newLaunch &&
+        loadedSourceIdRef.current === descriptor.id &&
         loadedRevisionRef.current === descriptor.revision)
     )
       return;
-    const sameMedia = !timeline && !local && loadedMediaRef.current?.sourceRef === source.sourceRef;
+    const sameMedia =
+      !newLaunch && !timeline && !local && loadedMediaRef.current?.sourceRef === source.sourceRef;
     const current = sameMedia ? player.runtime?.getSnapshot() : undefined;
     // Refreshing the available tracks would reset the transport. Defer it while the user watches.
     if (
@@ -702,6 +728,17 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
       current.playback !== 'ended'
     )
       return;
+
+    const replaceFromHost = !newLaunch && pendingRef.current;
+    const adBreak = replaceFromHost ? null : props.preroll?.take();
+    if (props.preroll && adBreak === undefined) {
+      if (launch && loadedSourceIdRef.current && waitingLaunchRef.current !== launch) {
+        waitingLaunchRef.current = launch;
+        void player.pause().catch(() => undefined);
+      }
+      return;
+    }
+    if (newLaunch) pendingRef.current?.();
 
     const retainedPosition = sameMedia
       ? ((!current?.pending ? current?.positionSeconds : null) ?? initializingRef.current?.position)
@@ -724,14 +761,15 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
     torrentCommandRef.current = null;
     loadedRevisionRef.current = descriptor.revision;
     loadedSourceIdRef.current = descriptor.id;
+    if (launch) loadedLaunchRef.current = launch;
     appliedLocalRef.current = local ?? null;
     loadedMediaRef.current = { sourceRef: source.sourceRef, url: playbackUrl };
     if (timeline) streamRef.current?.configure(source.url, timeline, descriptor.revision);
     else streamRef.current?.dispose();
     if (local) localStreamRef.current?.configure(local.source);
     else localStreamRef.current?.dispose();
-    if (pendingRef.current) {
-      pendingRef.current({
+    if (replaceFromHost) {
+      replaceFromHost({
         source: descriptor,
         selection: {
           audioId: controls?.selectedTrackKey ?? null,
@@ -741,6 +779,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
     } else {
       torrentAudioRef.current = local?.audioId ?? timeline?.selectedAudioTrackRef ?? null;
       const initial = {
+        preroll: !!adBreak,
         position: local
           ? local.position
           : timeline
@@ -755,13 +794,19 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
           positionSeconds: initial.position,
           intent: current?.intent ?? localIntent ?? (props.shouldAutoPlay ? 'playing' : 'paused'),
           ...(timeline || local ? { trackPreferences: { text: null } } : {}),
+          ...(adBreak ? { adBreak } : {}),
         })
         .then(async () => {
           if (
+            initializingRef.current !== initial ||
             loadedSourceIdRef.current !== descriptor.id ||
             loadedRevisionRef.current !== descriptor.revision
           )
             return;
+          if (initial.preroll) {
+            initial.preroll = false;
+            settleSourceRef.current();
+          }
           const selection = player.runtime?.getSnapshot().selection;
           if (local && !selection?.audioId) await player.selectAudio(local.audioId);
           if (timeline && !selection?.audioId)
