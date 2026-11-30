@@ -1,4 +1,4 @@
-import { afterEach, expect, mock, test } from 'bun:test';
+import { afterEach, expect, mock, spyOn, test } from 'bun:test';
 import { createTorrentStream } from '../src/widgets/media-player/model/torrentStream';
 import type { YanePlayerElement, PlayerEvent } from '@yaneart/yaneplayer';
 import type { TorrentVideoTimeline } from '../src/widgets/media-player/ui/MediaVideoRenderer';
@@ -89,6 +89,49 @@ test('finite windows do not start the continuous feedback protocol', () => {
   expect(fetch).not.toHaveBeenCalled();
   stream.dispose();
 });
+
+test.each([false, true])(
+  'renews the Home viewer lease during a break (continuous=%s)',
+  async (continuous) => {
+    const fetch = mock(async (_url: string | URL, _init?: RequestInit) => new Response('#EXTM3U'));
+    globalThis.fetch = fetch as unknown as typeof globalThis.fetch;
+    const stream = createTorrentStream({} as YanePlayerElement);
+    const url = 'http://localhost/hls/master.m3u8';
+    const playback = { generation: 7, timeline: { continuous } } as TorrentVideoTimeline;
+    stream.configure(url, playback, 'admission');
+    const intervals = spyOn(globalThis, 'setInterval');
+    const clear = spyOn(globalThis, 'clearInterval');
+    const time = spyOn(Date, 'now');
+    try {
+      time.mockReturnValue(0);
+      const release = stream.keepViewerActive(60);
+      const [renew, delay] = intervals.mock.calls.at(-1)!;
+      const timer = intervals.mock.results.at(-1)!.value;
+      expect(delay).toBe(30_000);
+      await settle();
+      time.mockReturnValue(30_000);
+      (renew as () => void)();
+      await settle();
+      expect(fetch).toHaveBeenCalledTimes(2);
+      const [target, request] = fetch.mock.calls[1]!;
+      expect(String(target)).toBe(continuous ? 'http://localhost/hls/progress' : url);
+      if (continuous) {
+        expect(JSON.parse(request!.body as string)).toEqual({ generation: 7, positionSeconds: 60 });
+      } else {
+        expect(request).toMatchObject({ credentials: 'include', cache: 'no-store' });
+      }
+      stream.configure(url, playback, 'replacement');
+      expect(request?.signal?.aborted).toBe(true);
+      expect(clear).toHaveBeenCalledWith(timer);
+      release?.();
+    } finally {
+      stream.dispose();
+      intervals.mockRestore();
+      clear.mockRestore();
+      time.mockRestore();
+    }
+  },
+);
 
 test('feeds the producer while seek/audio commands wait for replacement captions', async () => {
   const fetch = mock(async () => new Response(null, { status: 204 }));

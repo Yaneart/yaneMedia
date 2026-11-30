@@ -8,7 +8,7 @@ import { ErrorState, IconButton, PlayIcon, Spinner } from '@/shared';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { PlayerNavigation, PreferencesAdapter } from '@yaneart/yaneplayer';
 import type { LocalPlayback } from '@/features/companion';
-import type { PlaybackPreroll } from '@/entities/playback-ads';
+import type { PlaybackAds } from '@/entities/playback-ads';
 
 import {
   MediaVideoRenderer,
@@ -54,7 +54,7 @@ export type MediaPlayerProps = {
   localPlayback?: LocalPlayback;
   preferences?: PreferencesAdapter;
   navigation?: PlayerNavigation;
-  preroll?: PlaybackPreroll;
+  playbackAds?: PlaybackAds;
   selection?: ReactNode;
   loading?: ReactNode;
 };
@@ -133,7 +133,7 @@ export function MediaPlayer({
   localPlayback,
   preferences,
   navigation,
-  preroll,
+  playbackAds,
   selection,
   loading,
 }: MediaPlayerProps) {
@@ -262,7 +262,7 @@ export function MediaPlayer({
             localPlayback={localPlayback}
             preferences={preferences}
             navigation={navigation}
-            preroll={preroll}
+            playbackAds={playbackAds}
             onReady={onReady}
             onError={onError}
             onPlay={onPlay}

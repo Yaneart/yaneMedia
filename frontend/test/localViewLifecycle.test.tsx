@@ -87,6 +87,7 @@ class FakePlayer extends HTMLElement {
       source: this.descriptor && { id: this.descriptor.id, revision: this.descriptor.revision },
       playback: this.intent,
       intent: this.intent,
+      playbackRate: 1,
       pending: null,
       positionSeconds: this.position,
       durationSeconds: 100,
@@ -105,6 +106,7 @@ class FakePlayer extends HTMLElement {
   selectAudio = mock(async () => {});
   selectQuality = mock(async () => {});
   pause = mock(async () => {});
+  playAdBreak = mock(async (_adBreak: unknown) => true);
   navigate = mock(async (direction: 'previous' | 'next') => {
     await this.navigation[direction]({ signal: AbortSignal.timeout(2000) });
   });
@@ -670,6 +672,44 @@ test('Public gates episode attachment on its preroll and records only content pr
   });
   act(() => player.emit(4));
   expect(history.session).toMatchObject({ episode: { episodeNumber: 2 }, positionSeconds: 4 });
+});
+
+test('Public keeps the same Companion session during midroll and closes it on exit', async () => {
+  const adBreak = { videoUrls: ['https://fixture.test/ad.mp4'], skipAfterSeconds: 8 };
+  const app = fixture({
+    loadAds: async () =>
+      Response.json({
+        data: {
+          ...adBreak,
+          prerollEnabled: false,
+          midrollEnabled: true,
+          midrollIntervalMinutes: 1,
+        },
+      }),
+  });
+  const player = await startLocal();
+  let finish!: (played: boolean) => void;
+  player.playAdBreak.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+  let now = performance.now();
+  const time = spyOn(performance, 'now').mockImplementation(() => now);
+  try {
+    const start = player.position;
+    act(() => player.emit(start, null, 'playing'));
+    now += 60_000;
+    await act(async () => player.emit(start + 60));
+    expect(player.playAdBreak).toHaveBeenCalledWith(adBreak);
+    expect(player.setSource).toHaveBeenCalledTimes(1);
+    expect(app.posts).toHaveLength(2);
+    expect(app.requests).not.toContain('/v1/controllers/current');
+    await act(async () => player.emit(85));
+    expect(history.session?.positionSeconds).toBe(start + 60);
+    app.navigate(false);
+    await waitFor(() => expect(app.requests).toContain('/v1/controllers/current'));
+    await act(async () => finish(false));
+    expect(players.some((candidate) => candidate.isConnected)).toBe(false);
+  } finally {
+    time.mockRestore();
+  }
 });
 
 test('a paused next episode confirms its own history when a different source restarts at revision one', async () => {

@@ -1,6 +1,7 @@
 import { queryOptions } from '@tanstack/react-query';
 import { apiRequest } from '@/shared/api';
 import type { PlayerAdBreak } from '@yaneart/yaneplayer';
+import type { createMidrollClock } from './midrollClock';
 
 export type PlaybackAdSettings = {
   enabled: boolean;
@@ -13,9 +14,16 @@ export type PlaybackAdSettings = {
 
 export type ActivePlaybackAds = Omit<PlaybackAdSettings, 'enabled'>;
 
-export type PlaybackPreroll = {
+export { createMidrollClock } from './midrollClock';
+
+export type PlaybackAds = {
   launch: string;
-  take: () => PlayerAdBreak | null | undefined;
+  takePreroll: () => PlayerAdBreak | null | undefined;
+  midroll?: {
+    adBreak: PlayerAdBreak;
+    intervalSeconds: number;
+    clock: ReturnType<typeof createMidrollClock>;
+  };
 };
 
 export function playbackAdsQueryOptions(accountKey: string, playbackKey: string | null) {

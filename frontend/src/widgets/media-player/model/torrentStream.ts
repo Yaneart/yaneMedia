@@ -19,6 +19,31 @@ export function createTorrentStream(player: YanePlayerElement) {
   } | null = null;
   let lifetime = new AbortController();
 
+  function reportPosition(
+    current: NonNullable<typeof stream>,
+    positionSeconds: number,
+    signal?: AbortSignal,
+  ) {
+    if (current.reporting || Date.now() < current.nextReport) return;
+    current.nextReport = Date.now() + 2_000;
+    current.reporting = true;
+    void fetch(new URL('progress', current.url), {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', 'X-YaneMedia-CSRF': '1' },
+      body: JSON.stringify({ generation: current.playback.generation, positionSeconds }),
+      signal: AbortSignal.any([
+        signal ?? lifetime.signal,
+        torrentAccountSignal(),
+        AbortSignal.timeout(5_000),
+      ]),
+    })
+      .catch(() => undefined)
+      .finally(() => {
+        current.reporting = false;
+      });
+  }
+
   function update(snapshot: PlayerEvent['snapshot']) {
     const current = stream;
     if (
@@ -36,28 +61,7 @@ export function createTorrentStream(player: YanePlayerElement) {
       current.nextText = 0;
     }
     const position = snapshot.positionSeconds;
-    if (!current.reporting && Date.now() >= current.nextReport) {
-      current.nextReport = Date.now() + 2_000;
-      current.reporting = true;
-      void fetch(new URL('progress', current.url), {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json', 'X-YaneMedia-CSRF': '1' },
-        body: JSON.stringify({
-          generation: current.playback.generation,
-          positionSeconds: position,
-        }),
-        signal: AbortSignal.any([
-          lifetime.signal,
-          torrentAccountSignal(),
-          AbortSignal.timeout(5_000),
-        ]),
-      })
-        .catch(() => undefined)
-        .finally(() => {
-          current.reporting = false;
-        });
-    }
+    reportPosition(current, position);
     // A host seek/audio replacement can already be playing while captions are
     // restored in the same command. Feed actual media position during that wait
     // so the bounded producer can advance; caption work still yields to commands.
@@ -134,6 +138,31 @@ export function createTorrentStream(player: YanePlayerElement) {
   }
   return {
     update,
+    keepViewerActive(position: number) {
+      const current = stream;
+      if (!current) return;
+      const hold = new AbortController();
+      const signal = AbortSignal.any([hold.signal, lifetime.signal, torrentAccountSignal()]);
+      if (signal.aborted) return;
+      const renew = () => {
+        if (current.playback.timeline.continuous) {
+          reportPosition(current, position, signal);
+        } else {
+          // Finite windows renew the viewer lease when the master playlist is read.
+          void fetch(current.url, {
+            credentials: 'include',
+            cache: 'no-store',
+            signal: AbortSignal.any([signal, AbortSignal.timeout(5_000)]),
+          })
+            .then((response) => response.text())
+            .catch(() => undefined);
+        }
+      };
+      const timer = setInterval(renew, 30_000);
+      signal.addEventListener('abort', () => clearInterval(timer), { once: true });
+      renew();
+      return () => hold.abort();
+    },
     configure(url: string, playback: Omit<TorrentVideoTimeline, 'onReplace'>, revision: string) {
       if (stream?.revision === revision) return;
       lifetime.abort();

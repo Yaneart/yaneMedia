@@ -1,6 +1,6 @@
 ﻿import type { MediaSourceOption } from '@/entities/media-source';
 import type { SelectOption } from '@/shared';
-import type { PlaybackPreroll } from '@/entities/playback-ads';
+import type { PlaybackAds } from '@/entities/playback-ads';
 import { rememberTorrentAudio, type TorrentSession } from '@/entities/torrent-session';
 import { useLayoutEffect, useRef } from 'react';
 import {
@@ -118,7 +118,7 @@ type MediaVideoRendererProps = {
   localPlayback?: LocalPlayback;
   preferences?: PreferencesAdapter;
   navigation?: PlayerNavigation;
-  preroll?: PlaybackPreroll;
+  playbackAds?: PlaybackAds;
   onReady: () => void;
   onError: () => void;
   onPlay: () => void;
@@ -186,13 +186,14 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
     let renewedRevision: string | null = null;
     let advancedRevision: string | null = null;
     let playingAtEnd = false;
+    let midrollRunning = false;
     let confirmed: {
       position: number;
       duration: number | undefined;
       props: MediaVideoRendererProps;
     } | null = null;
     const changingLaunch = () => {
-      const launch = propsRef.current.preroll?.launch;
+      const launch = propsRef.current.playbackAds?.launch;
       return launch !== undefined && launch !== loadedLaunchRef.current;
     };
     const flush = () => {
@@ -290,6 +291,63 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
         reason,
       );
     };
+    const canCountPlayback = (snapshot: PlayerEvent['snapshot']) =>
+      !initializingRef.current &&
+      !propsRef.current.navigation?.pending &&
+      !snapshot.navigation?.pending &&
+      (!snapshot.pending || snapshot.pending.type === 'text') &&
+      snapshot.playback === 'playing' &&
+      snapshot.intent === 'playing';
+
+    const trackMidroll = (event: PlayerEvent, revision: string) => {
+      const midroll = propsRef.current.playbackAds?.midroll;
+      if (!midroll) return;
+      const { snapshot } = event;
+      const position = snapshot.positionSeconds;
+      const rate = snapshot.playbackRate;
+      if (!canCountPlayback(snapshot) || position === null || !(rate > 0)) {
+        midroll.clock.suspend();
+        return;
+      }
+      const due = midroll.clock.sample({ revision, position, rate }, midroll.intervalSeconds);
+      if (!due || snapshot.pending) return;
+
+      midrollRunning = true;
+      // Player state events are synchronous. Let the current state update finish first.
+      queueMicrotask(async () => {
+        const current = player.runtime?.getSnapshot();
+        let attempted = false;
+        let played = false;
+        let stopKeepingViewerActive: (() => void) | undefined;
+        try {
+          if (
+            disposed ||
+            changingLaunch() ||
+            resolvingUrlRef.current ||
+            propsRef.current.playbackAds?.midroll?.clock !== midroll.clock ||
+            !current ||
+            JSON.stringify(current.source) !== revision ||
+            current.source?.revision !== loadedRevisionRef.current ||
+            current.pending ||
+            current.positionSeconds === null ||
+            !canCountPlayback(current)
+          )
+            return;
+          report({ ...event, snapshot: current }, 'periodic');
+          attempted = true;
+          stopKeepingViewerActive = stream.keepViewerActive(current.positionSeconds);
+          played = await player.playAdBreak(midroll.adBreak);
+        } catch {
+          // A rejected break should leave content playback available.
+        } finally {
+          stopKeepingViewerActive?.();
+          if (attempted) midroll.clock.finish(played);
+          else midroll.clock.suspend();
+          midrollRunning = false;
+          if (!disposed) settleSourceRef.current();
+        }
+      });
+    };
     const onState = ({ detail: event }: CustomEvent<PlayerEvent>) => {
       if (
         disposed ||
@@ -298,13 +356,16 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
         propsRef.current.navigation?.pending ||
         event.source?.id !== loadedSourceIdRef.current ||
         event.source?.revision !== loadedRevisionRef.current
-      )
+      ) {
+        propsRef.current.playbackAds?.midroll?.clock.suspend();
         return;
+      }
       const { snapshot } = event;
       const identity = JSON.stringify(snapshot.source);
       stream.update(snapshot);
       localStream.update(snapshot);
-      if (initializingRef.current?.preroll) return;
+      if (initializingRef.current?.preroll || midrollRunning) return;
+      trackMidroll(event, identity);
       // Initial track restoration can still be fetching captions after video
       // starts. Release the app's loading overlay without confirming progress
       // or pause/seek intent until initialization actually settles.
@@ -386,7 +447,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
         return;
       stream.update(event.snapshot);
       localStream.update(event.snapshot);
-      if (initializingRef.current?.preroll) return;
+      if (initializingRef.current?.preroll || midrollRunning) return;
       const windowEnded =
         event.snapshot.playback === 'ended' &&
         propsRef.current.torrentTimeline &&
@@ -560,7 +621,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
           return Promise.resolve({ selection: { audioId, qualityId } });
         }
         // Save confirmed position before the app replaces its source/session.
-        if (context.positionSeconds !== null && !initializingRef.current) {
+        if (context.positionSeconds !== null && !initializingRef.current && !midrollRunning) {
           current.onProgress(
             context.positionSeconds,
             player.runtime?.getSnapshot().durationSeconds ?? undefined,
@@ -605,6 +666,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
     window.addEventListener('pagehide', flush);
     return () => {
       disposed = true;
+      propsRef.current.playbackAds?.midroll?.clock.suspend();
       flush();
       window.removeEventListener('pagehide', flush);
       stream.dispose();
@@ -642,7 +704,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
     const player = elementRef.current!;
     const { source, directControls: controls, torrentTimeline: timeline } = props;
     const local = props.localPlayback;
-    const launch = props.preroll?.launch;
+    const launch = props.playbackAds?.launch;
     const newLaunch = launch && loadedLaunchRef.current !== launch;
     const navigationSettled = navigationPendingRef.current && !props.navigation?.pending;
     navigationPendingRef.current = !!props.navigation?.pending;
@@ -730,8 +792,8 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
       return;
 
     const replaceFromHost = !newLaunch && pendingRef.current;
-    const adBreak = replaceFromHost ? null : props.preroll?.take();
-    if (props.preroll && adBreak === undefined) {
+    const adBreak = replaceFromHost ? null : props.playbackAds?.takePreroll();
+    if (props.playbackAds && adBreak === undefined) {
       if (launch && loadedSourceIdRef.current && waitingLaunchRef.current !== launch) {
         waitingLaunchRef.current = launch;
         void player.pause().catch(() => undefined);

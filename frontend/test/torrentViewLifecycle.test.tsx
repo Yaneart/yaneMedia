@@ -1,4 +1,4 @@
-import { afterAll, afterEach, expect, mock, test } from 'bun:test';
+import { afterAll, afterEach, expect, mock, spyOn, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 
 GlobalRegistrator.register({ url: 'http://localhost:5173' });
@@ -84,6 +84,7 @@ mock.module('@/features/playback-session', () => ({
 
 const players: FakePlayer[] = [];
 class FakePlayer extends HTMLElement {
+  runtime?: { getSnapshot: () => any };
   host: any;
   navigation: any;
   volume = 1;
@@ -98,23 +99,31 @@ class FakePlayer extends HTMLElement {
   selectAudio = mock(async () => {});
   selectQuality = mock(async () => {});
   pause = mock(async () => {});
+  playAdBreak = mock(async (_adBreak: unknown) => true);
   connectedCallback() {
     players.push(this);
   }
   disconnectedCallback() {
     this.disconnected = true;
   }
-  emit(positionSeconds: number) {
+  emit(positionSeconds: number, state = false) {
     const snapshot = {
       source: { id: this.descriptor.id, revision: this.descriptor.revision },
       positionSeconds,
       durationSeconds: 1200,
       playback: 'playing',
       intent: 'playing',
+      playbackRate: 1,
       pending: null,
       selection: { audioId: 'audio', textId: null },
       seekable: [],
     };
+    if (state) {
+      this.runtime = { getSnapshot: () => snapshot };
+      this.dispatchEvent(
+        new CustomEvent('yp-statechange', { detail: { source: snapshot.source, snapshot } }),
+      );
+    }
     this.dispatchEvent(
       new CustomEvent('yp-positionchange', { detail: { source: snapshot.source, snapshot } }),
     );
@@ -183,13 +192,24 @@ test.each([`torrent:${id}`, 'local-torrent'])(
     const key = torrentSessionQueryKeys.session(email, id);
     client.setQueryData(key, ready);
     const videoUrls = ['https://fixture.test/ad.mp4'];
-    globalThis.fetch = mock((url) =>
+    const fetchPlayback = mock((url) =>
       String(url).endsWith('/playback/ads')
         ? Promise.resolve(
-            Response.json({ data: { prerollEnabled: true, videoUrls, skipAfterSeconds: 8 } }),
+            Response.json({
+              data: {
+                prerollEnabled: true,
+                midrollEnabled: true,
+                midrollIntervalMinutes: 1,
+                videoUrls,
+                skipAfterSeconds: 8,
+              },
+            }),
           )
-        : new Promise<Response>(() => {}),
+        : String(url).endsWith('/hls/master.m3u8')
+          ? Promise.resolve(new Response('#EXTM3U'))
+          : new Promise<Response>(() => {}),
     );
+    globalThis.fetch = fetchPlayback;
     const tree = () => (
       <QueryClientProvider client={client}>
         <MemoryRouter>
@@ -251,6 +271,19 @@ test.each([`torrent:${id}`, 'local-torrent'])(
       positionSeconds: 42,
       adBreak: { videoUrls, skipAfterSeconds: 8 },
     });
+    let now = 0;
+    const time = spyOn(performance, 'now').mockImplementation(() => now);
+    try {
+      const sourceLoads = player.setSource.mock.calls.length;
+      act(() => player.emit(42, true));
+      now = 60_000;
+      await act(async () => player.emit(102, true));
+      expect(player.playAdBreak).toHaveBeenCalledWith({ videoUrls, skipAfterSeconds: 8 });
+      expect(player.setSource).toHaveBeenCalledTimes(sourceLoads);
+      expect(fetchPlayback).toHaveBeenCalledWith(ready.playback!.hlsUrl, expect.anything());
+    } finally {
+      time.mockRestore();
+    }
     player.volume = 0.17;
     player.muted = true;
     const preparing = { ...ready, state: 'preparing' as const, version: 6, playback: null };

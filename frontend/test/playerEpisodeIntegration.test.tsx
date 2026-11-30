@@ -1,4 +1,4 @@
-import { afterAll, afterEach, expect, mock, test } from 'bun:test';
+import { afterAll, afterEach, expect, mock, spyOn, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 GlobalRegistrator.register({
   url: 'http://localhost:5173',
@@ -54,6 +54,24 @@ class FakePlayer extends HTMLElement {
   selectAudio = mock(async () => {});
   selectQuality = mock(async () => {});
   pause = mock(async () => {});
+  playAdBreak = mock(async (_adBreak: unknown) => true);
+
+  emitPlayback(positionSeconds: number, overrides: Record<string, unknown> = {}) {
+    const snapshot = {
+      source: { id: this.descriptor.id, revision: this.descriptor.revision },
+      positionSeconds,
+      durationSeconds: 3600,
+      playback: 'playing',
+      intent: 'playing',
+      playbackRate: 1,
+      pending: null,
+      ...overrides,
+    };
+    this.runtime = { getSnapshot: () => snapshot };
+    for (const type of ['yp-statechange', 'yp-positionchange']) {
+      this.dispatchEvent(new CustomEvent(type, { detail: { source: snapshot.source, snapshot } }));
+    }
+  }
 }
 customElements.define('yane-player', FakePlayer);
 const { MediaView } = await import('../src/pages/media/ui/MediaView');
@@ -298,6 +316,65 @@ test('loads one preroll per episode launch and checks again after reopening the 
   await waitFor(() => expect(player()?.options?.positionSeconds).toBe(0));
   expect(player().options.adBreak).toBeUndefined();
   reopened.unmount();
+});
+
+test('midroll works independently, excludes ad time and starts a new interval in the next episode', async () => {
+  const adBreak = { videoUrls: ['https://fixture.test/ad.mp4'], skipAfterSeconds: 8 };
+  const config = {
+    ...adBreak,
+    prerollEnabled: false,
+    midrollEnabled: true,
+    midrollIntervalMinutes: 1,
+  };
+  globalThis.fetch = mock(async (url: string) =>
+    url.endsWith('/playback/ads') ? Response.json({ data: config }) : response([source(1, 2)]),
+  ) as unknown as typeof fetch;
+  const { player } = mount('mp4', false, true, true, false, true);
+  await waitFor(() => expect(player()?.options?.positionSeconds).toBe(67));
+  const element = player();
+  expect(element.options.adBreak).toBeUndefined();
+  let finish!: (played: boolean) => void;
+  element.playAdBreak.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+  const progress = mock(() => {});
+  playback.updateProgress = progress;
+  let now = 0;
+  const time = spyOn(performance, 'now').mockImplementation(() => now);
+  const emit = (position: number, seconds: number, overrides?: Record<string, unknown>) =>
+    act(async () => {
+      now = seconds * 1000;
+      element.emitPlayback(position, overrides);
+    });
+  try {
+    await emit(67, 0);
+    await emit(96, 29);
+    await emit(96, 30, { playback: 'buffering' });
+    await emit(96, 99);
+    await emit(126, 129);
+    expect(element.playAdBreak).not.toHaveBeenCalled();
+    await emit(127, 130);
+    expect(element.playAdBreak).toHaveBeenCalledWith(adBreak);
+    const confirmed = progress.mock.calls.length;
+    await emit(180, 199);
+    expect(progress).toHaveBeenCalledTimes(confirmed);
+
+    await act(async () => {
+      element.emitPlayback(127);
+      finish(true);
+    });
+    await emit(186, 258);
+    expect(element.playAdBreak).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await element.navigation.next({ signal: AbortSignal.timeout(2000) });
+    });
+    expect(element.options.positionSeconds).toBe(0);
+    await emit(0, 259);
+    await emit(59, 318);
+    expect(element.playAdBreak).toHaveBeenCalledTimes(1);
+    await emit(60, 319);
+    expect(element.playAdBreak).toHaveBeenCalledTimes(2);
+  } finally {
+    time.mockRestore();
+  }
 });
 
 test('menu confirms a fetched season only after success and keeps the same paused player', async () => {

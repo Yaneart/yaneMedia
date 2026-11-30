@@ -80,7 +80,7 @@ import { useMediaEpisodeAvailability } from '../model/useMediaEpisodeAvailabilit
 import { useMediaEpisodePrefetch } from '../model/useMediaEpisodePrefetch';
 import { createAnimeSeasonSelectorState } from '../model/animeSeasonNavigation';
 import { createPlayerEpisodeNavigation } from '../model/playerEpisodeNavigation';
-import { usePlaybackPreroll } from '../model/usePlaybackPreroll';
+import { usePlaybackAds } from '../model/usePlaybackAds';
 import { torrentEpisodeNavigation } from '../model/torrentEpisodeNavigation';
 import {
   createAnimePlaybackEpisodes,
@@ -894,7 +894,7 @@ export function MediaView({
   const localFile = localSelected ? local.playback?.fileRef : undefined;
   const localSessionId = localSelected ? local.snapshot?.sessionId : undefined;
   const torrentFile = !localSelected && torrentPlayback ? torrentSession?.selectedFileRef : null;
-  const { preroll, prepareNext } = usePlaybackPreroll(
+  const { playbackAds, prepareNext } = usePlaybackAds(
     accountKey,
     isPlayerStarted &&
       !playbackFailed &&
@@ -1607,7 +1607,7 @@ export function MediaView({
               <MediaPlayer
                 key={accountKey}
                 preferences={preferences}
-                preroll={preroll}
+                playbackAds={playbackAds}
                 localPlayback={localSelected ? (local.playback ?? undefined) : undefined}
                 navigation={playerNavigation}
                 loading={

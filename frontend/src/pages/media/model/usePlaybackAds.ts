@@ -1,6 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useRef, useState } from 'react';
-import { playbackAdsQueryOptions, type PlaybackPreroll } from '@/entities/playback-ads';
+import { useId, useMemo, useRef, useState } from 'react';
+import {
+  createMidrollClock,
+  playbackAdsQueryOptions,
+  type PlaybackAds,
+} from '@/entities/playback-ads';
 import type { PlaybackEpisodeSelection } from '@/entities/playback';
 
 type ViewPlayback = {
@@ -29,7 +33,7 @@ function changedEpisode(previous: ViewPlayback, next: ViewPlayback) {
   );
 }
 
-export function usePlaybackPreroll(accountKey: string, playback: ViewPlayback | null) {
+export function usePlaybackAds(accountKey: string, playback: ViewPlayback | null) {
   const viewId = useId();
   const client = useQueryClient();
   const [launch, setLaunch] = useState<Launch | null>(null);
@@ -50,23 +54,28 @@ export function usePlaybackPreroll(accountKey: string, playback: ViewPlayback | 
   }
   const key = currentLaunch ? `${viewId}:${currentLaunch.sequence}` : null;
   const config = useQuery(playbackAdsQueryOptions(accountKey, key));
+  const clock = useMemo(() => (key === null ? undefined : createMidrollClock()), [key]);
+  const settings = config.data;
+  const adBreak =
+    settings && settings.videoUrls.length > 0
+      ? { videoUrls: settings.videoUrls, skipAfterSeconds: settings.skipAfterSeconds }
+      : null;
   return {
-    preroll:
+    playbackAds:
       playback && currentLaunch && key !== null
         ? ({
             launch: key,
-            take() {
+            takePreroll() {
               if (admitted.current === key) return null;
               if (config.isPending) return undefined;
               admitted.current = key;
-              return config.data?.prerollEnabled && config.data.videoUrls.length > 0
-                ? {
-                    videoUrls: config.data.videoUrls,
-                    skipAfterSeconds: config.data.skipAfterSeconds,
-                  }
-                : null;
+              return settings?.prerollEnabled ? adBreak : null;
             },
-          } satisfies PlaybackPreroll)
+            midroll:
+              clock && adBreak && settings?.midrollEnabled && settings.midrollIntervalMinutes > 0
+                ? { clock, adBreak, intervalSeconds: settings.midrollIntervalMinutes * 60 }
+                : undefined,
+          } satisfies PlaybackAds)
         : undefined,
     prepareNext(next: ViewPlayback) {
       if (currentLaunch && !changedEpisode(currentLaunch, next)) return;
