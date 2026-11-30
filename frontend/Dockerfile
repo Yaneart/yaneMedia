@@ -3,7 +3,6 @@ FROM oven/bun:1.3.14
 WORKDIR /frontend
 
 COPY package.json bun.lock ./
-COPY patches ./patches
 RUN bun install --frozen-lockfile --network-concurrency 8
 
 COPY . . 
