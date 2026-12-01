@@ -243,6 +243,22 @@ describe('editorial catalog HTTP', () => {
     expect(response.headers.get('cache-control')).toBe('no-store');
   });
 
+  it.each(['movie', 'series', 'anime'])('accepts country alone for %s', async (type) => {
+    const response = await fetch(`${origin}/api/v1/media/search?type=${type}&country=kr`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: [] });
+    expect(searchMedia).toHaveBeenCalledWith(expect.objectContaining({ type, country: 'KR' }));
+  });
+
+  it.each(['type=movie&country=Russia', 'country=RU'])(
+    'rejects an invalid country search (%s)',
+    async (query) => {
+      const response = await fetch(`${origin}/api/v1/media/search?${query}`);
+      expect(response.status).toBe(400);
+      expect(searchMedia).not.toHaveBeenCalled();
+    },
+  );
+
   it('serves one local summary while Media Engine is unavailable', async () => {
     const response = await fetch(
       `${origin}/api/v1/media/catalog/${encodeURIComponent('imdb:tt15239678')}`,

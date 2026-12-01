@@ -9,6 +9,7 @@ export async function searchMedia(
   {
     type,
     genre,
+    country,
     year,
     minimumRating,
     offset,
@@ -17,6 +18,7 @@ export async function searchMedia(
   }: {
     type?: MediaType;
     genre?: string;
+    country?: string;
     year?: number;
     minimumRating?: number;
     offset?: number;
@@ -37,6 +39,10 @@ export async function searchMedia(
 
   if (genre) {
     searchParams.set('genre', genre);
+  }
+
+  if (country) {
+    searchParams.set('country', country);
   }
 
   if (year !== undefined) {

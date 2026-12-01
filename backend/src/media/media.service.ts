@@ -25,6 +25,7 @@ import {
   ConflictException,
   Inject,
   Injectable,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { resolveMediaRef, type MediaExternalIds } from './media-ref';
@@ -33,6 +34,7 @@ import { AppLogger } from '../platform/logging/app-logger';
 import { buildAnimeSeasonChain, type AnimeSeasonChainEntry } from './anime-season-chain';
 import { createAnimeReleaseEpisodeSelection } from './anime-release-episode';
 import { providerDiagnostics, withProviderCounts } from './media-provider-diagnostics';
+import { CountrySearchService } from './country-search.service';
 import { EditorialCatalogRepository } from './catalog/editorial-catalog.repository';
 import {
   MediaRegistryService,
@@ -71,7 +73,7 @@ type PublishedItem = Awaited<ReturnType<EditorialCatalogRepository['findPublishe
 export type MediaSearchOptions = Pick<
   SearchQuery,
   'title' | 'type' | 'genre' | 'year' | 'minimumRating' | 'offset' | 'limit'
->;
+> & { country?: string };
 
 function isPlaceholderArtworkUrl(url: string): boolean {
   try {
@@ -92,9 +94,21 @@ export class MediaService {
     private readonly mediaRegistry: MediaRegistryService,
     private readonly logger?: AppLogger,
     private readonly catalogRepository?: EditorialCatalogRepository,
+    @Optional() private readonly countrySearch?: CountrySearchService,
   ) {}
 
   async searchMedia(options: MediaSearchOptions): Promise<MediaSummaryDto[]> {
+    if (options.country) {
+      if (!options.type) throw new BadRequestException('Country search requires a media type');
+      if (!this.countrySearch)
+        throw new ServiceUnavailableException('Country search is unavailable');
+      const items = await this.countrySearch.search({
+        ...options,
+        type: options.type,
+        country: options.country,
+      });
+      return this.toMediaSummaries(items);
+    }
     const offset = options.offset ?? 0;
     const hasFilters =
       Boolean(options.genre) || options.year !== undefined || options.minimumRating !== undefined;
@@ -113,9 +127,11 @@ export class MediaService {
     };
     const response = await this.runMediaEngine('search', () => this.mediaEngine.search(query));
 
-    const summaries = await Promise.all(
-      response.results.map(({ item }) => this.toMediaSummary(item)),
-    );
+    return this.toMediaSummaries(response.results.map(({ item }) => item));
+  }
+
+  private async toMediaSummaries(items: MediaItem[]): Promise<MediaSummaryDto[]> {
+    const summaries = await Promise.all(items.map((item) => this.toMediaSummary(item)));
     return summaries.filter((summary): summary is MediaSummaryDto => summary !== undefined);
   }
 

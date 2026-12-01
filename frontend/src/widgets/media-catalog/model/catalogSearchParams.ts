@@ -1,11 +1,13 @@
 import { normalizeMediaSearchQuery, type MediaType } from '@/entities/media';
 import type { SelectOption } from '@/shared';
+import { getCountryOptions } from './countryOptions';
 import { getGenreOptions } from './genreOptions';
 import { getYearOptions } from './yearOptions';
 
 export type CatalogSearchFilters = {
   query: string;
   genre: string | null;
+  country: string | null;
   year: number | null;
   minimumRating: number | null;
 };
@@ -35,6 +37,7 @@ export function readCatalogSearchParams(
   return {
     query: normalizeMediaSearchQuery(searchParams.get('q')),
     genre: findOptionValue(searchParams.get('genre'), getGenreOptions(type)),
+    country: findOptionValue(searchParams.get('country'), getCountryOptions(type)),
     year: yearValue === null ? null : Number(yearValue),
     minimumRating: ratingValue === null ? null : Number(ratingValue),
   };
@@ -45,6 +48,7 @@ export function createCatalogSearchParams(filters: CatalogSearchFilters): URLSea
 
   if (filters.query) searchParams.set('q', filters.query);
   if (filters.genre) searchParams.set('genre', filters.genre);
+  if (filters.country) searchParams.set('country', filters.country);
   if (filters.year !== null) searchParams.set('year', String(filters.year));
   if (filters.minimumRating !== null) {
     searchParams.set('rating', String(filters.minimumRating));

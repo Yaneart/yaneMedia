@@ -1,5 +1,15 @@
 import { Transform, Type } from 'class-transformer';
-import { IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import {
+  IsIn,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Matches,
+  Min,
+} from 'class-validator';
 import type { MediaRefType } from '../media-ref';
 
 export class MediaSearchQueryDto {
@@ -18,6 +28,14 @@ export class MediaSearchQueryDto {
   @IsString()
   @MaxLength(100)
   genre?: string;
+
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Z]{2}$/)
+  country?: string;
 
   @Type(() => Number)
   @IsOptional()

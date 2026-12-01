@@ -1,4 +1,4 @@
-import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 
 import { searchMedia } from '../api/searchMedia';
@@ -15,6 +15,7 @@ export type MediaSearchFilters = {
   query: string;
   type?: MediaType;
   genre?: string | null;
+  country?: string | null;
   year?: number | null;
   minimumRating?: number | null;
 };
@@ -23,6 +24,7 @@ type NormalizedMediaSearchFilters = {
   query: string;
   type: MediaType | null;
   genre: string | null;
+  country?: string;
   year: number | null;
   minimumRating: number | null;
 };
@@ -32,6 +34,7 @@ function normalizeFilters(filters: MediaSearchFilters): NormalizedMediaSearchFil
     query: filters.query.trim(),
     type: filters.type ?? null,
     genre: filters.genre?.trim() || null,
+    country: filters.country ?? undefined,
     year: filters.year ?? null,
     minimumRating: filters.minimumRating ?? null,
   };
@@ -41,6 +44,7 @@ function hasSearchCriteria(filters: NormalizedMediaSearchFilters) {
   return (
     filters.query.length > 0 ||
     filters.genre !== null ||
+    filters.country !== undefined ||
     filters.year !== null ||
     filters.minimumRating !== null
   );
@@ -51,6 +55,7 @@ function filtersMatch(first: NormalizedMediaSearchFilters, second: NormalizedMed
     first.query === second.query &&
     first.type === second.type &&
     first.genre === second.genre &&
+    first.country === second.country &&
     first.year === second.year &&
     first.minimumRating === second.minimumRating
   );
@@ -65,6 +70,7 @@ async function loadSearchPage(
   const items = await searchMedia(filters.query, {
     type: filters.type ?? undefined,
     genre: filters.genre ?? undefined,
+    country: filters.country,
     year: filters.year ?? undefined,
     minimumRating: filters.minimumRating ?? undefined,
     offset,
@@ -79,10 +85,10 @@ async function loadSearchPage(
 }
 
 export function useMediaSearch(filters: MediaSearchFilters, debounceMs = 300) {
-  const { query: queryText, type, genre, year, minimumRating } = filters;
+  const { query: queryText, type, genre, country, year, minimumRating } = filters;
   const normalizedFilters = useMemo(
-    () => normalizeFilters({ query: queryText, type, genre, year, minimumRating }),
-    [genre, minimumRating, queryText, type, year],
+    () => normalizeFilters({ query: queryText, type, genre, country, year, minimumRating }),
+    [country, genre, minimumRating, queryText, type, year],
   );
   const [debouncedFilters, setDebouncedFilters] = useState(normalizedFilters);
   const enabled = hasSearchCriteria(normalizedFilters);
@@ -103,7 +109,8 @@ export function useMediaSearch(filters: MediaSearchFilters, debounceMs = 300) {
     initialPageParam: 0,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.nextOffset : undefined),
     enabled: enabled && isDebounced,
-    placeholderData: keepPreviousData,
+    placeholderData: (previous) =>
+      previous?.pages[0]?.filters.country === normalizedFilters.country ? previous : undefined,
   });
 
   const pages = query.data?.pages;

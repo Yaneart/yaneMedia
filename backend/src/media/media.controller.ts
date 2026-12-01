@@ -52,16 +52,22 @@ export class MediaController {
     if (
       !query.query &&
       !query.genre &&
+      !query.country &&
       query.year === undefined &&
       query.minimumRating === undefined
     ) {
       throw new BadRequestException('Search requires a title or catalog filter');
     }
 
+    if (query.country && !query.type) {
+      throw new BadRequestException('Country search requires a media type');
+    }
+
     const items = this.mediaService.searchMedia({
       title: query.query,
       type: query.type,
       genre: query.genre,
+      ...(query.country ? { country: query.country } : {}),
       year: query.year,
       minimumRating: query.minimumRating,
       offset: query.offset,

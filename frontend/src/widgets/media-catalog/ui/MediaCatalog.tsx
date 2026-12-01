@@ -29,6 +29,7 @@ import {
   readCatalogSearchParams,
   type CatalogSearchFilters,
 } from '../model/catalogSearchParams';
+import { getCountryOptions } from '../model/countryOptions';
 import { getGenreOptions } from '../model/genreOptions';
 import { useMediaCatalog } from '../model/useMediaCatalog';
 import { getYearOptions } from '../model/yearOptions';
@@ -63,7 +64,12 @@ export function MediaCatalog({ type, title, filters }: MediaCatalogProps) {
       setSearchParams(createCatalogSearchParams({ ...urlFilters, query }), { replace: true }),
     );
   const [areMobileFiltersOpen, setAreMobileFiltersOpen] = useState(false);
-  const { genre: selectedGenre, year: selectedYear, minimumRating } = urlFilters;
+  const {
+    genre: selectedGenre,
+    country: selectedCountry,
+    year: selectedYear,
+    minimumRating,
+  } = urlFilters;
 
   useEffect(() => {
     const canonicalParams = createCatalogSearchParams(urlFilters);
@@ -77,9 +83,13 @@ export function MediaCatalog({ type, title, filters }: MediaCatalogProps) {
     setSearchParams(createCatalogSearchParams({ ...urlFilters, ...updates }));
   };
 
-  const hasSelectedFilters =
-    selectedGenre !== null || selectedYear !== null || minimumRating !== null;
-  const isResultsMode = normalizedSearchValue.length > 0 || hasSelectedFilters;
+  const activeSelectFiltersCount = [
+    selectedGenre,
+    selectedCountry,
+    selectedYear,
+    minimumRating,
+  ].filter((value) => value !== null).length;
+  const isResultsMode = normalizedSearchValue.length > 0 || activeSelectFiltersCount > 0;
   const {
     items: searchItems,
     resultFilters,
@@ -94,6 +104,7 @@ export function MediaCatalog({ type, title, filters }: MediaCatalogProps) {
       query: urlFilters.query,
       type,
       genre: selectedGenre,
+      country: selectedCountry,
       year: selectedYear,
       minimumRating,
     },
@@ -129,12 +140,14 @@ export function MediaCatalog({ type, title, filters }: MediaCatalogProps) {
 
   const yearOptions = getYearOptions(type);
 
-  const activeSelectFiltersCount = [selectedGenre, selectedYear, minimumRating].filter(
-    (value) => value !== null,
-  ).length;
+  const countryOptions = getCountryOptions(type);
+  const selectedCountryLabel = countryOptions.find(
+    (option) => option.value === selectedCountry,
+  )?.label;
   const activeFilterLabels = [
     normalizedSearchValue ? `Поиск: «${normalizedSearchValue}»` : null,
     selectedGenreLabel,
+    selectedCountryLabel,
     selectedYear?.toString(),
     minimumRating === null ? null : `Рейтинг ${minimumRating}+`,
   ].filter((label): label is string => label != null);
@@ -148,7 +161,8 @@ export function MediaCatalog({ type, title, filters }: MediaCatalogProps) {
       : '';
 
   const resetFilters = () => {
-    setSearchValue('');
+    // A committed query is cleared through the URL with the other filters.
+    if (!urlFilters.query) setSearchValue('');
     setSearchParams({});
   };
 
@@ -235,9 +249,8 @@ export function MediaCatalog({ type, title, filters }: MediaCatalogProps) {
             <div
               id={filtersPanelId}
               className={[
-                'mt-2 grid-cols-2 gap-2 sm:mt-3 sm:flex-wrap sm:items-center sm:gap-3',
-                'xl:flex-nowrap wide:flex-wrap',
-                areMobileFiltersOpen ? 'grid' : 'hidden sm:flex',
+                'mt-2 grid-cols-2 gap-2 sm:mt-3 sm:gap-3 lg:grid-cols-4 sm:[&>div>button]:min-w-0',
+                areMobileFiltersOpen ? 'grid' : 'hidden sm:grid',
               ].join(' ')}
             >
               <Select
@@ -246,6 +259,13 @@ export function MediaCatalog({ type, title, filters }: MediaCatalogProps) {
                 options={genreOptions}
                 placeholder="Все жанры"
                 onChange={(genre) => updateUrlFilters({ genre })}
+              />
+              <Select
+                aria-label="Страна"
+                value={selectedCountry}
+                options={countryOptions}
+                placeholder="Все страны"
+                onChange={(country) => updateUrlFilters({ country })}
               />
               <Select
                 aria-label="Год"
@@ -260,11 +280,10 @@ export function MediaCatalog({ type, title, filters }: MediaCatalogProps) {
                 aria-label="Минимальный рейтинг"
                 value={minimumRating === null ? null : String(minimumRating)}
                 options={ratingOptions}
-                placeholder="Любой рейтинг"
+                placeholder="Рейтинг"
                 onChange={(value) =>
                   updateUrlFilters({ minimumRating: value === null ? null : Number(value) })
                 }
-                className="col-span-2 sm:col-span-1"
               />
               {filters}
             </div>
