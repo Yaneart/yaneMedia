@@ -620,22 +620,25 @@ describe('releases', () => {
     const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string) as { query: string };
     expect(body.query).toContain('status: "ongoing"');
     expect(body.query).toContain('kind: "tv,movie"');
-    expect(body.query.match(/season: "fall_2026"/g)).toHaveLength(3);
+    expect(body.query.match(/season: "fall_2026,winter_2027"/g)).toHaveLength(3);
   });
 
   it.each([
-    ['2026-11-30T21:00:00Z', 'winter_2027'],
-    ['2027-02-28T21:00:00Z', 'spring_2027'],
-    ['2027-05-31T21:00:00Z', 'summer_2027'],
-    ['2027-08-31T21:00:00Z', 'fall_2027'],
-  ])('switches the schedule season at Moscow midnight on %s', async (now, season) => {
+    ['2026-11-22T20:59:59Z', 'fall_2026'],
+    ['2026-11-22T21:00:00Z', 'fall_2026,winter_2027'],
+    ['2026-11-30T21:00:00Z', 'fall_2026,winter_2027'],
+    ['2027-02-28T21:00:00Z', 'winter_2027,spring_2027'],
+    ['2027-05-31T21:00:00Z', 'spring_2027,summer_2027'],
+    ['2027-08-31T21:00:00Z', 'summer_2027,fall_2027'],
+    ['2027-02-05T12:00:00Z', 'winter_2027'],
+  ])('requests the Shikimori seasons around the schedule window on %s', async (now, seasons) => {
     jest.useFakeTimers({ now: new Date(now) });
     const { service, fetchMock } = setup({ data: { animes: [] } });
     await service.getReleases(
       plainToInstance(ReleasesQueryDto, { type: 'anime', period: 'schedule' }),
     );
     const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string) as { query: string };
-    expect(body.query.match(new RegExp(`season: "${season}"`, 'g'))).toHaveLength(3);
+    expect(body.query.match(new RegExp(`season: "${seasons}"`, 'g'))).toHaveLength(3);
   });
 
   it('keeps only current-year TV anime and movies among recent releases', async () => {

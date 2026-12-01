@@ -87,10 +87,11 @@ const moscowDateFormat = new Intl.DateTimeFormat('sv-SE', {
 const moscowDateAfterDays = (now: Date, days: number) =>
   moscowDateFormat.format(new Date(now.getTime() + days * 86400_000));
 
-function shikimoriSeason(year: number, month: number) {
+function shikimoriSeason(date: string) {
+  // Shikimori starts each season nine days before the calendar quarter.
+  const shifted = new Date(Date.parse(date) + 9 * 86400_000);
   const seasons = ['winter', 'spring', 'summer', 'fall'];
-  // Shikimori counts December as winter of the following year.
-  return `${seasons[Math.floor((month % 12) / 3)]}_${month === 12 ? year + 1 : year}`;
+  return `${seasons[Math.floor(shifted.getUTCMonth() / 3)]}_${shifted.getUTCFullYear()}`;
 }
 
 function compareAnimePremieres(first: ReleaseItem, second: ReleaseItem) {
@@ -352,8 +353,12 @@ export class ReleasesService {
     const today = moscowDateAfterDays(now, 0);
     const year = Number(today.slice(0, 4));
     const scheduleEnd = moscowDateAfterDays(now, SCHEDULE_DAYS);
-    const season = shikimoriSeason(year, Number(today.slice(5, 7)));
-    const scheduleArgs = `${paging}, season: "${season}"`;
+    // Include the outgoing season around a boundary for episodes of already airing shows.
+    const seasons = new Set([
+      shikimoriSeason(moscowDateAfterDays(now, -SCHEDULE_DAYS)),
+      shikimoriSeason(scheduleEnd),
+    ]);
+    const scheduleArgs = `${paging}, season: "${[...seasons].join(',')}"`;
     const result = await this.json<{
       data?: {
         animes: AnimeItem[];
