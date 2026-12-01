@@ -83,10 +83,6 @@ export function isDirectMediaSource(source: MediaSourceOption) {
   return source.kind === 'hls' || source.kind === 'mp4';
 }
 
-export function getPlaybackSourcePanel(source: MediaSourceOption | undefined): PlaybackSourcePanel {
-  return source?.kind === 'embed' ? 'players' : 'direct';
-}
-
 function toDirectEpisodeOption(episode: MediaAvailabilityEpisode): DirectEpisodeOption | null {
   const key = getDirectEpisodeKey(episode);
   const sources = episode.sources.filter(isDirectMediaSource);

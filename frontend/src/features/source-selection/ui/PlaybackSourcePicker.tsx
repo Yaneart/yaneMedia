@@ -5,7 +5,6 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import {
   getDirectProviderSources,
   getEmbedProviderSources,
-  getPlaybackSourcePanel,
   type PlaybackSourcePanel,
 } from '../model/sourceSelection';
 
@@ -93,12 +92,8 @@ export function PlaybackSourcePicker({
   const [popoverOpen, setPopoverOpen] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
   const focusedRequest = useRef<PlaybackSourcePickerProps['openRequest']>(undefined);
-  const [activePanel, setActivePanel] = useState<'players' | 'direct' | 'torrent'>(() =>
-    getPlaybackSourcePanel(selectedSource),
-  );
+  const [activePanel, setActivePanel] = useState<PlaybackSourcePanel | 'torrent'>('direct');
   const visiblePanel = activePanel;
-  const selectedPanel =
-    selectedSource?.provider === 'torrent' ? 'torrent' : getPlaybackSourcePanel(selectedSource);
 
   useLayoutEffect(() => {
     if (!popoverOpen) return;
@@ -116,10 +111,6 @@ export function PlaybackSourcePicker({
     });
     return () => cancelAnimationFrame(frame);
   }, [popoverOpen, activePanel, openRequest]);
-
-  useEffect(() => {
-    if (!popoverOpen) setActivePanel(selectedPanel);
-  }, [popoverOpen, selectedPanel]);
 
   useEffect(() => {
     if (!torrentOpen) return;
@@ -141,8 +132,9 @@ export function PlaybackSourcePicker({
       maxPanelHeight={560}
       keepMounted={!!torrentPanel}
       onOpenChange={(open) => {
+        if (open) setActivePanel('direct');
         setPopoverOpen(open);
-        onTorrentOpenChange?.(open && activePanel === 'torrent');
+        onTorrentOpenChange?.(false);
       }}
       trigger={
         <span className="flex min-w-0 flex-1 items-center gap-2">
@@ -163,7 +155,7 @@ export function PlaybackSourcePicker({
     >
       {(close) => (
         <div ref={contentRef}>
-          {(torrentPanel || (embedSources.length > 0 && directProviders.length > 0)) && (
+          {(torrentPanel || embedSources.length > 0) && (
             <div className="playback-source-header sticky top-0 z-20 -mx-3 mb-3 px-3 pb-3">
               <div
                 role="tablist"

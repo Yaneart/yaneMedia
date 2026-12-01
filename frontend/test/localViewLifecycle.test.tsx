@@ -845,7 +845,7 @@ test('late account history selects its saved file before preparing and account w
     resolve = done;
   });
   const app = fixture({ auth: alice, historyGate });
-  fireEvent.click(screen.getByRole('button', { name: 'Выбрать источник', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Direct', exact: true }));
   fireEvent.click(screen.getByRole('tab', { name: 'Торренты' }));
   act(() => {
     launch.onStart();

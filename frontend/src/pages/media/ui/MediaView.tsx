@@ -871,7 +871,12 @@ export function MediaView({
     !isPlayerStarted &&
     !localSelected &&
     !torrentSelected &&
-    selectedSource?.sourceRef !== savedProgress?.sourceRef;
+    selectedSource?.sourceRef !== savedProgress?.sourceRef &&
+    !(
+      selectedSource &&
+      isDirectMediaSource(selectedSource) &&
+      !getMediaSourcePlaybackIssue(selectedSource)
+    );
   // Catalog episode URLs may still be redirectors. The episode lookup confirms
   // the playback URL, including progressive results from that lookup.
   const directSourceUnconfirmed =

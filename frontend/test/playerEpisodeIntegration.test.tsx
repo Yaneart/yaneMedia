@@ -716,20 +716,29 @@ test('a late direct source becomes the default only for the selected episode', a
   });
 });
 
-test('the launch controls keep a neutral label until automatic source discovery settles', () => {
+test('the launch controls show the best direct provider while discovery is still pending', () => {
   globalThis.fetch = mock(() => new Promise<Response>(() => {}));
   const { view, tree, catalog } = mount('embed', false, false, true, true);
   const play = screen.getByRole('button', { name: 'Смотреть' });
   const picker = screen.getByRole('button', { name: 'Выбрать источник' });
   expect(within(picker).getByText('Авто')).toBeDefined();
 
-  const direct = { ...source(1, 1), provider: 'videohub-streaming', label: 'VideoHUB' };
-  catalog.episodes[0]!.sources.push(direct);
+  const direct = { ...source(1, 1), provider: 'veoveo-streaming', label: 'VeoVeo' };
+  catalog.episodes[0]!.sources.push(
+    { ...direct, sourceRef: 'filmix', provider: 'filmix-streaming', label: 'Filmix' },
+    direct,
+  );
   view.rerender(tree());
-  expect(screen.getByRole('button', { name: 'Смотреть' })).toBe(play);
-  expect(screen.getByRole('button', { name: 'Выбрать источник' })).toBe(picker);
+  expect(screen.getByRole('button', { name: 'Запустить VeoVeo' })).toBe(play);
+  expect(screen.getByRole('button', { name: 'VeoVeo' })).toBe(picker);
 
-  view.rerender(tree(false));
+  catalog.episodes[0]!.sources.push({
+    ...direct,
+    sourceRef: 'videohub',
+    provider: 'videohub-streaming',
+    label: 'VideoHUB',
+  });
+  view.rerender(tree());
   expect(screen.getByRole('button', { name: 'Запустить VideoHUB' })).toBe(play);
   expect(screen.getByRole('button', { name: 'VideoHUB' })).toBe(picker);
 });
@@ -742,6 +751,7 @@ test.each(['manual', 'playing', 'restored'] as const)(
 
     if (selection === 'manual') {
       fireEvent.click(screen.getByRole('button', { name: 'Fixture', exact: true }));
+      fireEvent.click(screen.getByRole('tab', { name: 'Плееры' }));
       fireEvent.click(within(screen.getByRole('region', { name: 'Плееры' })).getByRole('button'));
     } else if (selection === 'playing') {
       fireEvent.click(screen.getByRole('button', { name: 'Запустить Fixture' }));
@@ -793,6 +803,7 @@ test('generic Kodik remains the only embed and keeps navigation inside its own p
   expect(document.querySelector('iframe')?.hasAttribute('referrerpolicy')).toBe(false);
   expect(document.querySelector('.media-player-frame details')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Kodik', exact: true }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Плееры' }));
   expect(
     within(screen.getByRole('region', { name: 'Плееры' })).getAllByRole('button', {
       name: 'Kodik',
@@ -834,7 +845,16 @@ test('embed picker has one named button per provider and opens its full player',
   };
   catalog.sources.push(mirage, veo, collaps, full, { ...dub, sourceRef: 'alloha:dub2' });
   view.rerender(tree());
-  fireEvent.click(screen.getByRole('button', { name: 'Alloha', exact: true }));
+  const trigger = screen.getByRole('button', { name: 'Alloha', exact: true });
+  fireEvent.click(trigger);
+  const directTab = screen.getByRole('tab', { name: 'Прямое видео' });
+  const playersTab = screen.getByRole('tab', { name: 'Плееры' });
+  expect(directTab.getAttribute('aria-selected')).toBe('true');
+  fireEvent.click(playersTab);
+  fireEvent.click(trigger);
+  fireEvent.click(trigger);
+  expect(directTab.getAttribute('aria-selected')).toBe('true');
+  fireEvent.click(playersTab);
   const panel = within(screen.getByRole('region', { name: 'Плееры' }));
   expect(panel.getAllByRole('button').map((button) => button.textContent)).toEqual([
     'Alloha с VPN',
@@ -849,6 +869,7 @@ test('embed picker has one named button per provider and opens its full player',
   view.rerender(tree());
   await waitFor(() => expect(document.querySelector('iframe')?.src).toBe(full.url));
   fireEvent.click(screen.getByRole('button', { name: 'Alloha', exact: true }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Плееры' }));
   fireEvent.click(panel.getByRole('button', { name: 'VeoVeo с VPN', exact: true }));
   fireEvent.click(screen.getByRole('button', { name: 'Запустить VeoVeo', exact: true }));
   view.rerender(tree());
@@ -1074,7 +1095,7 @@ test('first Play keeps its provider when resolved IDs replace catalog sources', 
   let release!: (value: Response) => void;
   globalThis.fetch = mock(() => new Promise<Response>((resolve) => (release = resolve)));
   const { player, view, tree, catalog } = mount('mp4', false, false, false);
-  fireEvent.click(screen.getByRole('button', { name: 'Смотреть' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Запустить Fixture' }));
   expect(player()).toBeNull();
   catalog.episodes[0]!.sources.unshift({
     ...source(1, 1),

@@ -8,7 +8,6 @@ import {
   getDirectQualityOptions,
   getDirectTrackKey,
   getEmbedProviderSources,
-  getPlaybackSourcePanel,
 } from '../src/features/source-selection/model/sourceSelection';
 
 describe('source-less episode catalogs', () => {
@@ -134,21 +133,6 @@ describe('source-less episode catalogs', () => {
       null,
     );
     expect(best?.url).toBe('https://video.example/2160.mp4');
-  });
-
-  it('opens the panel that owns the selected source', () => {
-    expect(getPlaybackSourcePanel(undefined)).toBe('direct');
-    expect(
-      getPlaybackSourcePanel({
-        sourceRef: 'stream:kodik:generic',
-        provider: 'kodik-streaming',
-        kind: 'embed',
-        label: 'Kodik',
-        url: 'https://kodik.example/embed',
-        availability: 'available',
-        browserSupported: true,
-      }),
-    ).toBe('players');
   });
 
   it('uses only HLS and MP4 sources for direct playback', () => {
