@@ -1,0 +1,83 @@
+services:
+  postgres:
+    ports: !reset []
+    restart: unless-stopped
+
+  backend:
+    ports: !reset []
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      FRONTEND_ORIGIN: https://89.112.10.57
+      MEDIA_EGRESS_SOCKET: /run/media-egress/happ.sock
+      MEDIA_EGRESS_DIRECT_SOCKET: /run/media-egress/direct.sock
+    volumes:
+      - ./deploy/laptop/run:/run/media-egress:ro
+
+  happ:
+    image: node:24.18.0-bookworm-slim
+    network_mode: host
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    # Own the socket as the laptop user. No TCP port is opened on the host.
+    user: ${MEDIA_EGRESS_UID:-1000}:${MEDIA_EGRESS_GID:-1000}
+    command: [node, /media-egress.mjs]
+    volumes:
+      - ./deploy/laptop/media-egress.mjs:/media-egress.mjs:ro
+      - ./deploy/laptop/run:/run/media-egress
+
+  media-direct:
+    image: python:3.13-slim-bookworm
+    network_mode: host
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    user: ${MEDIA_EGRESS_UID:-1000}:${MEDIA_EGRESS_GID:-1000}
+    environment:
+      MEDIA_EGRESS_INTERFACE: ${MEDIA_EGRESS_INTERFACE:-wlp3s0}
+    command: [python, /media-direct.py]
+    volumes:
+      - ./deploy/laptop/media-direct.py:/media-direct.py:ro
+      - ./deploy/laptop/run:/run/media-egress
+
+  frontend:
+    image: yanemedia-frontend:laptop
+    ports: !override
+      - "80:80"
+      - "443:443"
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: https://89.112.10.57/api/v1
+        VITE_COMPANION_DOWNLOAD_BASE_URL: ${VITE_COMPANION_DOWNLOAD_BASE_URL:-https://github.com/Yaneart/yaneCompanion/releases/download/0.3.1}
+        VITE_COMPANION_DOWNLOAD_VERSION: ${VITE_COMPANION_DOWNLOAD_VERSION:-0.3.1}
+      dockerfile_inline: |
+        FROM oven/bun:1.3.14 AS build
+        WORKDIR /frontend
+        COPY package.json bun.lock ./
+        RUN bun install --frozen-lockfile --network-concurrency 8
+        COPY . .
+        ARG VITE_API_BASE_URL
+        ARG VITE_COMPANION_DOWNLOAD_BASE_URL
+        ARG VITE_COMPANION_DOWNLOAD_VERSION
+        ENV VITE_SERVER_TORRENT_ENABLED=false
+        ENV VITE_COMPANION_SHORT_INSTALL=true
+        RUN bun run build
+        RUN bun scripts/companion-redirects.ts > /tmp/companion-downloads.caddy
+
+        FROM caddy:2-alpine
+        COPY --from=build /frontend/dist /srv
+        COPY --from=build /tmp/companion-downloads.caddy /etc/caddy/conf.d/
+    volumes:
+      - ./deploy/laptop/Caddyfile:/etc/caddy/Caddyfile:ro
+      - laptop-caddy-data:/data
+
+volumes:
+  laptop-caddy-data:

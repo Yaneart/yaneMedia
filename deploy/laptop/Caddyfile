@@ -1,0 +1,37 @@
+{
+	default_sni 89.112.10.57
+}
+
+(yanemedia) {
+	@api path /api/v1 /api/v1/*
+	handle @api {
+		reverse_proxy backend:3000
+	}
+
+	handle {
+		root * /srv
+		encode zstd gzip
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+http://:8080 {
+	import yanemedia
+}
+
+http://89.112.10.57 {
+	redir https://89.112.10.57{uri} 308
+}
+
+89.112.10.57 {
+	tls {
+		issuer acme https://acme-v02.api.letsencrypt.org/directory {
+			profile shortlived
+		}
+	}
+	@legacyPort expression {hostport}.endsWith(':8443')
+	redir @legacyPort https://89.112.10.57{uri} 308
+	import /etc/caddy/conf.d/*.caddy
+	import yanemedia
+}

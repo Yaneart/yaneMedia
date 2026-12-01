@@ -12,6 +12,11 @@ const torrServerOriginSchema = Joi.string()
     return value;
   });
 const secretFileSchema = Joi.string().trim().min(1);
+const mediaEgressSocketSchema = Joi.string()
+  .trim()
+  .pattern(/^\/.{1,104}$/)
+  .allow('')
+  .optional();
 
 export const appConfigValidationSchema = Joi.object({
   NODE_ENV: Joi.string().valid('development', 'test', 'production').default('development'),
@@ -28,11 +33,8 @@ export const appConfigValidationSchema = Joi.object({
   SMTP_PASSWORD: Joi.string().allow('').optional(),
   MAIL_FROM: Joi.string().trim().allow('').optional(),
   MEDIA_ASSETS_ROOT: Joi.string().trim().min(1).default('./storage/media-assets'),
-  MEDIA_EGRESS_SOCKET: Joi.string()
-    .trim()
-    .pattern(/^\/.{1,104}$/)
-    .allow('')
-    .optional(),
+  MEDIA_EGRESS_SOCKET: mediaEgressSocketSchema,
+  MEDIA_EGRESS_DIRECT_SOCKET: mediaEgressSocketSchema,
   MEDIA_ASSET_CLEANUP_GRACE_DAYS: Joi.number().integer().min(1).max(3650).default(30),
   PROFILE_ASSETS_ROOT: Joi.string().trim().min(1).default('./storage/profile-assets'),
   PLAYBACK_AD_VIDEOS_ROOT: Joi.string().trim().min(1).default('./storage/playback-ad-videos'),

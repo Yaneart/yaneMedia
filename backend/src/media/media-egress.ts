@@ -1,13 +1,28 @@
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { LookupAddress } from 'node:dns';
 import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
 import { Client, ProxyAgent, type Dispatcher } from 'undici';
 import { isPublicIpAddress } from './assets/network-address';
 
 type ConnectOptions = Omit<Dispatcher.ConnectOptions, 'origin'>;
 type ConnectCallback = (error: Error | null, data: Dispatcher.ConnectData) => void;
+type ResolveAddresses = (hostname: string) => Promise<LookupAddress[]>;
+
+const HAPP_RESPONSE_TIMEOUT_MS = 900;
+const HAPP_RETRY_INTERVAL_MS = 15_000;
+const MAX_TRACKED_ORIGINS = 64;
 
 class PublicProxyClient extends Client {
+  constructor(
+    origin: URL,
+    socketPath: string,
+    private readonly resolve: ResolveAddresses,
+  ) {
+    super(origin, { socketPath, connectTimeout: 2_000, headersTimeout: 2_000 });
+  }
+
   override connect(options: ConnectOptions): Promise<Dispatcher.ConnectData>;
   override connect(options: ConnectOptions, callback: ConnectCallback): void;
   override connect(
@@ -25,7 +40,10 @@ class PublicProxyClient extends Client {
   private async connectPublicAddress(options: ConnectOptions): Promise<Dispatcher.ConnectData> {
     const target = new URL(`http://${options.path}`);
     const hostname = target.hostname.replace(/^\[|\]$/g, '');
-    const addresses = await lookup(hostname, { all: true, order: 'ipv4first' });
+    const literalFamily = isIP(hostname);
+    const addresses = literalFamily
+      ? [{ address: hostname, family: literalFamily }]
+      : await this.resolve(hostname);
     if (
       addresses.length === 0 ||
       addresses.some(
@@ -47,30 +65,99 @@ class PublicProxyClient extends Client {
   }
 }
 
+function proxyAgent(socketPath: string, resolve: ResolveAddresses) {
+  return new ProxyAgent({
+    uri: 'http://localhost',
+    proxyTunnel: true,
+    connectTimeout: 5_000,
+    requestTls: { timeout: 2_000 },
+    connections: 8,
+    clientFactory: (origin) => new PublicProxyClient(origin, socketPath, resolve),
+  });
+}
+
+function fetchThrough(dispatcher: ProxyAgent, input: string | URL, init?: RequestInit) {
+  const options = { ...init, dispatcher };
+  return fetch(input, options);
+}
+
 @Injectable()
 export class MediaEgress implements OnModuleDestroy {
   private readonly proxy: ProxyAgent | undefined;
+  private readonly direct: ProxyAgent | undefined;
+  private readonly retryProxyAt = new Map<string, number>();
 
   constructor(config: ConfigService) {
     const socketPath = config.get<string>('MEDIA_EGRESS_SOCKET');
     if (!socketPath) return;
-    this.proxy = new ProxyAgent({
-      uri: 'http://localhost',
-      proxyTunnel: true,
-      connectTimeout: 5_000,
-      connections: 8,
-      clientFactory: (origin) =>
-        new PublicProxyClient(origin, { socketPath, connectTimeout: 5_000 }),
+    this.proxy = proxyAgent(socketPath, (hostname) =>
+      lookup(hostname, { all: true, order: 'ipv4first' }),
+    );
+    const directPath = config.get<string>('MEDIA_EGRESS_DIRECT_SOCKET');
+    if (!directPath || directPath === socketPath) return;
+    const direct = proxyAgent(directPath, async (hostname): Promise<LookupAddress[]> => {
+      // Resolve over the same physical network, even when the system resolver is stuck in the VPN.
+      const url = new URL('https://1.1.1.1/dns-query');
+      url.search = new URLSearchParams({ name: hostname, type: 'A' }).toString();
+      const response = await fetchThrough(direct, url, {
+        headers: { accept: 'application/dns-json' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(1_500),
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        return [];
+      }
+      const result = (await response.json()) as {
+        Status: number;
+        Answer?: { type: number; data: string }[];
+      };
+      return result.Status === 0
+        ? (result.Answer ?? [])
+            .filter(({ type }) => type === 1)
+            .map(({ data }) => ({ address: data, family: 4 }))
+        : [];
     });
+    this.direct = direct;
   }
 
   get enabled(): boolean {
     return this.proxy !== undefined;
   }
 
-  fetch(input: string | URL, init?: RequestInit): Promise<Response> {
-    const options = this.proxy ? { ...init, dispatcher: this.proxy } : init;
-    return fetch(input, options);
+  async fetch(input: string | URL, init?: RequestInit): Promise<Response> {
+    if (!this.proxy) return fetch(input, init);
+    const method = init?.method?.toUpperCase() ?? 'GET';
+    const replayable = method === 'GET' || method === 'HEAD' || isGraphqlQuery(method, init?.body);
+    if (!this.direct || !replayable) {
+      return fetchThrough(this.proxy, input, init);
+    }
+
+    const { origin } = new URL(input);
+    if ((this.retryProxyAt.get(origin) ?? 0) <= Date.now()) {
+      const budget = new AbortController();
+      const timer = setTimeout(() => budget.abort(), HAPP_RESPONSE_TIMEOUT_MS);
+      const signal = init?.signal ? AbortSignal.any([init.signal, budget.signal]) : budget.signal;
+      try {
+        const response = await fetchThrough(this.proxy, input, { ...init, signal });
+        this.retryProxyAt.delete(origin);
+        return response;
+      } catch (error) {
+        if (init?.signal?.aborted) throw error;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    const response = await fetchThrough(this.direct, input, init);
+    if (response.ok && (this.retryProxyAt.get(origin) ?? 0) <= Date.now()) {
+      const oldest = this.retryProxyAt.keys().next().value;
+      if (oldest !== undefined && this.retryProxyAt.size >= MAX_TRACKED_ORIGINS) {
+        this.retryProxyAt.delete(oldest);
+      }
+      this.retryProxyAt.set(origin, Date.now() + HAPP_RETRY_INTERVAL_MS);
+    }
+    return response;
   }
 
   providerOptions() {
@@ -78,7 +165,20 @@ export class MediaEgress implements OnModuleDestroy {
   }
 
   async onModuleDestroy(): Promise<void> {
-    await this.proxy?.destroy();
+    await Promise.all([this.proxy?.destroy(), this.direct?.destroy()]);
+  }
+}
+
+function isGraphqlQuery(method: string, body: RequestInit['body']): boolean {
+  if (method !== 'POST' || typeof body !== 'string') return false;
+  try {
+    const { query, operationName } = JSON.parse(body) as {
+      query?: unknown;
+      operationName?: string;
+    };
+    return operationName == null && typeof query === 'string' && /^\s*(?:query\b|\{)/.test(query);
+  } catch {
+    return false;
   }
 }
 
