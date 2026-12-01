@@ -106,6 +106,13 @@
 Предварительные установщики доступны в [yaneCompanion Releases](https://github.com/Yaneart/yaneCompanion/releases/tag/0.3.0dev).
 Для этого выпуска HTTPS-адрес yaneMedia задаётся в настройках приложения.
 
+### Публичный сервер на ноутбуке
+
+Команды выполняются из корня проекта.
+
+- **Сайт уже работает.** Для обновления используйте `bash deploy/laptop/update.sh`. Скрипт сам подготовит папку `run/`.
+- **Первый запуск вручную после `git clone`.** Перед `bash deploy/laptop/compose.sh up` один раз выполните `install -d -m 700 deploy/laptop/run`. Эта команда создаёт пустую папку для прокси. Контейнеры сами заполнят её при запуске.
+
 ## Разработка
 
 - [Frontend](frontend/README.md) — интерфейс на React и TypeScript, запуск через Vite.
