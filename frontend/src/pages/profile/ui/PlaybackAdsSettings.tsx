@@ -176,7 +176,7 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
   });
 
   const settings = query.data;
-  const clips =
+  const clips: AdClip[] =
     editedClips ??
     settings?.videoUrls.map((videoUrl, index) => ({
       videoUrl,
