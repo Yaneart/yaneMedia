@@ -206,7 +206,7 @@ export function MediaCatalog({ type, title, filters }: MediaCatalogProps) {
               maxLength={maximumMediaSearchQueryLength}
               placeholder="Поиск по каталогу"
               className="max-sm:text-base wide:min-h-12"
-              onChange={(event) => setSearchValue(event.currentTarget.value)}
+              onQueryChange={setSearchValue}
             />
             <Button
               variant="secondary"

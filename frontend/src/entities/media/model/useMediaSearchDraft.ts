@@ -26,6 +26,10 @@ export function useMediaSearchDraft(urlQuery: string, replaceUrlQuery: (query: s
 
   useEffect(() => {
     if (!isSearchDraftPending) return;
+    if (!normalizedSearchValue) {
+      writeQuery('');
+      return;
+    }
 
     const timeoutId = window.setTimeout(() => writeQuery(normalizedSearchValue), 300);
     return () => window.clearTimeout(timeoutId);

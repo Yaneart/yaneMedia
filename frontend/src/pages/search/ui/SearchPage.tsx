@@ -142,7 +142,7 @@ export function SearchPage() {
               maxLength={maximumMediaSearchQueryLength}
               placeholder="Введите название"
               className="max-sm:text-base wide:min-h-12"
-              onChange={(event) => setSearchValue(event.currentTarget.value)}
+              onQueryChange={setSearchValue}
             />
 
             <div className="mt-2 flex flex-wrap items-center gap-1 sm:mt-3 sm:gap-2">

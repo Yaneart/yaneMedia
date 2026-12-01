@@ -87,7 +87,9 @@ export function RouteAccessibility() {
   useEffect(() => {
     const previousPathname = previousPathnameRef.current;
     previousPathnameRef.current = pathname;
-    const focusSearch = searchFocusPaths.has(pathname.replace(/\/+$/, '').toLowerCase());
+    const focusSearch =
+      searchFocusPaths.has(pathname.replace(/\/+$/, '').toLowerCase()) &&
+      !window.matchMedia('(width < 64rem), (pointer: coarse)').matches;
 
     if (
       previousPathname === pathname ||
