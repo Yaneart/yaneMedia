@@ -51,14 +51,16 @@ export const MEDIA_ASSET_MAX_DIMENSIONS: Record<MediaAssetKind, { width: number;
   };
 const MEDIA_ASSET_WEBP_QUALITY = 82;
 const CARD_POSTER_WIDTHS = [192, 384, 512] as const;
+export const PLAYER_BACKDROP_WIDTHS = [640, 1280, 1920, 2560] as const;
 const CARD_BACKDROP_SUFFIX = 'card-v1';
 const cardPosterSuffix = (width: number) => `card-v1-${width}`;
+const playerBackdropSuffix = (width: number) => `player-v1-${width}`;
 
 @Injectable()
 export class MediaAssetStore implements OnModuleInit {
   private readonly root: string;
   private readonly sourceImports = new Map<string, Promise<StoredMediaAsset>>();
-  private readonly cardVariants = new Map<string, Promise<void>>();
+  private readonly pendingVariants = new Map<string, Promise<void>>();
 
   constructor(
     config: ConfigService,
@@ -165,19 +167,25 @@ export class MediaAssetStore implements OnModuleInit {
   }
 
   async getCardBackdrop(objectKey: string): Promise<PublicMediaAsset | undefined> {
-    return this.getCardVariant('backdrop', objectKey, CARD_BACKDROP_SUFFIX, {
+    return this.getVariant('backdrop', objectKey, CARD_BACKDROP_SUFFIX, {
       width: 960,
       height: 540,
     });
   }
 
+  async getPlayerBackdrop(objectKey: string, size: string): Promise<PublicMediaAsset | undefined> {
+    const width = PLAYER_BACKDROP_WIDTHS.find((candidate) => String(candidate) === size);
+    if (width === undefined) return undefined;
+    return this.getVariant('backdrop', objectKey, playerBackdropSuffix(width), { width });
+  }
+
   async getCardPoster(objectKey: string, size: string): Promise<PublicMediaAsset | undefined> {
     const width = CARD_POSTER_WIDTHS.find((candidate) => String(candidate) === size);
     if (width === undefined) return undefined;
-    return this.getCardVariant('poster', objectKey, cardPosterSuffix(width), { width });
+    return this.getVariant('poster', objectKey, cardPosterSuffix(width), { width });
   }
 
-  private async getCardVariant(
+  private async getVariant(
     kind: MediaAssetKind,
     objectKey: string,
     suffix: string,
@@ -189,14 +197,14 @@ export class MediaAssetStore implements OnModuleInit {
     const path = `${source.path}.${suffix}.webp`;
     let file = await stat(path).catch(() => undefined);
     if (!file?.isFile()) {
-      let pending = this.cardVariants.get(path);
+      let pending = this.pendingVariants.get(path);
       if (!pending) {
         const encoding =
           kind === 'poster' ? { quality: 78, effort: 2 } : { quality: 76, effort: 4 };
-        pending = this.createCardVariant(source.path, path, dimensions, encoding).finally(() =>
-          this.cardVariants.delete(path),
+        pending = this.createVariant(source.path, path, dimensions, encoding).finally(() =>
+          this.pendingVariants.delete(path),
         );
-        this.cardVariants.set(path, pending);
+        this.pendingVariants.set(path, pending);
       }
       try {
         await pending;
@@ -215,7 +223,7 @@ export class MediaAssetStore implements OnModuleInit {
     };
   }
 
-  private async createCardVariant(
+  private async createVariant(
     sourcePath: string,
     path: string,
     dimensions: { width: number; height?: number },
@@ -262,11 +270,13 @@ export class MediaAssetStore implements OnModuleInit {
       deleted = false;
     }
     const variants =
-      kind === 'backdrop' ? [CARD_BACKDROP_SUFFIX] : CARD_POSTER_WIDTHS.map(cardPosterSuffix);
+      kind === 'backdrop'
+        ? [CARD_BACKDROP_SUFFIX, ...PLAYER_BACKDROP_WIDTHS.map(playerBackdropSuffix)]
+        : CARD_POSTER_WIDTHS.map(cardPosterSuffix);
     await Promise.all(
       variants.map(async (suffix) => {
         const variant = `${path}.${suffix}.webp`;
-        await this.cardVariants.get(variant)?.catch(() => undefined);
+        await this.pendingVariants.get(variant)?.catch(() => undefined);
         await unlink(variant).catch((error: NodeJS.ErrnoException) => {
           if (error.code !== 'ENOENT') throw error;
         });

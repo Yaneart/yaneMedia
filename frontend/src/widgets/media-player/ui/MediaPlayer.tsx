@@ -231,7 +231,12 @@ export function MediaPlayer({
         ].join(' ')}
       >
         {!isStarted && backdrop && (
-          <MediaBackdropArtwork artwork={backdrop} className="absolute inset-0 -z-20" />
+          <MediaBackdropArtwork
+            artwork={backdrop}
+            className="absolute inset-0 -z-20"
+            fetchPriority="high"
+            responsive
+          />
         )}
 
         {!isStarted && <div className="absolute inset-0 -z-10 bg-black/55" />}

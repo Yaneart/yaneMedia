@@ -15,12 +15,29 @@ export class ExternalArtworkController {
     @Res() response: Response,
   ): Promise<void> {
     const poster = await this.artwork.getPoster(typeof source === 'string' ? source : '', width);
+    this.sendVariant(poster, response);
+  }
+
+  @Get('backdrop')
+  async getBackdrop(
+    @Query('url') source: unknown,
+    @Query('width') width: unknown,
+    @Res() response: Response,
+  ): Promise<void> {
+    const backdrop = await this.artwork.getBackdrop(
+      typeof source === 'string' ? source : '',
+      width,
+    );
+    this.sendVariant(backdrop, response);
+  }
+
+  private sendVariant(bytes: Buffer, response: Response): void {
     response.set({
       'Cache-Control': 'public, max-age=3600',
       'Content-Type': 'image/webp',
       'X-Content-Type-Options': 'nosniff',
     });
-    response.send(poster);
+    response.send(bytes);
   }
 
   @Get('external')

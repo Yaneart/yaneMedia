@@ -142,7 +142,15 @@ describe('MediaAssetStore', () => {
     });
     expect(await readFile(source.path)).toHaveLength(original.byteSize);
     expect(await store.getCardBackdrop(original.objectKey)).toEqual(first);
-    expect(await readdir(join(root, 'backdrops'))).toHaveLength(2);
+    const [player, concurrentPlayer] = await Promise.all([
+      store.getPlayerBackdrop(original.objectKey, '1920'),
+      store.getPlayerBackdrop(original.objectKey, '1920'),
+    ]);
+    expect(player).toEqual(concurrentPlayer);
+    expect(player!.etag).not.toBe(first!.etag);
+    expect(await sharp(player!.path).metadata()).toMatchObject({ width: 1920, height: 1080 });
+    expect(await store.getPlayerBackdrop(original.objectKey, '1921')).toBeUndefined();
+    expect(await readdir(join(root, 'backdrops'))).toHaveLength(3);
     expect(await store.listStoredAssets()).toHaveLength(1);
 
     expect(await store.delete('backdrop', original.objectKey)).toBe(true);

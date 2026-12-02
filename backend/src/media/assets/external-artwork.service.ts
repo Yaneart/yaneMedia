@@ -9,6 +9,7 @@ import sharp from 'sharp';
 import { MediaEgress, redirectLocation } from '../media-egress';
 import type { MediaDetailsDto } from '../dto/media-details.dto';
 import type { MediaArtworkDto, MediaSummaryDto } from '../dto/media-summary.dto';
+import { PLAYER_BACKDROP_WIDTHS, type MediaAssetKind } from './media-asset-store';
 
 const SHIKIMORI_ARTWORK =
   /^\/(uploads\/(poster|person|character)\/|system\/(animes|mangas|people|characters|screenshots)\/)/;
@@ -26,11 +27,16 @@ const ARTWORK_PATHS = new Map<string, RegExp>([
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif']);
 export const EXTERNAL_ARTWORK_MAX_BYTES = 10 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
-const POSTER_WIDTHS = [96, 192, 384, 512] as const;
-const POSTER_CACHE_SIZE = 64;
-const POSTER_CACHE_MS = 60 * 60_000;
-const POSTER_MAX_PENDING = 4;
-const POSTER_MAX_BYTES = 256 * 1024;
+const VARIANTS = {
+  poster: { widths: [96, 192, 384, 512], maxPixels: 8_000_000, maxBytes: 256 * 1024 },
+  backdrop: { widths: PLAYER_BACKDROP_WIDTHS, maxPixels: 10_000_000, maxBytes: 768 * 1024 },
+} satisfies Record<
+  MediaAssetKind,
+  { widths: readonly number[]; maxPixels: number; maxBytes: number }
+>;
+const VARIANT_CACHE_SIZE = 64;
+const VARIANT_CACHE_MS = 60 * 60_000;
+const VARIANT_MAX_PENDING = 4;
 
 function artworkUrl(value: string): URL | undefined {
   if (value.length > 2_048) return;
@@ -53,8 +59,8 @@ function artworkUrl(value: string): URL | undefined {
 
 @Injectable()
 export class ExternalArtworkService {
-  private readonly posters = new Map<string, { bytes: Buffer; expiresAt: number }>();
-  private readonly pendingPosters = new Map<string, Promise<Buffer>>();
+  private readonly variants = new Map<string, { bytes: Buffer; expiresAt: number }>();
+  private readonly pendingVariants = new Map<string, Promise<Buffer>>();
 
   constructor(private readonly egress: MediaEgress) {}
 
@@ -95,53 +101,67 @@ export class ExternalArtworkService {
     return image && { ...image, url: this.publicUrl(image.url) };
   }
 
-  async getPoster(source: string, size: unknown): Promise<Buffer> {
-    const url = this.egress.enabled && artworkUrl(source);
-    const width = POSTER_WIDTHS.find((candidate) => String(candidate) === size);
-    if (!url || width === undefined) throw new NotFoundException('External poster not found');
+  getPoster(source: string, size: unknown): Promise<Buffer> {
+    return this.getVariant('poster', source, size);
+  }
 
-    const key = `${width}:${url.href}`;
-    const cached = this.posters.get(key);
+  getBackdrop(source: string, size: unknown): Promise<Buffer> {
+    return this.getVariant('backdrop', source, size);
+  }
+
+  private async getVariant(kind: MediaAssetKind, source: string, size: unknown): Promise<Buffer> {
+    const url = this.egress.enabled && artworkUrl(source);
+    const dimensions = VARIANTS[kind];
+    const width = dimensions.widths.find((candidate) => String(candidate) === size);
+    if (!url || width === undefined) throw new NotFoundException(`External ${kind} not found`);
+
+    const key = `${kind}:${width}:${url.href}`;
+    const cached = this.variants.get(key);
     if (cached && cached.expiresAt > Date.now()) return cached.bytes;
-    const pending = this.pendingPosters.get(key);
+    const pending = this.pendingVariants.get(key);
     if (pending) return pending;
-    if (this.pendingPosters.size >= POSTER_MAX_PENDING) {
-      throw new ServiceUnavailableException('External poster conversion is busy');
+    if (this.pendingVariants.size >= VARIANT_MAX_PENDING) {
+      throw new ServiceUnavailableException(`External ${kind} conversion is busy`);
     }
 
-    const request = this.resizePoster(url.href, width)
+    const request = this.resizeArtwork(kind, url.href, width)
       .then((bytes) => {
-        this.posters.delete(key);
-        const oldest = this.posters.keys().next().value;
-        if (this.posters.size >= POSTER_CACHE_SIZE && oldest !== undefined)
-          this.posters.delete(oldest);
-        this.posters.set(key, { bytes, expiresAt: Date.now() + POSTER_CACHE_MS });
+        this.variants.delete(key);
+        const oldest = this.variants.keys().next().value;
+        if (this.variants.size >= VARIANT_CACHE_SIZE && oldest !== undefined)
+          this.variants.delete(oldest);
+        this.variants.set(key, { bytes, expiresAt: Date.now() + VARIANT_CACHE_MS });
         return bytes;
       })
-      .finally(() => this.pendingPosters.delete(key));
-    this.pendingPosters.set(key, request);
+      .finally(() => this.pendingVariants.delete(key));
+    this.pendingVariants.set(key, request);
     return request;
   }
 
-  private async resizePoster(source: string, width: number): Promise<Buffer> {
+  private async resizeArtwork(
+    kind: MediaAssetKind,
+    source: string,
+    width: number,
+  ): Promise<Buffer> {
     const { body } = await this.open(source, AbortSignal.timeout(15_000));
+    const { maxPixels, maxBytes } = VARIANTS[kind];
     try {
       const chunks: Buffer[] = [];
       let bytes = 0;
       for await (const chunk of Readable.from(body)) {
         bytes += chunk.length;
-        if (bytes > EXTERNAL_ARTWORK_MAX_BYTES) throw new Error('Poster exceeds size limit');
+        if (bytes > EXTERNAL_ARTWORK_MAX_BYTES) throw new Error('Artwork exceeds size limit');
         chunks.push(chunk);
       }
-      const poster = await sharp(Buffer.concat(chunks, bytes), { limitInputPixels: 8_000_000 })
+      const artwork = await sharp(Buffer.concat(chunks, bytes), { limitInputPixels: maxPixels })
         .rotate()
         .resize({ width, height: width * 2, fit: 'inside', withoutEnlargement: true })
         .webp({ quality: 78, effort: 2 })
         .toBuffer();
-      if (poster.length > POSTER_MAX_BYTES) throw new Error('Converted poster exceeds size limit');
-      return poster;
+      if (artwork.length > maxBytes) throw new Error('Converted artwork exceeds size limit');
+      return artwork;
     } catch {
-      throw new BadGatewayException('External poster unavailable');
+      throw new BadGatewayException(`External ${kind} unavailable`);
     }
   }
 

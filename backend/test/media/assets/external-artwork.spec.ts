@@ -97,3 +97,30 @@ it('validates poster widths and sources and permits retries after conversion fai
   await expect(artwork.getPoster(poster, '96')).rejects.toBeInstanceOf(BadGatewayException);
   expect(fetch).toHaveBeenCalledTimes(2);
 });
+
+it('resizes 4K backdrops for the player using only allowed widths and artwork hosts', async () => {
+  const { artwork, fetch } = fixture();
+  const source = 'https://images.metahub.space/background/original/example.jpg';
+  await expect(artwork.getBackdrop(source, '512')).rejects.toBeInstanceOf(NotFoundException);
+  await expect(artwork.getBackdrop('https://example.test/bg.jpg', '1280')).rejects.toBeInstanceOf(
+    NotFoundException,
+  );
+  expect(fetch).not.toHaveBeenCalled();
+
+  const jpeg = await sharp({
+    create: { width: 3840, height: 2160, channels: 3, background: '#336699' },
+  })
+    .jpeg()
+    .toBuffer();
+  fetch.mockResolvedValueOnce(
+    new Response(new Uint8Array(jpeg), { headers: { 'content-type': 'image/jpeg' } }),
+  );
+  const backdrop = await artwork.getBackdrop(source, '1280');
+  expect(await sharp(backdrop).metadata()).toMatchObject({
+    width: 1280,
+    height: 720,
+    format: 'webp',
+  });
+  expect(await artwork.getBackdrop(source, '1280')).toBe(backdrop);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});

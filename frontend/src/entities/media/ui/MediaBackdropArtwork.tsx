@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type SyntheticEvent } from 'react';
 
 import type { MediaArtwork } from '../model/media';
+import { getPlayerBackdropUrl } from '../model/playerBackdrop';
 import { Skeleton } from '@/shared';
 
 export type MediaBackdropArtworkProps = {
@@ -10,6 +11,7 @@ export type MediaBackdropArtworkProps = {
   loading?: 'eager' | 'lazy';
   fetchPriority?: 'high' | 'low' | 'auto';
   fit?: 'adaptive' | 'cover';
+  responsive?: boolean;
   transparentBackground?: boolean;
   showLoadingSkeleton?: boolean;
   onError?: () => void;
@@ -31,27 +33,56 @@ export function MediaBackdropArtwork({
   loading,
   fetchPriority,
   fit = 'adaptive',
+  responsive = false,
   transparentBackground = false,
   showLoadingSkeleton = false,
   onError,
   onPanoramicChange,
 }: MediaBackdropArtworkProps) {
   const [measuredArtwork, setMeasuredArtwork] = useState<MeasuredArtwork | null>(null);
-  const [retryState, setRetryState] = useState({ attempt: 0, url: artwork.url });
+  const [targetWidth, setTargetWidth] = useState(0);
+  const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
+  const [retryState, setRetryState] = useState<{ attempt: number; url: string }>();
+  const containerRef = useRef<HTMLDivElement>(null);
   const retryTimerRef = useRef<number | undefined>(undefined);
-  const isPanoramic =
-    fit === 'adaptive' && measuredArtwork?.url === artwork.url && measuredArtwork.isPanoramic;
-  const retryAttempt = retryState.url === artwork.url ? retryState.attempt : 0;
+  const src =
+    !responsive || fallbackUrl === artwork.url
+      ? artwork.url
+      : targetWidth > 0
+        ? getPlayerBackdropUrl(artwork, targetWidth)
+        : undefined;
+  const isLoaded = measuredArtwork !== null && measuredArtwork.url === src;
+  const isPanoramic = fit === 'adaptive' && isLoaded && measuredArtwork.isPanoramic;
+  const retryAttempt = retryState && retryState.url === src ? retryState.attempt : 0;
+
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!responsive || !container) return;
+
+    const measure = () =>
+      setTargetWidth(Math.ceil(container.clientWidth * window.devicePixelRatio));
+    measure();
+    const observer =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    observer?.observe(container);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [responsive]);
 
   useEffect(() => {
     return () => {
       if (retryTimerRef.current !== undefined) {
         window.clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = undefined;
       }
     };
-  }, []);
+  }, [src]);
 
   const handleLoad = (event: SyntheticEvent<HTMLImageElement>) => {
+    if (!src) return;
     if (retryTimerRef.current !== undefined) {
       window.clearTimeout(retryTimerRef.current);
       retryTimerRef.current = undefined;
@@ -65,12 +96,18 @@ export function MediaBackdropArtwork({
 
     setMeasuredArtwork({
       isPanoramic: nextIsPanoramic,
-      url: artwork.url,
+      url: src,
     });
     onPanoramicChange?.(nextIsPanoramic);
   };
 
   const handleError = () => {
+    if (!src) return;
+    if (src !== artwork.url) {
+      setFallbackUrl(artwork.url);
+      return;
+    }
+
     if (retryAttempt >= RETRY_DELAYS_MS.length) {
       onError?.();
       return;
@@ -78,12 +115,13 @@ export function MediaBackdropArtwork({
 
     retryTimerRef.current = window.setTimeout(() => {
       retryTimerRef.current = undefined;
-      setRetryState({ attempt: retryAttempt + 1, url: artwork.url });
+      setRetryState({ attempt: retryAttempt + 1, url: src });
     }, RETRY_DELAYS_MS[retryAttempt]);
   };
 
   return (
     <div
+      ref={containerRef}
       aria-hidden="true"
       className={[
         'isolate overflow-hidden',
@@ -93,38 +131,40 @@ export function MediaBackdropArtwork({
         .filter(Boolean)
         .join(' ')}
     >
-      {showLoadingSkeleton && measuredArtwork?.url !== artwork.url && (
+      {showLoadingSkeleton && !isLoaded && (
         <Skeleton className="absolute inset-0 size-full rounded-none" />
       )}
       {isPanoramic && (
         <img
-          src={artwork.url}
+          src={src}
           alt=""
           decoding="async"
           className="absolute inset-0 size-full scale-110 object-cover opacity-65 blur-2xl saturate-125"
         />
       )}
 
-      <img
-        key={`${artwork.url}:${retryAttempt}`}
-        src={artwork.url}
-        alt=""
-        width={artwork.width}
-        height={artwork.height}
-        loading={loading}
-        fetchPriority={fetchPriority}
-        decoding="async"
-        className={[
-          'absolute inset-0 size-full',
-          showLoadingSkeleton && measuredArtwork?.url !== artwork.url ? 'opacity-0' : '',
-          isPanoramic ? 'scale-[1.06] object-contain' : 'object-cover',
-          imageClassName,
-        ]
-          .filter(Boolean)
-          .join(' ')}
-        onLoad={handleLoad}
-        onError={handleError}
-      />
+      {src && (
+        <img
+          key={`${artwork.url}:${retryAttempt}`}
+          src={src}
+          alt=""
+          width={artwork.width}
+          height={artwork.height}
+          loading={loading}
+          fetchPriority={fetchPriority}
+          decoding="async"
+          className={[
+            'absolute inset-0 size-full',
+            showLoadingSkeleton && !isLoaded ? 'opacity-0' : '',
+            isPanoramic ? 'scale-[1.06] object-contain' : 'object-cover',
+            imageClassName,
+          ]
+            .filter(Boolean)
+            .join(' ')}
+          onLoad={handleLoad}
+          onError={handleError}
+        />
+      )}
     </div>
   );
 }
