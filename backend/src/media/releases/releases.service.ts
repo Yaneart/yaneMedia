@@ -3,12 +3,18 @@ import {
   ConflictException,
   Injectable,
   ServiceUnavailableException,
+  type OnModuleDestroy,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { MediaSummaryDto } from '../dto/media-summary.dto';
 import { MediaRegistryService } from '../registry/media-registry.service';
 import type { ReleasesQueryDto } from './releases-query.dto';
-import { paginateReleases } from './releases-pagination';
+import {
+  collectReleases,
+  getReleasePage,
+  paginateReleases,
+  RELEASE_PAGE_SIZE,
+} from './releases-pagination';
 import { ExternalArtworkService } from '../assets/external-artwork.service';
 import { MediaEgress } from '../media-egress';
 
@@ -66,8 +72,18 @@ interface AnimeItem {
 type RankedRelease = ReleaseItem & { popularity?: number };
 type Candidate = RankedRelease & { providerId: string; imdb?: string };
 type RecentBand = 'last-month' | 'older';
+const SERIES_PERIODS = ['upcoming', 'schedule', 'recent'] as const;
+type SeriesPeriod = (typeof SERIES_PERIODS)[number];
+type ProviderPages = Map<string, ReleasePage<RankedRelease>>;
+type SeriesReleases = Pick<ReleasePage<RankedRelease>, 'items' | 'partial'> & {
+  providerPages?: ProviderPages;
+};
+type SeriesSnapshot = { day: string; savedAt: number; refreshAt: number; value: SeriesReleases };
 
 const SCHEDULE_DAYS = 30;
+const RELEASE_FRESH_MS = 5 * 60_000;
+const SERIES_RETRY_MS = 30_000;
+const SERIES_MAX_AGE_MS = 60 * 60_000;
 const ANIMATION_GENRE = 16;
 const KIDS_GENRE = 10762;
 // TMDB keywords for cartoon, anime, children cartoon, animation and animated series.
@@ -253,12 +269,16 @@ function compareTmdbDates(first: RankedRelease, second: RankedRelease) {
 }
 
 @Injectable()
-export class ReleasesService {
+export class ReleasesService implements OnModuleDestroy {
   private readonly cache = new Map<
     string,
     { expires: number; value: ReleasePage<RankedRelease> }
   >();
   private readonly pending = new Map<string, Promise<ReleasePage<RankedRelease>>>();
+  private readonly seriesSnapshots = new Map<SeriesPeriod, SeriesSnapshot>();
+  private readonly seriesPending = new Map<string, Promise<SeriesReleases>>();
+  private seriesTimer?: NodeJS.Timeout;
+  private warmingSeries = false;
 
   constructor(
     private readonly config: ConfigService,
@@ -267,29 +287,133 @@ export class ReleasesService {
     private readonly artwork?: ExternalArtworkService,
   ) {}
 
+  startSeriesWarmup(): void {
+    if (this.seriesTimer || !this.config.get<string>('TMDB_API_KEY')) return;
+    this.seriesTimer = setInterval(() => void this.warmSeries(), SERIES_RETRY_MS);
+    this.seriesTimer.unref();
+    void this.warmSeries();
+  }
+
+  onModuleDestroy(): void {
+    clearInterval(this.seriesTimer);
+    this.seriesTimer = undefined;
+  }
+
   async getReleases(query: ReleasesQueryDto): Promise<ReleasePage> {
     if (query.type === 'movie' && query.period === 'schedule') {
       throw new BadRequestException('Episode schedules are available for series and anime');
     }
     const now = new Date();
+    const recent = query.type !== 'anime' && query.period === 'recent';
+    const { items, ...page } =
+      query.type === 'series'
+        ? await this.getSeriesPage(query, now)
+        : await paginateReleases<RankedRelease>(
+            query.page,
+            this.providerPages(query, now),
+            query.type === 'anime'
+              ? animeReleaseOrder[query.period]
+              : recent
+                ? undefined
+                : compareTmdbDates,
+          );
+    return { ...page, items: items.map(({ popularity, ...item }) => item) };
+  }
+
+  private async getSeriesPage(query: ReleasesQueryDto, now: Date) {
+    const snapshot = await this.readSeries(query.period, now);
+    if (query.page > 1 && snapshot.items.length > RELEASE_PAGE_SIZE && snapshot.providerPages) {
+      return paginateReleases<RankedRelease>(
+        query.page,
+        this.providerPages(query, now, snapshot.providerPages),
+      );
+    }
+    return getReleasePage(snapshot, query.page);
+  }
+
+  private providerPages(query: ReleasesQueryDto, now: Date, retained?: ProviderPages) {
     const deadline = now.getTime() + 30_000;
-    const fetchPage = (band?: RecentBand) => (page: number) => {
+    const fetchPage = (band?: RecentBand) => async (page: number) => {
+      const key = `${band ?? ''}:${page}`;
+      const previous = retained?.get(key);
+      if (previous) return previous;
       if (Date.now() > deadline) {
         throw new ServiceUnavailableException('Releases are temporarily unavailable');
       }
-      return this.getProviderPage({ ...query, page }, now, band);
+      const value = await this.getProviderPage({ ...query, page }, now, band);
+      retained?.set(key, value);
+      return value;
     };
-    const recent = query.type !== 'anime' && query.period === 'recent';
-    const { items, ...page } = await paginateReleases<RankedRelease>(
-      query.page,
-      recent ? [fetchPage('last-month'), fetchPage('older')] : fetchPage(),
-      query.type === 'anime'
-        ? animeReleaseOrder[query.period]
-        : recent
-          ? undefined
-          : compareTmdbDates,
-    );
-    return { ...page, items: items.map(({ popularity, ...item }) => item) };
+    return query.type !== 'anime' && query.period === 'recent'
+      ? [fetchPage('last-month'), fetchPage('older')]
+      : fetchPage();
+  }
+
+  private async warmSeries(): Promise<void> {
+    if (this.warmingSeries) return;
+    this.warmingSeries = true;
+    try {
+      for (const period of SERIES_PERIODS) {
+        if (!this.seriesTimer) break;
+        const now = new Date();
+        const day = moscowDateAfterDays(now, 0);
+        const snapshot = this.seriesSnapshots.get(period);
+        if (snapshot?.day !== day || snapshot.refreshAt <= now.getTime()) {
+          await this.refreshSeries(period, now, day).catch(() => undefined);
+        }
+      }
+    } finally {
+      this.warmingSeries = false;
+    }
+  }
+
+  private readSeries(period: SeriesPeriod, now: Date): Promise<SeriesReleases> {
+    const day = moscowDateAfterDays(now, 0);
+    const snapshot = this.seriesSnapshots.get(period);
+    if (snapshot?.day === day && now.getTime() - snapshot.savedAt < SERIES_MAX_AGE_MS) {
+      if (snapshot.refreshAt <= now.getTime()) {
+        void this.refreshSeries(period, now, day).catch(() => undefined);
+      }
+      return Promise.resolve(snapshot.value);
+    }
+    return this.refreshSeries(period, now, day);
+  }
+
+  private refreshSeries(period: SeriesPeriod, now: Date, day: string): Promise<SeriesReleases> {
+    const key = `${period}:${day}`;
+    const existing = this.seriesPending.get(key);
+    if (existing) return existing;
+
+    const providerPages: ProviderPages | undefined = period === 'recent' ? new Map() : undefined;
+    const source = this.providerPages({ type: 'series', period, page: 1 }, now, providerPages);
+    const request = collectReleases(source, providerPages && RELEASE_PAGE_SIZE)
+      .then((value) => {
+        if (!providerPages) value.items.sort(compareTmdbDates);
+        const result: SeriesReleases = { ...value, providerPages };
+        const savedAt = Date.now();
+        if (day !== moscowDateAfterDays(new Date(savedAt), 0)) return result;
+        const previous = this.seriesSnapshots.get(period);
+        if (
+          value.partial &&
+          previous?.day === day &&
+          !previous.value.partial &&
+          savedAt - previous.savedAt < SERIES_MAX_AGE_MS
+        ) {
+          previous.refreshAt = savedAt + SERIES_RETRY_MS;
+          return previous.value;
+        }
+        const refreshAt = savedAt + (value.partial ? SERIES_RETRY_MS : RELEASE_FRESH_MS);
+        this.seriesSnapshots.set(period, { day, savedAt, refreshAt, value: result });
+        return result;
+      })
+      .catch((error: unknown) => {
+        const snapshot = this.seriesSnapshots.get(period);
+        if (snapshot?.day === day) snapshot.refreshAt = Date.now() + SERIES_RETRY_MS;
+        throw error;
+      })
+      .finally(() => this.seriesPending.delete(key));
+    this.seriesPending.set(key, request);
+    return request;
   }
 
   private getProviderPage(
@@ -305,9 +429,11 @@ export class ReleasesService {
     if (existing) return existing;
     const request = this.load(query, now, band)
       .then((value) => {
-        const oldest = Array.from(this.cache.keys())[0];
+        const oldest = this.cache.keys().next().value;
+        this.cache.delete(key);
         if (this.cache.size >= 100 && oldest !== undefined) this.cache.delete(oldest);
-        this.cache.set(key, { expires: Date.now() + 300_000, value });
+        const ttl = query.type === 'series' && value.partial ? SERIES_RETRY_MS : RELEASE_FRESH_MS;
+        this.cache.set(key, { expires: Date.now() + ttl, value });
         return value;
       })
       .catch(() => {

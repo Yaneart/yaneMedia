@@ -558,6 +558,156 @@ describe('releases', () => {
     expect(params.get('vote_count.gte')).toBe('20');
   });
 
+  function scheduleResult(name: string) {
+    return jsonResponse({
+      results: [{ id: 1, name, first_air_date: '2025-01-01', popularity: 40, vote_count: 30 }],
+      total_pages: 1,
+    });
+  }
+
+  function setupSeriesSchedule(now = '2026-11-27T12:00:00Z') {
+    jest.useFakeTimers({ now: new Date(now) });
+    const { service, fetchMock } = setup({});
+    fetchMock
+      .mockResolvedValueOnce(scheduleResult('Старый список'))
+      .mockResolvedValueOnce(jsonResponse({ next_episode_to_air: { air_date: '2026-11-27' } }));
+    const query = plainToInstance(ReleasesQueryDto, { type: 'series', period: 'schedule' });
+    return { service, fetchMock, query };
+  }
+
+  it('serves the saved schedule during one shared refresh and then publishes the new list', async () => {
+    const { service, fetchMock, query } = setupSeriesSchedule();
+    const first = await service.getReleases(query);
+    let release!: (response: Response) => void;
+    fetchMock
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ next_episode_to_air: { air_date: '2026-11-28' } }));
+    jest.advanceTimersByTime(5 * 60_000);
+
+    await expect(
+      Promise.all([service.getReleases(query), service.getReleases(query)]),
+    ).resolves.toEqual([first, first]);
+    await expect(service.getReleases({ ...query, page: 2 })).resolves.toMatchObject({ items: [] });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    release(scheduleResult('Новый список'));
+    await jest.advanceTimersByTimeAsync(0);
+    expect((await service.getReleases(query)).items[0]).toMatchObject({
+      title: 'Новый список',
+      nextEpisodeAt: '2026-11-28',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('retains a complete schedule through partial results and failures for a bounded period', async () => {
+    const { service, fetchMock, query } = setupSeriesSchedule();
+    const first = await service.getReleases(query);
+    fetchMock
+      .mockResolvedValueOnce(scheduleResult('Неполные данные'))
+      .mockRejectedValueOnce(new Error('detail unavailable'));
+    jest.advanceTimersByTime(5 * 60_000);
+    await expect(service.getReleases(query)).resolves.toEqual(first);
+    await jest.advanceTimersByTimeAsync(0);
+    await expect(service.getReleases(query)).resolves.toEqual(first);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+
+    fetchMock.mockRejectedValue(new Error('provider unavailable'));
+    jest.advanceTimersByTime(30_000);
+    await expect(service.getReleases(query)).resolves.toEqual(first);
+    await jest.advanceTimersByTimeAsync(0);
+    await expect(service.getReleases(query)).resolves.toEqual(first);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+
+    jest.advanceTimersByTime(60 * 60_000);
+    await expect(service.getReleases(query)).rejects.toThrow(
+      'Releases are temporarily unavailable',
+    );
+  });
+
+  it('uses the new Moscow day at midnight even while the previous schedule is fresh', async () => {
+    const { service, fetchMock, query } = setupSeriesSchedule('2026-11-27T20:59:59Z');
+    expect((await service.getReleases(query)).items[0].nextEpisodeAt).toBe('2026-11-27');
+    jest.advanceTimersByTime(1_000);
+    fetchMock
+      .mockResolvedValueOnce(scheduleResult('Новый день'))
+      .mockResolvedValueOnce(jsonResponse({ next_episode_to_air: { air_date: '2026-11-28' } }));
+    expect((await service.getReleases(query)).items[0]).toMatchObject({
+      title: 'Новый день',
+      nextEpisodeAt: '2026-11-28',
+    });
+    expect(new URL(fetchMock.mock.calls[2][0]).searchParams.get('air_date.gte')).toBe('2026-11-28');
+  });
+
+  it('warms the three series sections before requests and stops scheduling on shutdown', async () => {
+    jest.useFakeTimers({ now: new Date('2026-11-27T12:00:00Z') });
+    const { service, fetchMock } = setup({ results: [], total_pages: 1 });
+    service.startSeriesWarmup();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    for (const period of ['upcoming', 'schedule', 'recent'] as const) {
+      await expect(service.getReleases({ type: 'series', period, page: 1 })).resolves.toEqual({
+        items: [],
+        hasMore: false,
+        partial: false,
+      });
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    await jest.advanceTimersByTimeAsync(5 * 60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(10);
+    service.onModuleDestroy();
+    await jest.advanceTimersByTimeAsync(5 * 60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(10);
+  });
+
+  it('continues recent series from the first-page snapshot while its replacement is loading', async () => {
+    jest.useFakeTimers({ now: new Date('2026-11-27T12:00:00Z') });
+    const { service, fetchMock } = setup({});
+    const ids = (from: number, count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        id: from + index,
+        name: `Сериал ${from + index}`,
+        first_air_date: '2026-11-26',
+      }));
+    let refresh!: (response: Response) => void;
+    const blocked = new Promise<Response>((resolve) => {
+      refresh = resolve;
+    });
+    const expiredAt = Date.now() + 5 * 60_000;
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      if (!url.pathname.endsWith('discover/tv')) return jsonResponse({});
+      const page = Number(url.searchParams.get('page'));
+      if (Date.now() >= expiredAt && page === 1) return blocked;
+      return jsonResponse({ results: ids((page - 1) * 20 + 1, 20), total_pages: 3 });
+    });
+
+    const query = { type: 'series', period: 'recent', page: 1 } as const;
+    const first = await service.getReleases(query);
+    const discovered = () =>
+      fetchMock.mock.calls
+        .filter(([input]) => String(input).includes('discover/tv'))
+        .map(([input]) => new URL(String(input)).searchParams.get('page'));
+    expect(discovered()).toEqual(['1', '2']);
+    jest.advanceTimersByTime(5 * 60_000);
+    const [cached, next] = await Promise.all([
+      service.getReleases(query),
+      service.getReleases({ ...query, page: 2 }),
+    ]);
+    expect(cached).toEqual(first);
+    expect([...cached.items, ...next.items].map((item) => item.title)).toEqual(
+      ids(1, 48).map((item) => item.name),
+    );
+    expect(discovered()).toEqual(['1', '2', '1', '3']);
+    refresh(jsonResponse({ results: ids(101, 25), total_pages: 1 }));
+    await jest.advanceTimersByTimeAsync(0);
+    const changed = await service.getReleases(query);
+    expect(changed.items[0].title).toBe('Сериал 101');
+  });
+
   it('sorts TV episodes and movie premieres globally using the Moscow calendar date', async () => {
     jest.useFakeTimers({ now: new Date('2026-11-26T22:00:00Z') });
     const episode = (id: number, nextEpisodeAt: string, kind = 'tv') => ({

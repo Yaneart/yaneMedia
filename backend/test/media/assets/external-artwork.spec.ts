@@ -1,4 +1,5 @@
 import { BadGatewayException, NotFoundException } from '@nestjs/common';
+import sharp from 'sharp';
 import { ExternalArtworkService } from '../../../src/media/assets/external-artwork.service';
 import type { MediaEgress } from '../../../src/media/media-egress';
 
@@ -59,4 +60,40 @@ it('rejects non-image responses from approved hosts', async () => {
     new Response('<html></html>', { headers: { 'content-type': 'text/html' } }),
   );
   await expect(artwork.open(poster, signal)).rejects.toBeInstanceOf(BadGatewayException);
+});
+
+it('coalesces poster conversion, caches its WebP and keeps the original aspect ratio', async () => {
+  const { artwork, fetch } = fixture();
+  const png = await sharp({
+    create: { width: 700, height: 1050, channels: 3, background: '#336699' },
+  })
+    .png()
+    .toBuffer();
+  fetch.mockImplementation(
+    async () => new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } }),
+  );
+  const source = 'https://shikimori.io/uploads/poster/animes/20/poster.png';
+  const [first, second] = await Promise.all([
+    artwork.getPoster(source, '192'),
+    artwork.getPoster(source, '192'),
+  ]);
+  expect(first).toBe(second);
+  expect(await artwork.getPoster(source, '192')).toBe(first);
+  expect(await sharp(first).metadata()).toMatchObject({ width: 192, height: 288, format: 'webp' });
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('validates poster widths and sources and permits retries after conversion failures', async () => {
+  const { artwork, fetch } = fixture();
+  await expect(artwork.getPoster(poster, '999')).rejects.toBeInstanceOf(NotFoundException);
+  await expect(artwork.getPoster('https://example.test/poster.jpg', '192')).rejects.toBeInstanceOf(
+    NotFoundException,
+  );
+  expect(fetch).not.toHaveBeenCalled();
+  fetch.mockImplementation(
+    async () => new Response('broken', { headers: { 'content-type': 'image/jpeg' } }),
+  );
+  await expect(artwork.getPoster(poster, '96')).rejects.toBeInstanceOf(BadGatewayException);
+  await expect(artwork.getPoster(poster, '96')).rejects.toBeInstanceOf(BadGatewayException);
+  expect(fetch).toHaveBeenCalledTimes(2);
 });

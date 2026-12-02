@@ -12,6 +12,7 @@ import {
   discoveryPerformanceMiddleware,
 } from './platform/http/discovery-performance/discovery-performance';
 import { socialPerformanceMiddleware } from './platform/http/social-performance/social-performance';
+import { ReleasesService } from './media/releases/releases.service';
 
 export async function bootstrap(applicationModule: Type) {
   const app = await NestFactory.create(applicationModule);
@@ -68,4 +69,5 @@ export async function bootstrap(applicationModule: Type) {
   // Bound incomplete headers/uploads, including multipart requests before controller code runs.
   server.headersTimeout = 10_000;
   server.requestTimeout = 30_000;
+  app.get(ReleasesService).startSeriesWarmup();
 }

@@ -1,4 +1,11 @@
-import { BadGatewayException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadGatewayException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { Readable } from 'node:stream';
+import sharp from 'sharp';
 import { MediaEgress, redirectLocation } from '../media-egress';
 import type { MediaDetailsDto } from '../dto/media-details.dto';
 import type { MediaArtworkDto, MediaSummaryDto } from '../dto/media-summary.dto';
@@ -19,6 +26,11 @@ const ARTWORK_PATHS = new Map<string, RegExp>([
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif']);
 export const EXTERNAL_ARTWORK_MAX_BYTES = 10 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
+const POSTER_WIDTHS = [96, 192, 384, 512] as const;
+const POSTER_CACHE_SIZE = 64;
+const POSTER_CACHE_MS = 60 * 60_000;
+const POSTER_MAX_PENDING = 4;
+const POSTER_MAX_BYTES = 256 * 1024;
 
 function artworkUrl(value: string): URL | undefined {
   if (value.length > 2_048) return;
@@ -41,6 +53,9 @@ function artworkUrl(value: string): URL | undefined {
 
 @Injectable()
 export class ExternalArtworkService {
+  private readonly posters = new Map<string, { bytes: Buffer; expiresAt: number }>();
+  private readonly pendingPosters = new Map<string, Promise<Buffer>>();
+
   constructor(private readonly egress: MediaEgress) {}
 
   publicUrl(source: string): string {
@@ -78,6 +93,56 @@ export class ExternalArtworkService {
 
   private image(image?: MediaArtworkDto): MediaArtworkDto | undefined {
     return image && { ...image, url: this.publicUrl(image.url) };
+  }
+
+  async getPoster(source: string, size: unknown): Promise<Buffer> {
+    const url = this.egress.enabled && artworkUrl(source);
+    const width = POSTER_WIDTHS.find((candidate) => String(candidate) === size);
+    if (!url || width === undefined) throw new NotFoundException('External poster not found');
+
+    const key = `${width}:${url.href}`;
+    const cached = this.posters.get(key);
+    if (cached && cached.expiresAt > Date.now()) return cached.bytes;
+    const pending = this.pendingPosters.get(key);
+    if (pending) return pending;
+    if (this.pendingPosters.size >= POSTER_MAX_PENDING) {
+      throw new ServiceUnavailableException('External poster conversion is busy');
+    }
+
+    const request = this.resizePoster(url.href, width)
+      .then((bytes) => {
+        this.posters.delete(key);
+        const oldest = this.posters.keys().next().value;
+        if (this.posters.size >= POSTER_CACHE_SIZE && oldest !== undefined)
+          this.posters.delete(oldest);
+        this.posters.set(key, { bytes, expiresAt: Date.now() + POSTER_CACHE_MS });
+        return bytes;
+      })
+      .finally(() => this.pendingPosters.delete(key));
+    this.pendingPosters.set(key, request);
+    return request;
+  }
+
+  private async resizePoster(source: string, width: number): Promise<Buffer> {
+    const { body } = await this.open(source, AbortSignal.timeout(15_000));
+    try {
+      const chunks: Buffer[] = [];
+      let bytes = 0;
+      for await (const chunk of Readable.from(body)) {
+        bytes += chunk.length;
+        if (bytes > EXTERNAL_ARTWORK_MAX_BYTES) throw new Error('Poster exceeds size limit');
+        chunks.push(chunk);
+      }
+      const poster = await sharp(Buffer.concat(chunks, bytes), { limitInputPixels: 8_000_000 })
+        .rotate()
+        .resize({ width, height: width * 2, fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 78, effort: 2 })
+        .toBuffer();
+      if (poster.length > POSTER_MAX_BYTES) throw new Error('Converted poster exceeds size limit');
+      return poster;
+    } catch {
+      throw new BadGatewayException('External poster unavailable');
+    }
   }
 
   async open(source: string, signal: AbortSignal) {

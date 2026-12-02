@@ -1,6 +1,7 @@
 import type { MediaArtwork } from './media';
 
-const TMDB_CARD_POSTER = /^(https?:\/\/image\.tmdb\.org\/t\/p\/)(?:original|w780|w500)\//;
+const TMDB_CARD_POSTER =
+  /^(https?:\/\/(?:image\.tmdb\.org|media\.themoviedb\.org)\/t\/p\/)(?:original|w780|w500)\//;
 const LOCAL_POSTER = /\/api\/v1\/media\/assets\/poster\/[a-f0-9]{64}\.(?:jpg|png|webp)(?=[?#]|$)/;
 const LOCAL_CARD_WIDTHS = [192, 384, 512] as const;
 
@@ -34,4 +35,22 @@ export function getCardPosterSrcSet({ url, width }: MediaArtwork): string | unde
   const small = getTmdbPosterUrl(url, 185);
   if (small === url) return undefined;
   return `${small} 185w, ${getTmdbPosterUrl(url, 342)} 342w, ${getCardPosterUrl(url)} 500w`;
+}
+
+export function getWatchPosterSrcSet(poster: MediaArtwork): string | undefined {
+  const { url } = poster;
+  const cardSources = getCardPosterSrcSet(poster);
+  const tiny = getTmdbPosterUrl(url, 92);
+  if (tiny !== url) return `${tiny} 92w, ${cardSources}, ${getTmdbPosterUrl(url, 780)} 780w`;
+  if (cardSources || !url.includes('/api/v1/media/artwork/external?')) return cardSources;
+
+  const proxy = new URL(url, 'http://localhost');
+  proxy.pathname = proxy.pathname.replace(/\/external$/, '/poster');
+  return [96, ...LOCAL_CARD_WIDTHS]
+    .map((width) => {
+      proxy.searchParams.set('width', String(width));
+      const variant = url.startsWith('/') ? `${proxy.pathname}${proxy.search}` : proxy.href;
+      return `${variant} ${width}w`;
+    })
+    .join(', ');
 }

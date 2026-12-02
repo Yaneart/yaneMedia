@@ -8,6 +8,21 @@ import { EXTERNAL_ARTWORK_MAX_BYTES, ExternalArtworkService } from './external-a
 export class ExternalArtworkController {
   constructor(private readonly artwork: ExternalArtworkService) {}
 
+  @Get('poster')
+  async getPoster(
+    @Query('url') source: unknown,
+    @Query('width') width: unknown,
+    @Res() response: Response,
+  ): Promise<void> {
+    const poster = await this.artwork.getPoster(typeof source === 'string' ? source : '', width);
+    response.set({
+      'Cache-Control': 'public, max-age=3600',
+      'Content-Type': 'image/webp',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    response.send(poster);
+  }
+
   @Get('external')
   async getArtwork(@Query('url') source: unknown, @Res() response: Response): Promise<void> {
     const disconnect = new AbortController();

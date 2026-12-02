@@ -72,6 +72,20 @@ test('failed poster retries on reconnect and accepts a new URL immediately', () 
   expect(screen.getByRole('img').getAttribute('src')).toEndWith('/recovered.jpg');
 });
 
+test('watch posters offer responsive sizes and fall back to the original on error', () => {
+  const url = 'https://image.tmdb.org/t/p/original/poster.jpg';
+  render(<MediaInfo media={{ ...media, poster: { url } }} variant="watch" />);
+  const optimized = screen.getByRole('img');
+  expect(optimized.getAttribute('srcset')).toContain('/w92/poster.jpg 92w');
+  expect(optimized.getAttribute('srcset')).toContain('/w342/poster.jpg 342w');
+  expect(optimized.getAttribute('sizes')).toEndWith('88px');
+  expect(optimized.getAttribute('fetchpriority')).toBe('high');
+  fireEvent.error(optimized);
+  const original = screen.getByRole('img');
+  expect(original.getAttribute('src')).toBe(url);
+  expect(original.getAttribute('srcset')).toBeNull();
+});
+
 test('failed poster retries after ten seconds without a reconnect event', () => {
   let retry: (() => void) | undefined;
   const originalSetTimeout = window.setTimeout.bind(window);

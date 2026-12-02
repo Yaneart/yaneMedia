@@ -1,4 +1,4 @@
-import { MediaPosterFallback, type MediaDetails } from '@/entities/media';
+import { getWatchPosterSrcSet, MediaPosterFallback, type MediaDetails } from '@/entities/media';
 import { YaneMark, YaneMarkField } from '@/shared';
 import { useEffect, useState, type ReactNode } from 'react';
 
@@ -77,8 +77,17 @@ export function MediaFacts({ media, className = '' }: MediaFactsProps) {
   );
 }
 
-function MediaInfoPoster({ media, className }: { media: MediaDetails; className: string }) {
+function MediaInfoPoster({
+  media,
+  className,
+  sizes,
+}: {
+  media: MediaDetails;
+  className: string;
+  sizes: string;
+}) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (!failedUrl) return;
@@ -92,6 +101,7 @@ function MediaInfoPoster({ media, className }: { media: MediaDetails; className:
   }, [failedUrl]);
 
   const poster = media.poster;
+  const srcSet = poster && poster.url !== fallbackUrl ? getWatchPosterSrcSet(poster) : undefined;
   return (
     <div
       className={`relative aspect-2/3 w-full overflow-hidden bg-elevated shadow-surface ${className}`}
@@ -99,6 +109,9 @@ function MediaInfoPoster({ media, className }: { media: MediaDetails; className:
       <MediaPosterFallback mediaRef={media.mediaRef} title={media.title} type={media.type} />
       {poster && poster.url !== failedUrl && (
         <img
+          key={srcSet ? 'responsive' : 'original'}
+          sizes={srcSet ? sizes : undefined}
+          srcSet={srcSet}
           src={poster.url}
           alt={`Постер: ${media.title}`}
           width={poster.width}
@@ -107,7 +120,10 @@ function MediaInfoPoster({ media, className }: { media: MediaDetails; className:
           fetchPriority="high"
           decoding="async"
           className="absolute inset-0 size-full object-cover"
-          onError={() => setFailedUrl(poster.url)}
+          onError={() => {
+            if (srcSet) setFallbackUrl(poster.url);
+            else setFailedUrl(poster.url);
+          }}
         />
       )}
     </div>
@@ -134,7 +150,11 @@ export function MediaInfo({
     return (
       <section className="media-info-watch" aria-label="Информация о произведении">
         <div className="media-info-poster">
-          <MediaInfoPoster media={media} className="rounded-overlay" />
+          <MediaInfoPoster
+            media={media}
+            className="rounded-overlay"
+            sizes="(min-width: 103rem) 20rem, (min-width: 43rem) 120px, 88px"
+          />
         </div>
         <div className="media-info-content">
           <div className="media-info-heading min-w-0">
@@ -194,6 +214,7 @@ export function MediaInfo({
         <MediaInfoPoster
           media={media}
           className="rounded-overlay md:row-span-3 md:max-w-60 md:rounded-card"
+          sizes="(min-width: 48rem) 15rem, (min-width: 40rem) 9rem, (min-width: 360px) 7rem, 6rem"
         />
       )}
 
