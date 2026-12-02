@@ -161,6 +161,31 @@ describe('MediaAssetStore', () => {
     expect(await readdir(join(root, 'backdrops'))).toEqual([]);
   });
 
+  it('creates versioned poster widths once, preserves the source and cleans up all sizes', async () => {
+    const bytes = await sharp({
+      create: { width: 640, height: 960, channels: 3, background: '#336699' },
+    })
+      .webp()
+      .toBuffer();
+    downloader.download = (sourceUrl) =>
+      Promise.resolve({ bytes, contentType: 'image/webp', sourceUrl });
+    const original = await store.import('poster', 'https://images.example/large');
+    const [first, concurrent, large] = await Promise.all([
+      store.getCardPoster(original.objectKey, '192'),
+      store.getCardPoster(original.objectKey, '192'),
+      store.getCardPoster(original.objectKey, '512'),
+    ]);
+    expect(first).toEqual(concurrent);
+    expect(first!.etag).not.toBe(large!.etag);
+    expect(await sharp(first!.path).metadata()).toMatchObject({ width: 192, height: 288 });
+    expect(await sharp(large!.path).metadata()).toMatchObject({ width: 512, height: 768 });
+    expect(await store.getCardPoster(original.objectKey, '1024')).toBeUndefined();
+    expect(await store.listStoredAssets()).toHaveLength(1);
+    expect(await readdir(join(root, 'posters'))).toHaveLength(3);
+    expect(await store.clear()).toBe(1);
+    expect(await readdir(join(root, 'posters'))).toEqual([]);
+  });
+
   it('keeps cleanup targets inside the configured asset root', async () => {
     await expect(store.delete('poster', '../secret.png')).rejects.toThrow(
       'outside the configured root',

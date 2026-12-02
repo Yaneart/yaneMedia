@@ -25,6 +25,16 @@ export class MediaAssetsController {
     await this.sendAsset(await this.store.getCardBackdrop(objectKey), ifNoneMatch, response);
   }
 
+  @Get('poster/:objectKey/card-v1/:width')
+  async getCardPoster(
+    @Param('objectKey') objectKey: string,
+    @Param('width') width: string,
+    @Headers('if-none-match') ifNoneMatch: string | undefined,
+    @Res() response: Response,
+  ): Promise<void> {
+    await this.sendAsset(await this.store.getCardPoster(objectKey, width), ifNoneMatch, response);
+  }
+
   @Get(':kind/:objectKey')
   async getAsset(
     @Param('kind') kind: string,

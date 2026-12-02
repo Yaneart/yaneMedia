@@ -50,12 +50,15 @@ export const MEDIA_ASSET_MAX_DIMENSIONS: Record<MediaAssetKind, { width: number;
     backdrop: { width: 3840, height: 2160 },
   };
 const MEDIA_ASSET_WEBP_QUALITY = 82;
+const CARD_POSTER_WIDTHS = [192, 384, 512] as const;
+const CARD_BACKDROP_SUFFIX = 'card-v1';
+const cardPosterSuffix = (width: number) => `card-v1-${width}`;
 
 @Injectable()
 export class MediaAssetStore implements OnModuleInit {
   private readonly root: string;
   private readonly sourceImports = new Map<string, Promise<StoredMediaAsset>>();
-  private readonly cardBackdrops = new Map<string, Promise<void>>();
+  private readonly cardVariants = new Map<string, Promise<void>>();
 
   constructor(
     config: ConfigService,
@@ -162,36 +165,69 @@ export class MediaAssetStore implements OnModuleInit {
   }
 
   async getCardBackdrop(objectKey: string): Promise<PublicMediaAsset | undefined> {
-    const source = await this.getPublicAsset('backdrop', objectKey);
+    return this.getCardVariant('backdrop', objectKey, CARD_BACKDROP_SUFFIX, {
+      width: 960,
+      height: 540,
+    });
+  }
+
+  async getCardPoster(objectKey: string, size: string): Promise<PublicMediaAsset | undefined> {
+    const width = CARD_POSTER_WIDTHS.find((candidate) => String(candidate) === size);
+    if (width === undefined) return undefined;
+    return this.getCardVariant('poster', objectKey, cardPosterSuffix(width), { width });
+  }
+
+  private async getCardVariant(
+    kind: MediaAssetKind,
+    objectKey: string,
+    suffix: string,
+    dimensions: { width: number; height?: number },
+  ): Promise<PublicMediaAsset | undefined> {
+    const source = await this.getPublicAsset(kind, objectKey);
     if (!source) return undefined;
 
-    const path = `${source.path}.card-v1.webp`;
-    if (!(await stat(path).catch(() => undefined))?.isFile()) {
-      let pending = this.cardBackdrops.get(objectKey);
+    const path = `${source.path}.${suffix}.webp`;
+    let file = await stat(path).catch(() => undefined);
+    if (!file?.isFile()) {
+      let pending = this.cardVariants.get(path);
       if (!pending) {
-        pending = this.createCardBackdrop(source.path, path).finally(() =>
-          this.cardBackdrops.delete(objectKey),
+        const encoding =
+          kind === 'poster' ? { quality: 78, effort: 2 } : { quality: 76, effort: 4 };
+        pending = this.createCardVariant(source.path, path, dimensions, encoding).finally(() =>
+          this.cardVariants.delete(path),
         );
-        this.cardBackdrops.set(objectKey, pending);
+        this.cardVariants.set(path, pending);
       }
-      await pending;
+      try {
+        await pending;
+        file = await stat(path);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+        throw error;
+      }
     }
 
     return {
       path,
       mimeType: 'image/webp',
-      byteSize: (await stat(path)).size,
-      etag: `"${objectKey}-card-v1"`,
+      byteSize: file.size,
+      etag: `"${objectKey}-${suffix}"`,
     };
   }
 
-  private async createCardBackdrop(sourcePath: string, path: string): Promise<void> {
+  private async createCardVariant(
+    sourcePath: string,
+    path: string,
+    dimensions: { width: number; height?: number },
+    encoding: { quality: number; effort: number },
+  ): Promise<void> {
     const temporary = `${path}.${randomUUID()}.tmp`;
     try {
       await sharp(await readFile(sourcePath))
-        .resize({ width: 960, height: 540, fit: 'inside', withoutEnlargement: true })
-        .webp({ quality: 76, effort: 4 })
+        .resize({ ...dimensions, fit: 'inside', withoutEnlargement: true })
+        .webp(encoding)
         .toFile(temporary);
+      await access(sourcePath);
       await rename(temporary, path);
     } finally {
       await unlink(temporary).catch(() => undefined);
@@ -225,11 +261,17 @@ export class MediaAssetStore implements OnModuleInit {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       deleted = false;
     }
-    if (kind === 'backdrop') {
-      await unlink(`${path}.card-v1.webp`).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== 'ENOENT') throw error;
-      });
-    }
+    const variants =
+      kind === 'backdrop' ? [CARD_BACKDROP_SUFFIX] : CARD_POSTER_WIDTHS.map(cardPosterSuffix);
+    await Promise.all(
+      variants.map(async (suffix) => {
+        const variant = `${path}.${suffix}.webp`;
+        await this.cardVariants.get(variant)?.catch(() => undefined);
+        await unlink(variant).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT') throw error;
+        });
+      }),
+    );
     return deleted;
   }
 

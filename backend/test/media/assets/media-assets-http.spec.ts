@@ -37,6 +37,12 @@ describe('media asset HTTP contract', () => {
                     }
                   : undefined,
               ),
+            getCardPoster: (objectKey: string, width: string) =>
+              Promise.resolve(
+                objectKey === OBJECT_KEY && width === '192'
+                  ? { path, mimeType: 'image/webp', byteSize: BODY.length, etag: '"poster-192"' }
+                  : undefined,
+              ),
             getPublicAsset: (kind: string, objectKey: string) =>
               Promise.resolve(
                 kind === 'poster' && objectKey === OBJECT_KEY
@@ -103,5 +109,18 @@ describe('media asset HTTP contract', () => {
     const originalEtag = await fetch(url, { headers: { 'If-None-Match': `"${CHECKSUM}"` } });
     expect(originalEtag.status).toBe(200);
     expect((await fetch(`${origin}/api/v1/media/assets/backdrop/missing/card`)).status).toBe(404);
+  });
+
+  it('serves poster card widths and applies conditional GET to the variant only', async () => {
+    const url = `${origin}/api/v1/media/assets/poster/${OBJECT_KEY}/card-v1`;
+    const response = await fetch(`${url}/192`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('image/webp');
+    expect(response.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(BODY);
+    const etag = response.headers.get('etag')!;
+    const cached = await fetch(`${url}/192`, { headers: { 'If-None-Match': etag } });
+    expect(cached.status).toBe(304);
+    expect((await fetch(`${url}/193`)).status).toBe(404);
   });
 });

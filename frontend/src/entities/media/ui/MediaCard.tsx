@@ -2,13 +2,12 @@ import { FavoriteFilledIcon, FavoriteIcon, IconButton } from '@/shared';
 import { MediaPosterFallback } from './MediaPosterFallback';
 import { MediaLink } from './MediaLink';
 import type { MediaSummary } from '../model/media';
-import { getCardPosterUrl } from '../model/cardPoster';
+import { getCardPosterSrcSet, getCardPosterUrl } from '../model/cardPoster';
 import { useEffect, useState, type ReactNode } from 'react';
 
 export type MediaCardProps = {
   media: MediaSummary;
   isFavorite: boolean;
-  imageLoading?: 'eager' | 'lazy';
   favoriteDisabled?: boolean;
   onFavoriteChange: () => void;
   posterOverlay?: ReactNode;
@@ -18,12 +17,12 @@ export type MediaCardProps = {
 export function MediaCard({
   media,
   isFavorite,
-  imageLoading = 'lazy',
   favoriteDisabled = false,
   onFavoriteChange,
   posterOverlay,
   metadataLabel,
 }: MediaCardProps) {
+  const [fallbackPosterUrl, setFallbackPosterUrl] = useState<string | null>(null);
   const [failedPosterUrl, setFailedPosterUrl] = useState<string | null>(null);
 
   useEffect(() => {
@@ -34,6 +33,8 @@ export function MediaCard({
 
   const poster = media.poster;
   const canShowPoster = poster !== undefined && poster.url !== failedPosterUrl;
+  const srcSet =
+    poster && poster.url !== fallbackPosterUrl ? getCardPosterSrcSet(poster) : undefined;
 
   const metadata = [metadataLabel, media.year, media.rating?.value].filter(
     (value) => value !== undefined,
@@ -56,18 +57,27 @@ export function MediaCard({
         <div className="relative aspect-2/3 overflow-hidden rounded-card border border-context-border bg-elevated">
           {canShowPoster ? (
             <img
+              key={srcSet ? 'responsive' : 'fallback'}
+              loading="lazy"
+              sizes={srcSet ? 'auto, (max-width: 64rem) 45vw, 16rem' : undefined}
+              srcSet={srcSet}
               src={getCardPosterUrl(poster.url)}
               alt=""
               width={poster.width}
               height={poster.height}
-              loading={imageLoading}
               decoding="async"
               className={[
                 'size-full object-cover transition-transform duration-300 ease-out',
                 'group-hover/card:scale-[1.015] group-active/card:scale-[1.005]',
                 'motion-reduce:transform-none motion-reduce:transition-none',
               ].join(' ')}
-              onError={() => setFailedPosterUrl(poster.url)}
+              onError={(event) => {
+                if (srcSet && event.currentTarget.currentSrc !== event.currentTarget.src) {
+                  setFallbackPosterUrl(poster.url);
+                } else {
+                  setFailedPosterUrl(poster.url);
+                }
+              }}
             />
           ) : (
             <MediaPosterFallback mediaRef={media.mediaRef} title={media.title} type={media.type} />

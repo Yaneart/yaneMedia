@@ -241,7 +241,6 @@ export function HomePage() {
                   key={media.mediaRef}
                   media={media}
                   isFavorite={isFavorite(media.mediaRef)}
-                  imageLoading="eager"
                   favoriteDisabled={!canUpdateFavorites || isFavoriteUpdating(media.mediaRef)}
                   onFavoriteChange={() => toggleFavorite(media.mediaRef)}
                 />
