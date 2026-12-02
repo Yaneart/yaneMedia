@@ -96,7 +96,7 @@ export function SearchPage() {
 
       <header
         className={[
-          'relative isolate overflow-hidden rounded-card border border-context-border',
+          '@container/search-header relative isolate overflow-hidden rounded-card border border-context-border',
           'bg-linear-to-br from-watermark/38 via-watermark/26 to-watermark/32 p-1.5 shadow-surface sm:p-3',
         ].join(' ')}
       >
@@ -108,14 +108,7 @@ export function SearchPage() {
           <YaneMark className="absolute -top-20 -right-12 hidden size-80 rotate-12 text-watermark opacity-watermark sm:block" />
         </div>
 
-        <div
-          className={[
-            'relative z-10 grid rounded-card border border-context-border/80 bg-surface/35',
-            'px-3 py-3 sm:px-7 sm:py-7',
-            'lg:grid lg:grid-cols-[minmax(18rem,0.75fr)_minmax(28rem,1.25fr)]',
-            'lg:items-center lg:gap-10 lg:px-10 lg:py-8 wide:media-search-columns',
-          ].join(' ')}
-        >
+        <div className="search-page-header-layout relative z-10 rounded-card border border-context-border/80 bg-surface/35">
           <div className="relative">
             <p className="text-xs font-semibold tracking-[0.14em] text-accent-text uppercase sm:text-caption">
               Поиск по каталогу
@@ -134,7 +127,7 @@ export function SearchPage() {
             </p>
           </div>
 
-          <div className="relative mt-2.5 sm:mt-5 lg:mt-0">
+          <div className="min-w-0">
             <SearchInput
               data-page-search
               aria-label="Название произведения"
@@ -148,7 +141,7 @@ export function SearchPage() {
             <div className="mt-2 flex flex-wrap items-center gap-1 sm:mt-3 sm:gap-2">
               <span className="text-xs text-text-secondary sm:text-caption">Попробуйте:</span>
 
-              <div className="flex items-center gap-1 sm:gap-2">
+              <div className="flex flex-wrap items-center gap-1 sm:gap-2">
                 {searchSuggestions.map((suggestion) => (
                   <Button
                     key={suggestion}
