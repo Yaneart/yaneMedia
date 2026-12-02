@@ -11,7 +11,7 @@ export type OpeningHistoryContextValue = {
   status: 'loading' | 'ready' | 'error';
   storageMode: 'guest' | 'account' | 'unavailable';
   canManageHistory: boolean;
-  hasSyncError: boolean;
+  hasSaveError: boolean;
   canUndoClearHistory: boolean;
   clearHistoryUndoExpiresAt: number | null;
   recordOpening: (mediaRef: MediaRef) => void;

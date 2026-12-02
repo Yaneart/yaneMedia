@@ -35,11 +35,6 @@ export function LibraryPageSkeleton({ variant }: LibraryPageSkeletonProps) {
       </header>
 
       <div aria-hidden="true">
-        <div className="mb-5 flex items-center gap-3 rounded-card bg-watermark/10 px-4 py-3">
-          <Skeleton className="size-5 shrink-0 rounded-full" />
-          <Skeleton className="h-4 w-3/4 rounded-control" />
-        </div>
-
         <div className="mb-5 flex flex-col gap-3 rounded-card border border-context-border bg-surface-elevated p-4 sm:flex-row sm:items-center">
           <Skeleton className="h-11 w-full rounded-control sm:max-w-md" />
           <Skeleton className="h-4 w-16 rounded-control sm:ml-auto" />

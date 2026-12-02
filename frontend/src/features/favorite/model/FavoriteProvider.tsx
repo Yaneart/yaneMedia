@@ -90,6 +90,8 @@ export function FavoriteProvider({ children }: FavoriteProviderProps) {
     queryFn: ({ signal }) => getAccountFavorites(signal),
     enabled: accountUserId !== null,
     staleTime: 5 * 60_000,
+    refetchOnWindowFocus: () => activeAccountMutationsRef.current === 0,
+    refetchOnReconnect: () => activeAccountMutationsRef.current === 0,
   });
 
   const mutation = useMutation<
@@ -243,9 +245,6 @@ export function FavoriteProvider({ children }: FavoriteProviderProps) {
             : 'error';
   const canUpdateFavorites =
     status === 'ready' && (storageMode === 'guest' || accountQuery.data !== undefined);
-  const hasSyncError =
-    storageMode === 'account' &&
-    ((accountQuery.isError && accountQuery.data !== undefined) || isMutationError);
 
   const updateGuestFavorites = useCallback((mediaRef: MediaRef, shouldAdd: boolean) => {
     setGuestMediaRefs((current) => {
@@ -334,7 +333,7 @@ export function FavoriteProvider({ children }: FavoriteProviderProps) {
         status,
         storageMode,
         canUpdateFavorites,
-        hasSyncError,
+        hasSaveError: storageMode === 'account' && isMutationError,
         isFavorite,
         isFavoriteUpdating,
         addFavorite,

@@ -178,6 +178,8 @@ export function OpeningHistoryProvider({ children }: OpeningHistoryProviderProps
     queryFn: ({ signal }) => getAccountHistory(signal),
     enabled: accountUserId !== null,
     staleTime: 5 * 60_000,
+    refetchOnWindowFocus: () => !mutationActiveRef.current,
+    refetchOnReconnect: () => !mutationActiveRef.current,
   });
 
   const mutation = useMutation<
@@ -377,10 +379,6 @@ export function OpeningHistoryProvider({ children }: OpeningHistoryProviderProps
   const canManageHistory =
     status === 'ready' &&
     (storageMode === 'guest' || (storageMode === 'account' && accountQuery.data !== undefined));
-  const hasSyncError =
-    storageMode === 'account' &&
-    status === 'ready' &&
-    ((accountQuery.isError && accountQuery.data !== undefined) || isMutationError);
 
   const recordOpening = useCallback(
     (mediaRef: MediaRef) => {
@@ -505,7 +503,7 @@ export function OpeningHistoryProvider({ children }: OpeningHistoryProviderProps
         status,
         storageMode,
         canManageHistory,
-        hasSyncError,
+        hasSaveError: storageMode === 'account' && isMutationError,
         canUndoClearHistory:
           canManageHistory && clearedEntries !== null && undoPendingOwnerId !== historyOwnerId,
         clearHistoryUndoExpiresAt: clearedEntries ? (historyUndo?.expiresAt ?? null) : null,

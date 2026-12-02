@@ -7,7 +7,7 @@ type LibraryEmptyStateProps = {
   title: string;
   description: string;
   icon: ReactNode;
-  action: ReactNode;
+  action?: ReactNode;
 };
 
 export function LibraryEmptyState({
@@ -51,7 +51,7 @@ export function LibraryEmptyState({
           {title}
         </h2>
         <p className="mx-auto mt-3 max-w-xl text-body text-text-secondary md:mx-0">{description}</p>
-        <div className="mt-6">{action}</div>
+        {action && <div className="mt-6">{action}</div>}
       </div>
     </div>
   );

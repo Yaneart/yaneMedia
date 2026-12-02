@@ -12,11 +12,9 @@ import {
   SearchIcon,
 } from '@/shared';
 import {
-  LibraryDataNotice,
   LibraryEmptyState,
   LibraryPageHeader,
   LibrarySearch,
-  LibraryStorageNotice,
   matchesLibraryQuery,
   useLibraryMedia,
 } from '@/widgets/library-page';
@@ -92,7 +90,7 @@ export function HistoryPage() {
     status: historyStatus,
     storageMode,
     canManageHistory,
-    hasSyncError,
+    hasSaveError,
     canUndoClearHistory,
     clearHistoryUndoExpiresAt,
     removeOpening,
@@ -101,8 +99,9 @@ export function HistoryPage() {
     retry: retryHistory,
   } = useOpeningHistory();
   const { isFavorite, isFavoriteUpdating, toggleFavorite, canUpdateFavorites } = useFavorites();
-  const { mediaByRequestedRef, isLoading, partial, stale, hasError, hasRefreshError, retry } =
-    useLibraryMedia(openingHistoryEntries.map((entry) => entry.mediaRef));
+  const { mediaByRequestedRef, isLoading, partial, hasError, retry } = useLibraryMedia(
+    openingHistoryEntries.map((entry) => entry.mediaRef),
+  );
   const historyByCanonicalRef = new Map<
     string,
     { media: MediaSummary; openedAt: string; storedRefs: string[] }
@@ -168,10 +167,6 @@ export function HistoryPage() {
         {removalAnnouncement}
       </p>
 
-      {storageMode !== 'unavailable' && (
-        <LibraryStorageNotice mode={storageMode} resource="history" />
-      )}
-
       {canUndoClearHistory && (
         <div
           role="status"
@@ -200,15 +195,13 @@ export function HistoryPage() {
         />
       )}
 
-      <LibraryDataNotice
-        partial={hasPartialHistory}
-        stale={stale}
-        refreshFailed={hasRefreshError}
-        onRetry={retry}
-      />
-
-      {hasSyncError && (
-        <LibraryDataNotice partial={false} stale={false} refreshFailed onRetry={retryHistory} />
+      {hasSaveError && historyStatus === 'ready' && (
+        <div className="mb-5 flex flex-wrap items-center gap-3 text-caption text-text-secondary">
+          <p role="alert">Не удалось сохранить изменения.</p>
+          <Button size="small" variant="secondary" onClick={retryHistory}>
+            Повторить
+          </Button>
+        </div>
       )}
 
       {historyStatus === 'loading' ? (
@@ -301,19 +294,9 @@ export function HistoryPage() {
         <LibraryEmptyState
           eyebrow="История сохранена"
           title="Произведения пока недоступны"
-          description="Сохранённые ссылки не потеряны. Попробуйте обновить данные немного позже."
+          description="Карточки появятся, когда сведения о произведениях станут доступны."
           icon={<HistoryIcon className="size-7" />}
-          action={
-            <Button className="rounded-pill" variant="secondary" onClick={retry}>
-              Обновить
-            </Button>
-          }
         />
-      )}
-      {historyStatus === 'ready' && isLoading && visibleHistoryMedia.length > 0 && (
-        <p role="status" className="mt-4 text-center text-caption text-text-secondary">
-          Загружаем остальные записи…
-        </p>
       )}
     </section>
   );

@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 
+import { ApiClientError } from '@/shared/api';
+
 import {
   resolveMediaSummaries,
   type MediaSummaryResolutionResult,
@@ -18,19 +20,56 @@ const emptyResolution: MediaSummaryResolutionResult = {
 };
 
 const summaryStaleTimeMs = 15 * 60_000;
+const summaryRecoveryIntervalMs = 30_000;
 
 export function mediaSummaryResolutionQueryKey(mediaRefs: readonly MediaLocator[]) {
   return ['media', 'summaries', Array.from(mediaRefs)] as const;
 }
 
-export function useMediaSummaryResolution(mediaRefs: readonly MediaLocator[], enabled = true) {
+export function useMediaSummaryResolution(
+  mediaRefs: readonly MediaLocator[],
+  { enabled = true, refreshInBackground = false } = {},
+) {
   const requestedMediaRefs = Array.from(mediaRefs);
-  const query = useQuery({
+  const query = useQuery<MediaSummaryResolutionResult>({
     queryKey: mediaSummaryResolutionQueryKey(requestedMediaRefs),
-    queryFn: ({ signal }) => resolveMediaSummaries(requestedMediaRefs, signal),
+    queryFn: async ({ client, queryKey, signal }) => {
+      const next = await resolveMediaSummaries(requestedMediaRefs, signal);
+      if (!refreshInBackground || !next.partial) return next;
+
+      const previous = client.getQueryData<MediaSummaryResolutionResult>(queryKey);
+      if (!previous?.matches.length) return next;
+
+      // A partial refresh can omit titles that were already shown.
+      const byRef = new Map(previous.matches.map((match) => [match.requestedMediaRef, match]));
+      for (const match of next.matches) byRef.set(match.requestedMediaRef, match);
+      const matches = [...byRef.values()];
+      return {
+        ...next,
+        items: [...new Map(matches.map(({ media }) => [media.mediaRef, media])).values()],
+        matches,
+        canonicalMediaRefs: new Map(
+          matches.map(({ requestedMediaRef, media }) => [requestedMediaRef, media.mediaRef]),
+        ),
+      };
+    },
     enabled: enabled && requestedMediaRefs.length > 0,
     placeholderData: (previousResolution) => previousResolution,
-    staleTime: summaryStaleTimeMs,
+    staleTime: ({ state }) =>
+      refreshInBackground && (state.data?.degraded || state.status === 'error')
+        ? 0
+        : summaryStaleTimeMs,
+    ...(refreshInBackground && {
+      refetchOnWindowFocus: true,
+      refetchInterval: ({ state }) => {
+        if (state.status === 'error' || state.data?.degraded) {
+          const retryAfterMs =
+            state.error instanceof ApiClientError ? state.error.retryAfterMs : null;
+          return Math.max(summaryRecoveryIntervalMs, retryAfterMs ?? 0);
+        }
+        return state.data ? summaryStaleTimeMs : false;
+      },
+    }),
   });
   const resolution = requestedMediaRefs.length === 0 ? emptyResolution : (query.data ?? null);
 
