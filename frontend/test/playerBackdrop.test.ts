@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { getPlayerBackdropUrl } from '../src/entities/media/model/playerBackdrop';
+import { getStoredBackdropUrl } from '../src/entities/media/model/storedBackdrop';
 
 test('selects native TMDB backdrops for the player and retains full size past 1280 px', () => {
   const url = 'https://image.tmdb.org/t/p/original/backdrop.jpg';
@@ -15,6 +16,21 @@ test('selects a versioned derivative only when smaller than the local original',
   expect(getPlayerBackdropUrl({ url, width: 3840 }, 356)).toBe(`${url}/player-v1/640`);
   expect(getPlayerBackdropUrl({ url, width: 3840 }, 1600)).toBe(`${url}/player-v1/1920`);
   expect(getPlayerBackdropUrl({ url, width: 1920 }, 1600)).toBe(url);
+});
+
+test('selects hero sizes only for artwork served from storage', () => {
+  const path = `/api/v1/media/assets/backdrop/${'a'.repeat(64)}.webp`;
+  const url = `https://example.test${path}`;
+  const artwork = { url, width: 3840 };
+  expect(getStoredBackdropUrl(artwork, 390 * 3)).toBe(`${url}/player-v1/1280`);
+  expect(getStoredBackdropUrl(artwork, 1440)).toBe(`${url}/player-v1/1920`);
+  expect(getStoredBackdropUrl(artwork, 2560)).toBe(`${url}/player-v1/2560`);
+  expect(getStoredBackdropUrl(artwork, 2880)).toBe(url);
+
+  const external = 'https://image.tmdb.org/t/p/original/backdrop.jpg';
+  const proxy = `https://example.test/api/v1/media/artwork/external?url=${external}`;
+  expect(getStoredBackdropUrl({ url: external }, 1170)).toBe(external);
+  expect(getStoredBackdropUrl({ url: proxy }, 1170)).toBe(proxy);
 });
 
 test('preserves the artwork proxy origin and selects the right endpoint for each provider', () => {

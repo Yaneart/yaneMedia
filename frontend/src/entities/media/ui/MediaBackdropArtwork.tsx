@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type SyntheticEvent } fro
 
 import type { MediaArtwork } from '../model/media';
 import { getPlayerBackdropUrl } from '../model/playerBackdrop';
+import { getStoredBackdropUrl } from '../model/storedBackdrop';
 import { Skeleton } from '@/shared';
 
 export type MediaBackdropArtworkProps = {
@@ -11,7 +12,7 @@ export type MediaBackdropArtworkProps = {
   loading?: 'eager' | 'lazy';
   fetchPriority?: 'high' | 'low' | 'auto';
   fit?: 'adaptive' | 'cover';
-  responsive?: boolean;
+  responsive?: 'storage' | 'player';
   transparentBackground?: boolean;
   showLoadingSkeleton?: boolean;
   onError?: () => void;
@@ -25,6 +26,10 @@ type MeasuredArtwork = {
 
 const PANORAMIC_ASPECT_RATIO = 3;
 const RETRY_DELAYS_MS = [300, 1_000, 2_500] as const;
+const selectBackdropUrl = {
+  storage: getStoredBackdropUrl,
+  player: getPlayerBackdropUrl,
+};
 
 export function MediaBackdropArtwork({
   artwork,
@@ -33,7 +38,7 @@ export function MediaBackdropArtwork({
   loading,
   fetchPriority,
   fit = 'adaptive',
-  responsive = false,
+  responsive,
   transparentBackground = false,
   showLoadingSkeleton = false,
   onError,
@@ -49,7 +54,7 @@ export function MediaBackdropArtwork({
     !responsive || fallbackUrl === artwork.url
       ? artwork.url
       : targetWidth > 0
-        ? getPlayerBackdropUrl(artwork, targetWidth)
+        ? selectBackdropUrl[responsive](artwork, targetWidth)
         : undefined;
   const isLoaded = measuredArtwork !== null && measuredArtwork.url === src;
   const isPanoramic = fit === 'adaptive' && isLoaded && measuredArtwork.isPanoramic;

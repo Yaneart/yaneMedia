@@ -145,6 +145,7 @@ export function MediaLandscapeArtwork({
           imageClassName={backdropClassName}
           loading={imageLoading}
           fetchPriority={variant === 'hero' ? 'high' : 'auto'}
+          responsive={variant === 'hero' ? 'storage' : undefined}
           fit={backdropFit}
           transparentBackground={canShowPoster}
           showLoadingSkeleton={!allowPosterFallback}

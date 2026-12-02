@@ -235,7 +235,7 @@ export function MediaPlayer({
             artwork={backdrop}
             className="absolute inset-0 -z-20"
             fetchPriority="high"
-            responsive
+            responsive="player"
           />
         )}
 
