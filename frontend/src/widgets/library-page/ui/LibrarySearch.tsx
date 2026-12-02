@@ -5,6 +5,7 @@ type LibrarySearchProps = {
   query: string;
   visibleCount: number;
   totalCount: number;
+  incomplete?: boolean;
   onQueryChange: (query: string) => void;
 };
 
@@ -13,12 +14,13 @@ export function LibrarySearch({
   query,
   visibleCount,
   totalCount,
+  incomplete = false,
   onQueryChange,
 }: LibrarySearchProps) {
   const hasQuery = query.trim().length > 0;
   const countLabel = hasQuery
-    ? `Найдено: ${visibleCount} из ${totalCount}`
-    : `Всего: ${totalCount}`;
+    ? `Найдено: ${visibleCount}${incomplete ? '' : ` из ${totalCount}`}`
+    : `${incomplete ? 'Загружено' : 'Всего'}: ${totalCount}`;
 
   return (
     <div className="mb-5 flex flex-col gap-3 rounded-card border border-context-border bg-surface-elevated p-4 sm:flex-row sm:items-center">
@@ -38,7 +40,9 @@ export function LibrarySearch({
         {hasQuery
           ? visibleCount > 0
             ? `Найдено произведений: ${visibleCount}.`
-            : 'В библиотеке ничего не найдено.'
+            : incomplete
+              ? ''
+              : 'В библиотеке ничего не найдено.'
           : ''}
       </p>
     </div>

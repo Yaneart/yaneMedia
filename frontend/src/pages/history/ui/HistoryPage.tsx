@@ -1,4 +1,4 @@
-import { MediaCard, useMediaSummaryResolution, type MediaSummary } from '@/entities/media';
+import { MediaCard, type MediaSummary } from '@/entities/media';
 import { useFavorites } from '@/features/favorite';
 import { useOpeningHistory } from '@/features/opening-history';
 import {
@@ -18,6 +18,7 @@ import {
   LibrarySearch,
   LibraryStorageNotice,
   matchesLibraryQuery,
+  useLibraryMedia,
 } from '@/widgets/library-page';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -100,12 +101,8 @@ export function HistoryPage() {
     retry: retryHistory,
   } = useOpeningHistory();
   const { isFavorite, isFavoriteUpdating, toggleFavorite, canUpdateFavorites } = useFavorites();
-  const { resolution, status, hasRefreshError, retry } = useMediaSummaryResolution(
-    openingHistoryEntries.map((entry) => entry.mediaRef),
-  );
-  const mediaByRequestedRef = new Map(
-    resolution?.matches.map(({ requestedMediaRef, media }) => [requestedMediaRef, media]) ?? [],
-  );
+  const { mediaByRequestedRef, isLoading, partial, stale, hasError, hasRefreshError, retry } =
+    useLibraryMedia(openingHistoryEntries.map((entry) => entry.mediaRef));
   const historyByCanonicalRef = new Map<
     string,
     { media: MediaSummary; openedAt: string; storedRefs: string[] }
@@ -131,7 +128,13 @@ export function HistoryPage() {
   );
   const visibleHistoryMedia = historyMedia.filter(({ media }) => matchesLibraryQuery(media, query));
   const hasStoredHistory = openingHistoryEntries.length > 0;
-  const displayedHistoryCount = resolution ? historyMedia.length : openingHistoryEntries.length;
+  const displayedHistoryCount =
+    isLoading || (hasError && historyMedia.length === 0)
+      ? openingHistoryEntries.length
+      : historyMedia.length;
+  const hasPartialHistory = partial || (hasError && historyMedia.length > 0);
+  // An older entry can resolve to the same title and must be removed with it.
+  const canRemoveOpening = canManageHistory && !isLoading;
 
   const handleRemoveOpening = (storedRefs: readonly string[], title: string) => {
     for (const mediaRef of storedRefs) removeOpening(mediaRef);
@@ -192,18 +195,17 @@ export function HistoryPage() {
           query={query}
           visibleCount={visibleHistoryMedia.length}
           totalCount={historyMedia.length}
+          incomplete={isLoading || hasPartialHistory}
           onQueryChange={setQuery}
         />
       )}
 
-      {resolution && (
-        <LibraryDataNotice
-          partial={resolution.partial}
-          stale={resolution.stale}
-          refreshFailed={hasRefreshError}
-          onRetry={retry}
-        />
-      )}
+      <LibraryDataNotice
+        partial={hasPartialHistory}
+        stale={stale}
+        refreshFailed={hasRefreshError}
+        onRetry={retry}
+      />
 
       {hasSyncError && (
         <LibraryDataNotice partial={false} stale={false} refreshFailed onRetry={retryHistory} />
@@ -235,9 +237,9 @@ export function HistoryPage() {
             </Button>
           }
         />
-      ) : status === 'loading' && historyMedia.length === 0 ? (
+      ) : isLoading && visibleHistoryMedia.length === 0 ? (
         <LoadingState label="Загружаем историю" />
-      ) : status === 'error' ? (
+      ) : hasError && historyMedia.length === 0 ? (
         <ErrorState
           title="Не удалось загрузить историю"
           description={
@@ -268,6 +270,7 @@ export function HistoryPage() {
                     size="small"
                     variant="ghost"
                     className="min-h-8 shrink-0 px-2 text-text-secondary"
+                    disabled={!canRemoveOpening}
                     aria-label={`Удалить «${media.title}» из истории`}
                     onClick={() => handleRemoveOpening(storedRefs, media.title)}
                   >
@@ -281,8 +284,12 @@ export function HistoryPage() {
         </MediaGrid>
       ) : historyMedia.length > 0 ? (
         <EmptyState
-          title="В истории ничего не найдено"
-          description={`По запросу «${query.trim()}» совпадений нет.`}
+          title={hasPartialHistory ? 'Совпадений нет' : 'В истории ничего не найдено'}
+          description={
+            hasPartialHistory
+              ? `Среди загруженных записей нет совпадений по запросу «${query.trim()}».`
+              : `По запросу «${query.trim()}» совпадений нет.`
+          }
           action={
             <Button variant="secondary" onClick={() => setQuery('')}>
               Сбросить поиск
@@ -302,6 +309,11 @@ export function HistoryPage() {
             </Button>
           }
         />
+      )}
+      {historyStatus === 'ready' && isLoading && visibleHistoryMedia.length > 0 && (
+        <p role="status" className="mt-4 text-center text-caption text-text-secondary">
+          Загружаем остальные записи…
+        </p>
       )}
     </section>
   );

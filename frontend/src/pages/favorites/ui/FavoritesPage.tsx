@@ -1,4 +1,4 @@
-import { MediaCard, useMediaSummaryResolution } from '@/entities/media';
+import { MediaCard, type MediaSummary } from '@/entities/media';
 import { useFavorites } from '@/features/favorite';
 import {
   Button,
@@ -16,6 +16,7 @@ import {
   LibrarySearch,
   LibraryStorageNotice,
   matchesLibraryQuery,
+  useLibraryMedia,
 } from '@/widgets/library-page';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -34,15 +35,20 @@ export function FavoritesPage() {
     toggleFavorite,
     retry: retryFavorites,
   } = useFavorites();
-  const {
-    resolution,
-    status: summaryStatus,
-    hasRefreshError,
-    retry,
-  } = useMediaSummaryResolution(Array.from(favoriteMediaRefs));
-  const favoriteMedia = resolution?.items ?? [];
+  const mediaRefs = Array.from(favoriteMediaRefs);
+  const { mediaByRequestedRef, isLoading, partial, stale, hasError, hasRefreshError, retry } =
+    useLibraryMedia(mediaRefs);
+  const mediaByCanonicalRef = new Map<string, MediaSummary>();
+  for (const mediaRef of mediaRefs) {
+    const media = mediaByRequestedRef.get(mediaRef);
+    if (media && !mediaByCanonicalRef.has(media.mediaRef)) {
+      mediaByCanonicalRef.set(media.mediaRef, media);
+    }
+  }
+  const favoriteMedia = [...mediaByCanonicalRef.values()];
   const visibleFavoriteMedia = favoriteMedia.filter((media) => matchesLibraryQuery(media, query));
   const hasStoredFavorites = favoriteMediaRefs.size > 0;
+  const hasPartialFavorites = partial || (hasError && favoriteMedia.length > 0);
 
   return (
     <section aria-busy={favoritesStatus === 'loading'}>
@@ -54,7 +60,7 @@ export function FavoritesPage() {
         actions={
           favoriteMedia.length > 0 ? (
             <p className="w-fit shrink-0 rounded-full bg-watermark/10 px-3 py-1.5 text-caption text-text-secondary">
-              Сохранено: {favoriteMedia.length}
+              Сохранено: {isLoading ? favoriteMediaRefs.size : favoriteMedia.length}
             </p>
           ) : undefined
         }
@@ -68,18 +74,17 @@ export function FavoritesPage() {
           query={query}
           visibleCount={visibleFavoriteMedia.length}
           totalCount={favoriteMedia.length}
+          incomplete={isLoading || hasPartialFavorites}
           onQueryChange={setQuery}
         />
       )}
 
-      {resolution && (
-        <LibraryDataNotice
-          partial={resolution.partial}
-          stale={resolution.stale}
-          refreshFailed={hasRefreshError}
-          onRetry={retry}
-        />
-      )}
+      <LibraryDataNotice
+        partial={hasPartialFavorites}
+        stale={stale}
+        refreshFailed={hasRefreshError}
+        onRetry={retry}
+      />
 
       {hasSyncError && (
         <LibraryDataNotice partial={false} stale={false} refreshFailed onRetry={retryFavorites} />
@@ -111,9 +116,9 @@ export function FavoritesPage() {
             </Button>
           }
         />
-      ) : summaryStatus === 'loading' && favoriteMedia.length === 0 ? (
+      ) : isLoading && visibleFavoriteMedia.length === 0 ? (
         <LoadingState label="Загружаем избранное" />
-      ) : summaryStatus === 'error' ? (
+      ) : hasError && favoriteMedia.length === 0 ? (
         <ErrorState
           title="Не удалось загрузить избранное"
           description={
@@ -138,8 +143,12 @@ export function FavoritesPage() {
         </MediaGrid>
       ) : favoriteMedia.length > 0 ? (
         <EmptyState
-          title="В избранном ничего не найдено"
-          description={`По запросу «${query.trim()}» совпадений нет.`}
+          title={hasPartialFavorites ? 'Совпадений нет' : 'В избранном ничего не найдено'}
+          description={
+            hasPartialFavorites
+              ? `Среди загруженных записей нет совпадений по запросу «${query.trim()}».`
+              : `По запросу «${query.trim()}» совпадений нет.`
+          }
           action={
             <Button variant="secondary" onClick={() => setQuery('')}>
               Сбросить поиск
@@ -159,6 +168,11 @@ export function FavoritesPage() {
             </Button>
           }
         />
+      )}
+      {favoritesStatus === 'ready' && isLoading && visibleFavoriteMedia.length > 0 && (
+        <p role="status" className="mt-4 text-center text-caption text-text-secondary">
+          Загружаем остальные записи…
+        </p>
       )}
     </section>
   );

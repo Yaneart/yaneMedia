@@ -6,3 +6,4 @@ export { LibraryStorageNotice } from './ui/LibraryStorageNotice';
 export { LibraryPageSkeleton } from './ui/LibraryPageSkeleton';
 export type { LibraryPageSkeletonProps } from './ui/LibraryPageSkeleton';
 export { matchesLibraryQuery } from './model/librarySearch';
+export { useLibraryMedia } from './model/useLibraryMedia';

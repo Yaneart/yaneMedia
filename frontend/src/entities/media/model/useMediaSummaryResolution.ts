@@ -23,12 +23,12 @@ export function mediaSummaryResolutionQueryKey(mediaRefs: readonly MediaLocator[
   return ['media', 'summaries', Array.from(mediaRefs)] as const;
 }
 
-export function useMediaSummaryResolution(mediaRefs: readonly MediaLocator[]) {
+export function useMediaSummaryResolution(mediaRefs: readonly MediaLocator[], enabled = true) {
   const requestedMediaRefs = Array.from(mediaRefs);
   const query = useQuery({
     queryKey: mediaSummaryResolutionQueryKey(requestedMediaRefs),
     queryFn: ({ signal }) => resolveMediaSummaries(requestedMediaRefs, signal),
-    enabled: requestedMediaRefs.length > 0,
+    enabled: enabled && requestedMediaRefs.length > 0,
     placeholderData: (previousResolution) => previousResolution,
     staleTime: summaryStaleTimeMs,
   });
@@ -47,6 +47,7 @@ export function useMediaSummaryResolution(mediaRefs: readonly MediaLocator[]) {
   return {
     resolution,
     status,
+    isLoading: status === 'loading' || (requestedMediaRefs.length > 0 && query.isPlaceholderData),
     hasRefreshError: query.isError && resolution !== null,
     retry: () => {
       void query.refetch({ cancelRefetch: false });
