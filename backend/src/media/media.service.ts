@@ -35,6 +35,7 @@ import { buildAnimeSeasonChain, type AnimeSeasonChainEntry } from './anime-seaso
 import { createAnimeReleaseEpisodeSelection } from './anime-release-episode';
 import { providerDiagnostics, withProviderCounts } from './media-provider-diagnostics';
 import { CountrySearchService } from './country-search.service';
+import { MediaRecommendationsService } from './media-recommendations.service';
 import { EditorialCatalogRepository } from './catalog/editorial-catalog.repository';
 import {
   MediaRegistryService,
@@ -95,7 +96,46 @@ export class MediaService {
     private readonly logger?: AppLogger,
     private readonly catalogRepository?: EditorialCatalogRepository,
     @Optional() private readonly countrySearch?: CountrySearchService,
+    @Optional() private readonly recommendations?: MediaRecommendationsService,
   ) {}
+
+  async getRecommendationsByRef(mediaRef: string): Promise<MediaSummaryDto[]> {
+    const identity = await this.mediaRegistry.resolve(mediaRef);
+    if (!identity || !this.recommendations) return [];
+
+    const items = await this.recommendations.getRecommendations(identity);
+    const seenItems = new Set<string>();
+    const summaries = await Promise.all(
+      items
+        .filter(({ id }) => {
+          if (seenItems.has(id)) return false;
+          seenItems.add(id);
+          return true;
+        })
+        .slice(0, 8)
+        .map(async (item) => {
+          try {
+            const route = await this.mediaRegistry.resolveOrCreate({
+              type: item.type,
+              ids: item.ids ?? {},
+              title: item.title,
+              originalTitle: item.originalTitle,
+              year: item.year,
+            });
+            return this.buildMediaSummary(item, this.toPublicRoute(route));
+          } catch (error) {
+            if (error instanceof ConflictException) return undefined;
+            throw error;
+          }
+        }),
+    );
+    const seenRefs = new Set([identity.mediaRef]);
+    return summaries.filter((summary): summary is MediaSummaryDto => {
+      if (!summary || seenRefs.has(summary.mediaRef)) return false;
+      seenRefs.add(summary.mediaRef);
+      return true;
+    });
+  }
 
   async searchMedia(options: MediaSearchOptions): Promise<MediaSummaryDto[]> {
     if (options.country) {
@@ -194,9 +234,15 @@ export class MediaService {
   ): Promise<{ summary: MediaSummaryDto | null; meta: DetailsResponse['meta'] }> {
     const resolved = await this.resolveMediaRefOrThrow(mediaRef, externalIds);
     const engineIds = this.toEngineInputIds(resolved);
+    const type = resolved.identity?.ids.tmdb ? resolved.identity.type : undefined;
     const response = await this.runMediaEngine(
       'details',
-      () => this.mediaEngine.getDetails({ ids: engineIds, language: 'ru' }),
+      () =>
+        this.mediaEngine.getDetails({
+          ids: engineIds,
+          ...(type ? { type } : {}),
+          language: 'ru',
+        }),
       queueWaitMs,
     );
 
@@ -396,16 +442,13 @@ export class MediaService {
     const resolved = await this.resolveMediaRefOrThrow(mediaRef);
     const engineIds = this.toEngineInputIds(resolved);
     const catalogItem = await this.getPublishedItem(mediaRef, resolved.identity);
+    const type =
+      catalogItem?.type ?? (resolved.identity?.ids.tmdb ? resolved.identity.type : undefined);
+    const detailsQuery = { ids: engineIds, ...(type ? { type } : {}) };
     const { details } = await this.runMediaEngine('details', () =>
       signal
-        ? this.mediaEngine.getDetails(
-            { ids: engineIds, ...(catalogItem ? { type: catalogItem.type } : {}) },
-            { signal },
-          )
-        : this.mediaEngine.getDetails({
-            ids: engineIds,
-            ...(catalogItem ? { type: catalogItem.type } : {}),
-          }),
+        ? this.mediaEngine.getDetails(detailsQuery, { signal })
+        : this.mediaEngine.getDetails(detailsQuery),
     );
 
     if (!details && !catalogItem) {

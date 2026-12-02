@@ -18,6 +18,7 @@ import { MediaAssetCleanupService } from './assets/media-asset-cleanup.service';
 import { MediaRegistryService } from './registry/media-registry.service';
 import { createMediaEngine } from './media-engine.config';
 import { CountrySearchService } from './country-search.service';
+import { MediaRecommendationsService } from './media-recommendations.service';
 import { MediaEgress } from './media-egress';
 import { ReleasesService } from './releases/releases.service';
 import { ReleasesController } from './releases/releases.controller';
@@ -54,6 +55,7 @@ import { ReleasesController } from './releases/releases.controller';
     },
     MediaService,
     CountrySearchService,
+    MediaRecommendationsService,
     MediaEgress,
     ExternalArtworkService,
     ReleasesService,

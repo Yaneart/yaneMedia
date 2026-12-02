@@ -147,6 +147,14 @@ export class MediaController {
     };
   }
 
+  @Get(':mediaRef/recommendations')
+  @PublicMetadataCache({ server: true })
+  async getRecommendations(@Param('mediaRef') mediaRef: string): Promise<MediaSummaryDto[]> {
+    const items = await this.mediaService.getRecommendationsByRef(mediaRef);
+    const artwork = this.artwork;
+    return artwork ? items.map((item) => artwork.summary(item)) : items;
+  }
+
   @Get(':mediaRef/availability')
   @NoStore()
   async getAvailability(

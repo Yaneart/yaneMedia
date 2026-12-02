@@ -89,6 +89,7 @@ import {
   usesEpisodePlayback,
 } from '../model/animeEpisodeAvailability';
 import { resolveAvailablePlaybackMode } from '../model/playbackModeResolution';
+import { MediaRecommendations } from './MediaRecommendations';
 
 export type MediaViewProps = {
   media: MediaDetails;
@@ -1862,7 +1863,10 @@ export function MediaView({
           </section>
         )}
 
-        <MediaCommunity media={media} />
+        <div className="media-view-community min-w-0 space-y-6">
+          <MediaRecommendations mediaRef={media.mediaRef} />
+          <MediaCommunity media={media} />
+        </div>
       </div>
     </div>
   );

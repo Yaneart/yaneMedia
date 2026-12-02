@@ -1,11 +1,81 @@
 import type { MediaEngine } from '@media-engine/core';
 import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type { MediaAvailabilityProgressDto } from '../../src/media/dto/media-availability.dto';
+import type { MediaEgress } from '../../src/media/media-egress';
+import { MediaRecommendationsService } from '../../src/media/media-recommendations.service';
 import { MediaService } from '../../src/media/media.service';
 import type { EditorialCatalogRepository } from '../../src/media/catalog/editorial-catalog.repository';
 import { canonicalMediaRef, createMediaRegistryStub } from './media-registry.stub';
 
 describe('MediaService', () => {
+  it('returns canonical, unique recommendations and keeps TMDB-only cards playable', async () => {
+    const fetch = jest.fn().mockResolvedValue(
+      Response.json({
+        results: [
+          { id: 1, name: 'Current series' },
+          { id: 2, name: 'Related series', poster_path: '/poster.jpg', vote_average: 8.2 },
+          { id: 2, name: 'Duplicate' },
+          ...Array.from({ length: 10 }, (_, index) => ({ id: index + 3, name: `Series ${index}` })),
+        ],
+      }),
+    );
+    const recommendations = new MediaRecommendationsService(
+      new ConfigService({ TMDB_API_KEY: 'test' }),
+      { fetch } as unknown as MediaEgress,
+    );
+    const registry = createMediaRegistryStub();
+    const current = await registry.resolveOrCreate({
+      type: 'series',
+      ids: { tmdb: '1' },
+      title: 'Current series',
+    });
+    jest.mocked(registry.resolve).mockResolvedValueOnce(current);
+    const getDetails = jest.fn().mockResolvedValue({
+      details: { type: 'series', title: 'Related series', ids: { tmdb: '2' } },
+    });
+    const getAvailability = jest.fn().mockResolvedValue({
+      options: [],
+      checkedAt: '2026-12-01T00:00:00Z',
+    });
+    const service = new MediaService(
+      { getDetails, getAvailability } as unknown as MediaEngine,
+      registry,
+      undefined,
+      undefined,
+      undefined,
+      recommendations,
+    );
+
+    const items = await service.getRecommendationsByRef(current.mediaRef);
+    expect(items).toHaveLength(8);
+    expect(items[0]).toMatchObject({
+      mediaRef: canonicalMediaRef('tmdb:2'),
+      slug: 'related-series',
+      title: 'Related series',
+      poster: { url: 'https://image.tmdb.org/t/p/w500/poster.jpg' },
+      rating: { value: 8.2, scale: 10 },
+    });
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringContaining('/tv/1/recommendations?'),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+
+    jest.mocked(registry.resolve).mockResolvedValueOnce({
+      ...current,
+      mediaRef: items[0].mediaRef,
+      slug: items[0].slug,
+      ids: { tmdb: '2' },
+      aliases: ['tmdb:2'],
+    });
+    await service.getAvailabilityByRef(items[0].mediaRef);
+    expect(getDetails).toHaveBeenCalledWith({ ids: { tmdb: '2' }, type: 'series' });
+    expect(getAvailability).toHaveBeenCalledWith(
+      expect.objectContaining({ ids: { tmdb: '2' }, type: 'series' }),
+      expect.any(Object),
+    );
+  });
+
   it.each(['tv', 'ona'])(
     'retries failed %s relations and never launches an episode using an unknown release mapping',
     async (animeKind) => {

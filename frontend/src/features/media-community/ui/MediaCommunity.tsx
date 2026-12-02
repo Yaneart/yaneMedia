@@ -17,7 +17,7 @@ export function MediaCommunity({ media }: { media: MediaSummary }) {
   };
 
   return (
-    <section aria-label="Мнения о произведении" className="media-view-community min-w-0">
+    <section aria-label="Мнения о произведении" className="min-w-0">
       <div
         role="tablist"
         aria-label="Обсуждение и рецензии"
