@@ -19,6 +19,7 @@ import {
 } from '@/shared';
 import { useMemo, type ComponentType } from 'react';
 import { ReleasePosterOverlay } from './ReleasePosterOverlay';
+import { formatReleaseDate, groupScheduleByDay } from './releasePresentation';
 
 type ReleaseDto = MediaSummaryDto & {
   releaseDate?: string;
@@ -66,8 +67,30 @@ export function ReleasesPage({ schedule = false }: { schedule?: boolean }) {
     ],
     [pages],
   );
+  const days = useMemo(() => (schedule ? groupScheduleByDay(items) : []), [items, schedule]);
   const update = (nextType: MediaType, nextPeriod: string) =>
     setParams(schedule ? { type: nextType } : { type: nextType, period: nextPeriod });
+  const renderCard = (item: ReleaseDto) => (
+    <MediaCard
+      key={item.mediaRef}
+      media={mapMediaSummary(item)}
+      metadataLabel={
+        item.seasonNumber && item.seasonNumber > 1 ? `${item.seasonNumber} сезон` : undefined
+      }
+      isFavorite={favorites.isFavorite(item.mediaRef)}
+      favoriteDisabled={
+        !favorites.canUpdateFavorites || favorites.isFavoriteUpdating(item.mediaRef)
+      }
+      onFavoriteChange={() => favorites.toggleFavorite(item.mediaRef)}
+      posterOverlay={
+        schedule ? (
+          <ReleasePosterOverlay kind={item.nextEpisodeAt ? 'episode' : 'premiere'} />
+        ) : period === 'upcoming' ? (
+          <ReleasePosterOverlay date={item.releaseDate} />
+        ) : undefined
+      }
+    />
+  );
 
   return (
     <section>
@@ -161,36 +184,7 @@ export function ReleasesPage({ schedule = false }: { schedule?: boolean }) {
                     : 'Часть данных о релизах временно недоступна.'}
               </p>
             )}
-            {items.length ? (
-              <MediaGrid key={`${type}:${period}`} virtualized>
-                {items.map((item) => (
-                  <MediaCard
-                    key={item.mediaRef}
-                    media={mapMediaSummary(item)}
-                    metadataLabel={
-                      item.seasonNumber && item.seasonNumber > 1
-                        ? `${item.seasonNumber} сезон`
-                        : undefined
-                    }
-                    isFavorite={favorites.isFavorite(item.mediaRef)}
-                    favoriteDisabled={
-                      !favorites.canUpdateFavorites || favorites.isFavoriteUpdating(item.mediaRef)
-                    }
-                    onFavoriteChange={() => favorites.toggleFavorite(item.mediaRef)}
-                    posterOverlay={
-                      schedule ? (
-                        <ReleasePosterOverlay
-                          date={item.nextEpisodeAt ?? item.releaseDate}
-                          kind={item.nextEpisodeAt ? 'episode' : 'premiere'}
-                        />
-                      ) : period === 'upcoming' ? (
-                        <ReleasePosterOverlay date={item.releaseDate} />
-                      ) : undefined
-                    }
-                  />
-                ))}
-              </MediaGrid>
-            ) : (
+            {!items.length ? (
               <EmptyState
                 title={schedule ? 'Пока нет дат выхода' : 'Пока ничего нового'}
                 description={
@@ -201,6 +195,28 @@ export function ReleasesPage({ schedule = false }: { schedule?: boolean }) {
                       : 'Загляните чуть позже — новые истории уже на подходе.'
                 }
               />
+            ) : schedule ? (
+              <div key={type} className="space-y-8 sm:space-y-10">
+                {days.map(({ day, items: dayItems }) => (
+                  <section key={day} aria-labelledby={`schedule-day-${day}`}>
+                    <h2
+                      id={`schedule-day-${day}`}
+                      className="mb-4 border-b border-context-border pb-2 text-lg font-semibold text-text-primary sm:text-xl"
+                    >
+                      {day ? (
+                        <time dateTime={day}>{formatReleaseDate(day)}</time>
+                      ) : (
+                        formatReleaseDate()
+                      )}
+                    </h2>
+                    <MediaGrid virtualized>{dayItems.map(renderCard)}</MediaGrid>
+                  </section>
+                ))}
+              </div>
+            ) : (
+              <MediaGrid key={`${type}:${period}`} virtualized>
+                {items.map(renderCard)}
+              </MediaGrid>
             )}
             <InfiniteScroll key={`pagination:${type}:${period}`} query={query} className="mt-4" />
           </>

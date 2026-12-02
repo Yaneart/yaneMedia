@@ -31,6 +31,11 @@ export function ReleasesPageSkeleton({ schedule = false }: { schedule?: boolean 
         </div>
       </div>
       <div aria-hidden="true" className="mt-6 sm:mt-8">
+        {schedule && (
+          <div className="mb-4 border-b border-context-border pb-2">
+            <Skeleton className="h-7 w-32" />
+          </div>
+        )}
         <MediaGrid>
           {Array.from({ length: 12 }, (_, index) => (
             <div key={index}>
