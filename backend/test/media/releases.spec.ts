@@ -642,25 +642,141 @@ describe('releases', () => {
     expect(new URL(fetchMock.mock.calls[2][0]).searchParams.get('air_date.gte')).toBe('2026-11-28');
   });
 
-  it('warms the three series sections before requests and stops scheduling on shutdown', async () => {
+  it.each([
+    { tmdbKey: 'test-key', callsPerCycle: 11 },
+    { tmdbKey: '', callsPerCycle: 3 },
+  ])(
+    'warms the available tabs before requests, until shutdown ($callsPerCycle calls per cycle)',
+    async ({ tmdbKey, callsPerCycle }) => {
+      jest.useFakeTimers({ now: new Date('2026-11-27T12:00:00Z') });
+      const { fetchMock, registry } = setup({ results: [], total_pages: 1, data: { animes: [] } });
+      const service = new ReleasesService(new ConfigService({ TMDB_API_KEY: tmdbKey }), registry);
+      service.startWarmup();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(fetchMock).toHaveBeenCalledTimes(callsPerCycle);
+      const types = tmdbKey ? (['movie', 'series', 'anime'] as const) : (['anime'] as const);
+      for (const type of types) {
+        const periods =
+          type === 'movie'
+            ? (['recent', 'upcoming'] as const)
+            : (['recent', 'upcoming', 'schedule'] as const);
+        for (const period of periods) {
+          await expect(service.getReleases({ type, period, page: 1 })).resolves.toEqual({
+            items: [],
+            hasMore: false,
+            partial: false,
+          });
+        }
+      }
+      expect(fetchMock).toHaveBeenCalledTimes(callsPerCycle);
+      await jest.advanceTimersByTimeAsync(5 * 60_000);
+      expect(fetchMock).toHaveBeenCalledTimes(callsPerCycle * 2);
+      service.onModuleDestroy();
+      await jest.advanceTimersByTimeAsync(5 * 60_000);
+      expect(fetchMock).toHaveBeenCalledTimes(callsPerCycle * 2);
+    },
+  );
+
+  it('keeps the previous sorted anime schedule when Shikimori GraphQL fails during refresh', async () => {
     jest.useFakeTimers({ now: new Date('2026-11-27T12:00:00Z') });
-    const { service, fetchMock } = setup({ results: [], total_pages: 1 });
-    service.startSeriesWarmup();
+    const { service, fetchMock } = setup({
+      data: {
+        animes: [
+          {
+            id: '1',
+            russian: 'Премьера',
+            kind: 'tv',
+            status: 'ongoing',
+            nextEpisodeAt: '2026-11-28T12:00:00Z',
+          },
+        ],
+      },
+    });
+    const query = { type: 'anime', period: 'schedule', page: 1 } as const;
+    const first = await service.getReleases(query);
+    expect(first.items).toHaveLength(1);
+
+    fetchMock.mockResolvedValueOnce(jsonResponse({ errors: [{ message: 'Unavailable' }] }));
+    await jest.advanceTimersByTimeAsync(5 * 60_000);
+    await expect(service.getReleases(query)).resolves.toEqual(first);
     await jest.advanceTimersByTimeAsync(0);
-    expect(fetchMock).toHaveBeenCalledTimes(5);
-    for (const period of ['upcoming', 'schedule', 'recent'] as const) {
-      await expect(service.getReleases({ type: 'series', period, page: 1 })).resolves.toEqual({
-        items: [],
-        hasMore: false,
-        partial: false,
+    await expect(service.getReleases(query)).resolves.toEqual(first);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    fetchMock.mockResolvedValueOnce(jsonResponse({ data: { animes: [] } }));
+    await jest.advanceTimersByTimeAsync(30_000);
+    await expect(service.getReleases(query)).resolves.toEqual(first);
+    await jest.advanceTimersByTimeAsync(0);
+    await expect(service.getReleases(query)).resolves.toEqual({
+      items: [],
+      hasMore: false,
+      partial: false,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps recent movie pages consistent during a failed or partial snapshot refresh', async () => {
+    jest.useFakeTimers({ now: new Date('2026-11-27T12:00:00Z') });
+    const { service, fetchMock } = setup({});
+    let finishFailedRefresh!: (error: Error) => void;
+    const failedRefresh = new Promise<Response>((_, reject) => {
+      finishFailedRefresh = reject;
+    });
+    let providerState = 'initial';
+    const discoveries: number[] = [];
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      if (!url.pathname.endsWith('discover/movie')) {
+        if (providerState === 'partial') throw new Error('detail unavailable');
+        return jsonResponse({});
+      }
+      const page = Number(url.searchParams.get('page'));
+      discoveries.push(page);
+      if (providerState === 'failing' && page === 1) return failedRefresh;
+      const firstId =
+        (providerState === 'initial' || providerState === 'failing' ? 1 : 101) + (page - 1) * 20;
+      return jsonResponse({
+        results: Array.from({ length: 20 }, (_, index) => ({
+          id: firstId + index,
+          title: `Фильм ${firstId + index}`,
+          release_date: '2026-11-26',
+        })),
+        total_pages: 3,
       });
-    }
-    expect(fetchMock).toHaveBeenCalledTimes(5);
-    await jest.advanceTimersByTimeAsync(5 * 60_000);
-    expect(fetchMock).toHaveBeenCalledTimes(10);
-    service.onModuleDestroy();
-    await jest.advanceTimersByTimeAsync(5 * 60_000);
-    expect(fetchMock).toHaveBeenCalledTimes(10);
+    });
+
+    const query = { type: 'movie', period: 'recent', page: 1 } as const;
+    const first = await service.getReleases(query);
+    expect(first).toMatchObject({ hasMore: true, partial: false });
+    expect(discoveries).toEqual([1, 2]);
+
+    providerState = 'failing';
+    jest.advanceTimersByTime(5 * 60_000);
+    const [cached, next] = await Promise.all([
+      service.getReleases(query),
+      service.getReleases({ ...query, page: 2 }),
+    ]);
+    expect(cached).toEqual(first);
+    expect(next.items).toHaveLength(24);
+    expect(new Set([...cached.items, ...next.items].map(({ mediaRef }) => mediaRef)).size).toBe(48);
+    expect(discoveries).toEqual([1, 2, 1, 3]);
+    finishFailedRefresh(new Error('discover unavailable'));
+    await jest.advanceTimersByTimeAsync(0);
+    await expect(service.getReleases(query)).resolves.toEqual(first);
+
+    providerState = 'partial';
+    await jest.advanceTimersByTimeAsync(30_000);
+    await expect(service.getReleases(query)).resolves.toEqual(first);
+    await jest.advanceTimersByTimeAsync(0);
+    await expect(service.getReleases(query)).resolves.toEqual(first);
+    expect(discoveries).toEqual([1, 2, 1, 3, 1, 2]);
+
+    providerState = 'healthy';
+    await jest.advanceTimersByTimeAsync(30_000);
+    await service.getReleases(query);
+    await jest.advanceTimersByTimeAsync(0);
+    expect((await service.getReleases(query)).items[0]?.title).toBe('Фильм 101');
+    expect(discoveries).toEqual([1, 2, 1, 3, 1, 2, 1, 2]);
   });
 
   it('continues recent series from the first-page snapshot while its replacement is loading', async () => {

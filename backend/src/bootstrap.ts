@@ -69,5 +69,5 @@ export async function bootstrap(applicationModule: Type) {
   // Bound incomplete headers/uploads, including multipart requests before controller code runs.
   server.headersTimeout = 10_000;
   server.requestTimeout = 30_000;
-  app.get(ReleasesService).startSeriesWarmup();
+  app.get(ReleasesService).startWarmup();
 }
