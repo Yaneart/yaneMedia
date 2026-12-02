@@ -235,7 +235,7 @@ export function HomePage() {
           <section key={collection.id}>
             <h2 className="mb-4 text-heading font-semibold">{collection.title}</h2>
 
-            <RestorableContentRow scrollKey={collection.id} variant="collection">
+            <RestorableContentRow scrollKey={collection.id} variant="collection" overscan={3}>
               {collection.items.map((media) => (
                 <MediaCard
                   key={media.mediaRef}

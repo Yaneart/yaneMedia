@@ -21,9 +21,19 @@ type Layout = {
   top: number;
 };
 
-export type VirtualGridProps = ComponentPropsWithRef<'div'> & { enabled?: boolean };
+export type VirtualGridProps = ComponentPropsWithRef<'div'> & {
+  enabled?: boolean;
+  overscan?: number;
+};
 
-export function VirtualGrid({ children, enabled = true, ref, style, ...props }: VirtualGridProps) {
+export function VirtualGrid({
+  children,
+  enabled = true,
+  overscan = 2,
+  ref,
+  style,
+  ...props
+}: VirtualGridProps) {
   'use no memo'; // The virtualizer exposes mutable measurements.
   const items = useMemo(() => Children.toArray(children), [children]);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -60,7 +70,7 @@ export function VirtualGrid({ children, enabled = true, ref, style, ...props }: 
       (((layout?.width ?? 0) - (columns - 1) * (layout?.columnGap ?? 16)) / columns) * 1.5 + 60,
     gap: layout?.rowGap ?? 24,
     scrollMargin: layout?.top ?? 0,
-    overscan: 2,
+    overscan,
     useFlushSync: false,
     getItemKey,
     rangeExtractor,

@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 
 import { createPublicProfilePath } from '@/app/router/routes';
 import { useAuth } from '@/entities/auth';
-import { MediaLink, MediaPosterFallback } from '@/entities/media';
+import { MediaLink, ResponsiveMediaPoster } from '@/entities/media';
 import {
   deleteReview,
   isReviewId,
@@ -321,7 +321,6 @@ function ReviewActions({ review }: { review: DisplayReview }) {
 
 function ReviewContent({ review }: { review: DisplayReview }) {
   const edited = wasReviewEdited(review.createdAt, review.updatedAt);
-  const poster = review.media.poster;
   const isModerationHidden =
     'publicationState' in review && review.publicationState === 'moderation-hidden';
 
@@ -410,22 +409,11 @@ function ReviewContent({ review }: { review: DisplayReview }) {
                 summary={review.media}
                 className="group block"
               >
-                <div className="mx-auto aspect-2/3 max-w-48 overflow-hidden rounded-control border border-context-border bg-elevated lg:max-w-none">
-                  {poster ? (
-                    <img
-                      src={poster.url}
-                      alt=""
-                      width={poster.width}
-                      height={poster.height}
-                      className="size-full object-cover"
-                    />
-                  ) : (
-                    <MediaPosterFallback
-                      mediaRef={review.media.mediaRef}
-                      title={review.media.title}
-                      type={review.media.type}
-                    />
-                  )}
+                <div className="relative mx-auto aspect-2/3 max-w-48 overflow-hidden rounded-control border border-context-border bg-elevated lg:max-w-none">
+                  <ResponsiveMediaPoster
+                    media={review.media}
+                    sizes="auto, (min-width: 80rem) 16rem, (min-width: 64rem) calc(94vw - 2rem), 12rem"
+                  />
                 </div>
                 <span className="mt-3 block font-semibold text-text-primary group-hover:text-accent-text group-hover:underline">
                   {review.media.title}

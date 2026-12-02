@@ -53,6 +53,7 @@ export type { LandscapeMediaCardProps } from './ui/LandscapeMediaCard';
 
 export { MediaPosterFallback } from './ui/MediaPosterFallback';
 export type { MediaPosterFallbackProps } from './ui/MediaPosterFallback';
+export { ResponsiveMediaPoster } from './ui/ResponsiveMediaPoster';
 
 export { MediaLandscapeArtwork } from './ui/MediaLandscapeArtwork';
 export type { MediaLandscapeArtworkProps } from './ui/MediaLandscapeArtwork';

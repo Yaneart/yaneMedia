@@ -12,13 +12,14 @@ import {
 
 import { IconButton } from './IconButton';
 import { LeftIcon, RightIcon } from './Icons';
-import { VirtualGrid } from './VirtualGrid';
+import { VirtualGrid, type VirtualGridProps } from './VirtualGrid';
 
 export type ContentRowVariant = 'continuation' | 'collection' | 'recommendations';
 
-export type ContentRowProps = ComponentPropsWithRef<'div'> & {
-  variant?: ContentRowVariant;
-};
+export type ContentRowProps = ComponentPropsWithRef<'div'> &
+  Pick<VirtualGridProps, 'overscan'> & {
+    variant?: ContentRowVariant;
+  };
 
 const variantClasses: Record<ContentRowVariant, string> = {
   continuation:

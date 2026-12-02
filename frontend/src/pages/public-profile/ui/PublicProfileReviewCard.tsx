@@ -1,14 +1,13 @@
 import { Link } from 'react-router';
 
 import { createReviewPath } from '@/app/router/routes';
-import { MediaLink, MediaPosterFallback } from '@/entities/media';
+import { MediaLink, ResponsiveMediaPoster } from '@/entities/media';
 import type { OwnReviewSummary, ReviewSummary } from '@/entities/review';
 import { ReviewSpoiler } from '@/features/review-spoiler';
 import { StarIcon } from '@/shared';
 import { formatReviewDate } from '../model/profileActivityPresentation';
 
 export function PublicProfileReviewCard({ review }: { review: ReviewSummary | OwnReviewSummary }) {
-  const poster = review.media.poster;
   const isModerationHidden =
     'publicationState' in review && review.publicationState === 'moderation-hidden';
 
@@ -20,24 +19,8 @@ export function PublicProfileReviewCard({ review }: { review: ReviewSummary | Ow
         aria-label={`Открыть ${review.media.title}`}
         className="hidden w-24 shrink-0 sm:block"
       >
-        <div className="aspect-2/3 overflow-hidden rounded-control border border-context-border bg-elevated">
-          {poster ? (
-            <img
-              src={poster.url}
-              alt=""
-              width={poster.width}
-              height={poster.height}
-              loading="lazy"
-              decoding="async"
-              className="size-full object-cover"
-            />
-          ) : (
-            <MediaPosterFallback
-              mediaRef={review.media.mediaRef}
-              title={review.media.title}
-              type={review.media.type}
-            />
-          )}
+        <div className="relative aspect-2/3 overflow-hidden rounded-control border border-context-border bg-elevated">
+          <ResponsiveMediaPoster media={review.media} sizes="6rem" />
         </div>
       </MediaLink>
 

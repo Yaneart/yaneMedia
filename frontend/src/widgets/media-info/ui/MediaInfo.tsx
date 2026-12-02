@@ -1,6 +1,6 @@
-import { getWatchPosterSrcSet, MediaPosterFallback, type MediaDetails } from '@/entities/media';
+import { ResponsiveMediaPoster, type MediaDetails } from '@/entities/media';
 import { YaneMark, YaneMarkField } from '@/shared';
-import { useEffect, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 export type MediaInfoProps = {
   media: MediaDetails;
@@ -86,46 +86,17 @@ function MediaInfoPoster({
   className: string;
   sizes: string;
 }) {
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!failedUrl) return;
-    const retry = () => setFailedUrl(null);
-    const timer = window.setTimeout(retry, 10_000);
-    window.addEventListener('online', retry);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('online', retry);
-    };
-  }, [failedUrl]);
-
-  const poster = media.poster;
-  const srcSet = poster && poster.url !== fallbackUrl ? getWatchPosterSrcSet(poster) : undefined;
   return (
     <div
       className={`relative aspect-2/3 w-full overflow-hidden bg-elevated shadow-surface ${className}`}
     >
-      <MediaPosterFallback mediaRef={media.mediaRef} title={media.title} type={media.type} />
-      {poster && poster.url !== failedUrl && (
-        <img
-          key={srcSet ? 'responsive' : 'original'}
-          sizes={srcSet ? sizes : undefined}
-          srcSet={srcSet}
-          src={poster.url}
-          alt={`Постер: ${media.title}`}
-          width={poster.width}
-          height={poster.height}
-          loading="eager"
-          fetchPriority="high"
-          decoding="async"
-          className="absolute inset-0 size-full object-cover"
-          onError={() => {
-            if (srcSet) setFallbackUrl(poster.url);
-            else setFailedUrl(poster.url);
-          }}
-        />
-      )}
+      <ResponsiveMediaPoster
+        media={media}
+        sizes={sizes}
+        alt={`Постер: ${media.title}`}
+        loading="eager"
+        fetchPriority="high"
+      />
     </div>
   );
 }
