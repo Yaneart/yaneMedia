@@ -407,6 +407,7 @@ export function UserRating({
         {summary && <span className="text-text-secondary">({summary.count})</span>}
       </span>
       <Popover
+        className={media.rating ? '@max-[21rem]/media-page:basis-full' : undefined}
         trigger={currentValue === null ? 'Оценить' : `Ваша: ${currentValue}`}
         triggerLabel={
           currentValue === null ? 'Оценить произведение' : `Изменить оценку ${currentValue} из 10`
