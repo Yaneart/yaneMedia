@@ -585,13 +585,11 @@
   }
 
   .media-view:not(:has(.media-player-theater)) {
-    @variant wide {
-      /* Leave room for the frame padding and player toolbar on short viewports. */
-      max-width: calc(
-        var(--media-info-width) + var(--media-view-gap) + max(18rem, 100dvh - 10rem) * 16 / 9
-      );
-      margin-inline: auto;
-    }
+    /* Leave room for the frame padding and player toolbar on short viewports. */
+    max-width: calc(
+      var(--media-info-width) + var(--media-view-gap) + max(18rem, 100dvh - 10rem) * 16 / 9
+    );
+    margin-inline: auto;
   }
   .media-view-with-description {
     grid-template-areas: 'info playback' 'details details' 'community community';

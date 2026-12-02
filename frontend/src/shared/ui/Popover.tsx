@@ -31,6 +31,7 @@ export type PopoverProps = Omit<ComponentPropsWithoutRef<'div'>, 'children'> & {
   onOpenChange?: (open: boolean) => void;
   keepMounted?: boolean;
   stablePosition?: boolean;
+  restoreFocusOnClose?: boolean;
   gap?: number;
   maxPanelHeight?: number;
 };
@@ -50,6 +51,7 @@ export function Popover({
   onOpenChange,
   keepMounted = false,
   stablePosition = false,
+  restoreFocusOnClose = false,
   gap = 8,
   maxPanelHeight,
   ...props
@@ -230,7 +232,12 @@ export function Popover({
     };
   }, [align, gap, isOpen, maxPanelHeight, portalHost, side, stablePosition]);
 
-  const closePopover = () => setIsOpen(false);
+  const closePopover = () => {
+    setIsOpen(false);
+    if (restoreFocusOnClose && panelRef.current?.contains(document.activeElement)) {
+      triggerRef.current?.focus({ preventScroll: true });
+    }
+  };
 
   return (
     <div {...props} ref={containerRef} className={['relative inline-flex', className].join(' ')}>

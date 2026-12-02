@@ -91,6 +91,7 @@ export function PlaybackSourcePicker({
     (selectedSource?.kind === 'hls' || selectedSource?.kind === 'mp4');
   const [popoverOpen, setPopoverOpen] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
+  const focusOnTriggerOpen = useRef(false);
   const focusedRequest = useRef<PlaybackSourcePickerProps['openRequest']>(undefined);
   const [activePanel, setActivePanel] = useState<PlaybackSourcePanel | 'torrent'>('direct');
   const visiblePanel = activePanel;
@@ -100,14 +101,19 @@ export function PlaybackSourcePicker({
     const panel = contentRef.current?.closest<HTMLElement>('.playback-source-popover');
     if (panel) panel.scrollTop = 0;
 
-    if (!openRequest || focusedRequest.current === openRequest || openRequest.panel !== activePanel)
-      return;
+    const pendingRequest = openRequest && focusedRequest.current !== openRequest;
+    if (!focusOnTriggerOpen.current && !pendingRequest) return;
+    if (pendingRequest && openRequest.panel !== activePanel) return;
+
     const frame = requestAnimationFrame(() => {
-      focusedRequest.current = openRequest;
+      focusOnTriggerOpen.current = false;
+      if (pendingRequest) focusedRequest.current = openRequest;
       const content = contentRef.current;
       const tab = content?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]');
-      const firstSource = content?.querySelector<HTMLButtonElement>('section button');
-      (tab ?? firstSource)?.focus({ preventScroll: true });
+      const firstSource = content?.querySelector<HTMLButtonElement>(
+        'section button:not(:disabled)',
+      );
+      (tab ?? firstSource ?? content)?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
   }, [popoverOpen, activePanel, openRequest]);
@@ -128,10 +134,12 @@ export function PlaybackSourcePicker({
     <Popover
       open={popoverOpen}
       stablePosition
+      restoreFocusOnClose
       gap={12}
       maxPanelHeight={560}
       keepMounted={!!torrentPanel}
       onOpenChange={(open) => {
+        focusOnTriggerOpen.current = open;
         if (open) setActivePanel('direct');
         setPopoverOpen(open);
         onTorrentOpenChange?.(false);
@@ -154,7 +162,7 @@ export function PlaybackSourcePicker({
       panelClassName={`playback-source-popover ${torrentPanel ? 'w-[min(36rem,calc(100vw-2rem))]' : 'w-[min(23rem,calc(100vw-2rem))]'} overflow-y-auto overscroll-contain rounded-overlay px-3 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
     >
       {(close) => (
-        <div ref={contentRef}>
+        <div ref={contentRef} tabIndex={-1}>
           {(torrentPanel || embedSources.length > 0) && (
             <div className="playback-source-header sticky top-0 z-20 -mx-3 mb-3 px-3 pb-3">
               <div
@@ -169,6 +177,7 @@ export function PlaybackSourcePicker({
                     key={panel}
                     role="tab"
                     aria-selected={activePanel === panel}
+                    tabIndex={activePanel === panel ? 0 : -1}
                     size="small"
                     variant="bare"
                     className="playback-source-tab min-h-9 min-w-0 flex-1 border px-2 text-xs"
