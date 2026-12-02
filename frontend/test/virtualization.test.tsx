@@ -169,6 +169,17 @@ afterEach(cleanup);
 afterAll(() => GlobalRegistrator.unregister());
 
 describe('virtual card grids', () => {
+  test('preserves the main scroll position when a grid becomes virtualized', () => {
+    const view = render(<Grid enabled={false} />);
+    const main = view.container.querySelector('main')!;
+
+    main.scrollTop = 3000;
+    view.rerender(<Grid />);
+
+    expect(view.container.querySelector('[data-virtual-grid]')).not.toBeNull();
+    expect(main.scrollTop).toBe(3000);
+  });
+
   test('keeps small/static and desktop horizontal lists intact when virtualization is disabled', () => {
     const view = render(<Grid enabled={false} />);
     expect(view.container.querySelectorAll('article').length).toBe(100);

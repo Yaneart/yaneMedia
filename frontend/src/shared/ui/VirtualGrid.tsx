@@ -17,6 +17,7 @@ type Layout = {
   width: number;
   columnGap: number;
   rowGap: number;
+  rowHeights: number[];
   paddingBottom: number;
   top: number;
 };
@@ -66,7 +67,10 @@ export function VirtualGrid({
     count,
     enabled: enabled && layout !== null,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () =>
+    // The app may already have restored this shared scroll container.
+    initialOffset: () => scrollRef.current?.scrollTop ?? 0,
+    estimateSize: (index) =>
+      layout?.rowHeights[index] ??
       (((layout?.width ?? 0) - (columns - 1) * (layout?.columnGap ?? 16)) / columns) * 1.5 + 60,
     gap: layout?.rowGap ?? 24,
     scrollMargin: layout?.top ?? 0,
@@ -92,13 +96,22 @@ export function VirtualGrid({
     scrollRef.current = scroll;
     const update = () => {
       const css = getComputedStyle(container);
+      const previous = layoutRef.current;
+      const width = container.clientWidth;
+      const columns = css.gridTemplateColumns.split(' ').length;
       const next = css.gridAutoFlow.includes('column')
         ? null
         : {
-            columns: css.gridTemplateColumns.split(' ').length,
-            width: container.clientWidth,
+            columns,
+            width,
             columnGap: parseFloat(css.columnGap) || 0,
             rowGap: parseFloat(css.rowGap) || 0,
+            // Start with the natural grid tracks before the rows become virtual.
+            rowHeights: !container.hasAttribute('data-virtual-grid')
+              ? css.gridTemplateRows.split(' ').map(parseFloat).filter(Number.isFinite)
+              : previous?.width === width && previous.columns === columns
+                ? previous.rowHeights
+                : [],
             paddingBottom: parseFloat(css.paddingBottom) || 0,
             top:
               container.getBoundingClientRect().top -
@@ -106,7 +119,6 @@ export function VirtualGrid({
               scroll.scrollTop -
               scroll.clientTop,
           };
-      const previous = layoutRef.current;
       if (previous && next && previous.width !== next.width) {
         const row = virtualizer.getVirtualItems().find((item) => item.end > scroll.scrollTop);
         if (
