@@ -17,11 +17,6 @@ describe('release cards', () => {
     expect(container.textContent).toContain('февраль');
     expect(container.firstElementChild?.className).toContain('absolute inset-0');
   });
-  test('labels an episode without repeating its schedule heading date', () => {
-    const { container, getByText } = render(<ReleasePosterOverlay kind="episode" />);
-    expect(getByText('Новая серия')).toBeTruthy();
-    expect(container.querySelector('time')).toBeNull();
-  });
   test('labels a calendar premiere without repeating its schedule heading date', () => {
     const { container, getByText } = render(<ReleasePosterOverlay kind="premiere" />);
     expect(getByText('Премьера')).toBeTruthy();

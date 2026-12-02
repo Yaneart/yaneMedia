@@ -132,8 +132,8 @@ export function ReleasesPage({ schedule = false }: { schedule?: boolean }) {
       }
       onFavoriteChange={() => favorites.toggleFavorite(item.mediaRef)}
       posterOverlay={
-        schedule ? (
-          <ReleasePosterOverlay kind={item.nextEpisodeAt ? 'episode' : 'premiere'} />
+        period === 'schedule' && !item.nextEpisodeAt ? (
+          <ReleasePosterOverlay kind="premiere" />
         ) : period === 'upcoming' ? (
           <ReleasePosterOverlay date={item.releaseDate} />
         ) : undefined
