@@ -190,8 +190,8 @@ export function MediaCatalog({ type, title, filters }: MediaCatalogProps) {
           className={[
             'relative z-10 grid rounded-card border border-context-border/80 bg-surface/35',
             'px-3 py-3 sm:px-7 sm:py-7',
-            'xl:grid xl:grid-cols-[minmax(16rem,0.65fr)_minmax(34rem,1.35fr)]',
-            'xl:items-center xl:gap-10 xl:px-10 xl:py-8 wide:media-search-columns',
+            'lg:grid-cols-[minmax(10rem,0.65fr)_minmax(0,1.35fr)]',
+            'lg:items-center lg:gap-4 lg:px-10 lg:py-8 xl:gap-10 wide:media-search-columns',
           ].join(' ')}
         >
           <div className="relative">
@@ -208,11 +208,11 @@ export function MediaCatalog({ type, title, filters }: MediaCatalogProps) {
             </h1>
 
             <p className="mt-1 max-w-md text-sm text-text-secondary sm:mt-2 sm:text-body">
-              Подборки, поиск и фильтры относятся только к разделу «{title}».
+              Поиск и подборки в этом разделе.
             </p>
           </div>
 
-          <div className="relative mt-2.5 sm:mt-5 xl:mt-0">
+          <div className="relative mt-2.5 min-w-0 sm:mt-5 lg:mt-0">
             <SearchInput
               data-page-search
               aria-label={`Поиск: ${title}`}
@@ -224,6 +224,7 @@ export function MediaCatalog({ type, title, filters }: MediaCatalogProps) {
             />
             <Button
               variant="secondary"
+              size="small"
               className="mt-2 w-full justify-between sm:hidden"
               aria-expanded={areMobileFiltersOpen}
               aria-controls={filtersPanelId}
@@ -249,7 +250,10 @@ export function MediaCatalog({ type, title, filters }: MediaCatalogProps) {
             <div
               id={filtersPanelId}
               className={[
-                'mt-2 grid-cols-2 gap-2 sm:mt-3 sm:gap-3 lg:grid-cols-4 sm:[&>div>button]:min-w-0',
+                'mt-2 grid-cols-2 gap-2 sm:mt-3 sm:grid-cols-4 lg:max-xl:gap-1',
+                'sm:[&>div>button]:min-h-9 sm:[&>div>button]:min-w-0',
+                'sm:[&>div>button]:gap-1 sm:[&>div>button]:px-2',
+                'lg:max-xl:[&>div>button]:gap-0.5 lg:max-xl:[&>div>button]:px-1 lg:max-xl:[&>div>button]:text-xs',
                 areMobileFiltersOpen ? 'grid' : 'hidden sm:grid',
               ].join(' ')}
             >

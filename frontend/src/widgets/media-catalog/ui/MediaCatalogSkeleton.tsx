@@ -13,20 +13,25 @@ export function MediaCatalogSkeleton({ title }: { title: string }) {
         </div>
         <div
           aria-hidden="true"
-          className="relative z-10 grid rounded-card border border-context-border/80 bg-surface/35 px-3 py-3 sm:px-7 sm:py-7 xl:grid-cols-[minmax(16rem,0.65fr)_minmax(34rem,1.35fr)] xl:items-center xl:gap-10 xl:px-10 xl:py-8 wide:media-search-columns"
+          className={[
+            'relative z-10 grid rounded-card border border-context-border/80 bg-surface/35',
+            'px-3 py-3 sm:px-7 sm:py-7',
+            'lg:grid-cols-[minmax(10rem,0.65fr)_minmax(0,1.35fr)]',
+            'lg:items-center lg:gap-4 lg:px-10 lg:py-8 xl:gap-10 wide:media-search-columns',
+          ].join(' ')}
         >
           <div>
-            <Skeleton className="h-4 w-32 sm:hidden" />
-            <Skeleton className="mt-1 h-8 w-40 sm:mt-0 wide:h-11" />
-            <Skeleton className="mt-1 h-10 w-2/3 sm:mt-4 sm:h-5" />
+            <Skeleton className="h-[1lh] w-32 text-xs sm:text-caption" />
+            <Skeleton className="mt-1 h-[1lh] w-40 text-2xl sm:mt-2 sm:text-3xl" />
+            <Skeleton className="mt-1 h-[1lh] w-2/3 text-sm sm:mt-2 sm:text-body lg:max-xl:h-[2lh]" />
           </div>
-          <div className="mt-2.5 sm:mt-5 xl:mt-0">
+          <div className="mt-2.5 min-w-0 sm:mt-5 lg:mt-0">
             <Skeleton className="h-11 w-full wide:h-12" />
-            <Skeleton className="mt-2 h-11 w-full sm:hidden" />
-            <div className="mt-3 hidden gap-2 sm:flex">
-              <Skeleton className="h-7 w-20 rounded-full" />
-              <Skeleton className="h-7 w-16 rounded-full" />
-              <Skeleton className="h-7 w-28 rounded-full" />
+            <Skeleton className="mt-2 h-9 w-full sm:hidden" />
+            <div className="mt-3 hidden grid-cols-4 gap-2 sm:grid lg:max-xl:gap-1">
+              {Array.from({ length: 4 }, (_, index) => (
+                <Skeleton key={index} className="h-9" />
+              ))}
             </div>
           </div>
         </div>
