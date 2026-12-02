@@ -8,6 +8,7 @@ import {
   Button,
   EmptyState,
   ErrorState,
+  FavoriteIcon,
   LoadingState,
   InfiniteScroll,
   MediaGrid,
@@ -17,7 +18,7 @@ import {
   AnimeIcon,
   type IconProps,
 } from '@/shared';
-import { useMemo, type ComponentType } from 'react';
+import { useEffect, useMemo, type ComponentType } from 'react';
 import { ReleasePosterOverlay } from './ReleasePosterOverlay';
 import { formatReleaseDate, groupScheduleByDay } from './releasePresentation';
 
@@ -47,9 +48,14 @@ export function ReleasesPage({ schedule = false }: { schedule?: boolean }) {
       : 'recent';
   const heading = schedule ? 'Расписание' : 'Новинки';
   const listName = schedule ? 'расписание' : 'новинки';
+  const favoritesOnly = schedule && params.get('favorites') === '1';
   const favorites = useFavorites();
+  const favoriteRefs = favoritesOnly ? favorites.favoriteMediaRefs : null;
+  const shouldScanSchedule =
+    favoritesOnly && favorites.status === 'ready' && favorites.favoriteMediaRefs.size > 0;
   const query = useInfiniteQuery({
     queryKey: ['releases', type, period],
+    enabled: !favoritesOnly || shouldScanSchedule,
     initialPageParam: 1,
     queryFn: ({ pageParam, signal }) =>
       apiRequest<ReleasePage>(`/media/releases?type=${type}&period=${period}&page=${pageParam}`, {
@@ -59,17 +65,60 @@ export function ReleasesPage({ schedule = false }: { schedule?: boolean }) {
     staleTime: 5 * 60_000,
   });
   const pages = query.data?.pages;
-  const items = useMemo(
-    () => [
+  const items = useMemo(() => {
+    const allItems = [
       ...new Map(
         pages?.flatMap((page) => page.items.map((item) => [item.mediaRef, item])),
       ).values(),
-    ],
-    [pages],
-  );
+    ];
+    return favoriteRefs ? allItems.filter((item) => favoriteRefs.has(item.mediaRef)) : allItems;
+  }, [pages, favoriteRefs]);
   const days = useMemo(() => (schedule ? groupScheduleByDay(items) : []), [items, schedule]);
+  const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError, isPaused } = query;
+  const pageCount = pages?.length;
+
+  // A page with no matches may leave the scroll sentinel out of reach.
+  useEffect(() => {
+    if (shouldScanSchedule && hasNextPage && !isFetching && !isPaused && !isFetchNextPageError) {
+      void fetchNextPage({ cancelRefetch: false });
+    }
+  }, [
+    shouldScanSchedule,
+    hasNextPage,
+    isFetching,
+    isPaused,
+    isFetchNextPageError,
+    fetchNextPage,
+    pageCount,
+  ]);
+
   const update = (nextType: MediaType, nextPeriod: string) =>
-    setParams(schedule ? { type: nextType } : { type: nextType, period: nextPeriod });
+    setParams(
+      schedule
+        ? { type: nextType, ...(favoritesOnly && { favorites: '1' }) }
+        : { type: nextType, period: nextPeriod },
+    );
+  const toggleFavoritesFilter = () => {
+    const next = new URLSearchParams(params);
+    if (favoritesOnly) next.delete('favorites');
+    else next.set('favorites', '1');
+    setParams(next);
+  };
+  const hasPartialSchedule = query.isRefetchError || pages?.some((page) => page.partial);
+  const showPagination =
+    !favoritesOnly || isFetchNextPageError || (query.isFetchingNextPage && items.length > 0);
+  const favoritesState =
+    favoritesOnly &&
+    (favorites.status === 'loading' ? (
+      <LoadingState label="Загружаем избранное" />
+    ) : favorites.status === 'error' ? (
+      <ErrorState title="Не удалось загрузить избранное" onRetry={favorites.retry} />
+    ) : favorites.favoriteMediaRefs.size === 0 ? (
+      <EmptyState
+        title="В избранном пока ничего нет"
+        description="Добавьте сериалы или аниме в избранное, чтобы увидеть даты их выхода."
+      />
+    ) : null);
   const renderCard = (item: ReleaseDto) => (
     <MediaCard
       key={item.mediaRef}
@@ -117,7 +166,9 @@ export function ReleasesPage({ schedule = false }: { schedule?: boolean }) {
               : 'Свежие истории, любимые продолжения и премьеры, которых стоит ждать.'}
           </p>
         </div>
-        <div className="mt-4 flex flex-col gap-4 border-b border-context-border sm:mt-6 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
+        <div
+          className={`mt-4 flex border-b border-context-border sm:mt-6 sm:items-end sm:justify-between sm:gap-6 ${schedule ? 'flex-wrap items-center justify-between gap-x-4 gap-y-1' : 'flex-col gap-4 sm:flex-row'}`}
+        >
           <div role="group" aria-label="Категория" className="flex gap-5 sm:gap-8">
             {visibleCategories.map(({ value, label, icon: Icon }) => (
               <Button
@@ -133,7 +184,18 @@ export function ReleasesPage({ schedule = false }: { schedule?: boolean }) {
               </Button>
             ))}
           </div>
-          {!schedule && (
+          {schedule ? (
+            <Button
+              variant={favoritesOnly ? 'primary' : 'secondary'}
+              size="custom"
+              aria-pressed={favoritesOnly}
+              onClick={toggleFavoritesFilter}
+              className="mb-2 min-h-10 rounded-full px-3 text-caption sm:px-4"
+            >
+              <FavoriteIcon aria-hidden="true" className="size-4" />
+              Из избранного
+            </Button>
+          ) : (
             <div
               role="group"
               aria-label="Период выхода"
@@ -158,8 +220,18 @@ export function ReleasesPage({ schedule = false }: { schedule?: boolean }) {
           )}
         </div>
       </header>
+      {favoritesOnly && favorites.hasSaveError && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 text-caption text-text-secondary">
+          <p role="alert">Не удалось сохранить изменения.</p>
+          <Button size="small" variant="secondary" onClick={favorites.retry}>
+            Повторить
+          </Button>
+        </div>
+      )}
       <div className="mt-6 sm:mt-8" aria-busy={query.isFetching && !query.isFetchingNextPage}>
-        {!query.data ? (
+        {favoritesState ? (
+          favoritesState
+        ) : !query.data ? (
           query.isError ? (
             <ErrorState
               title={`Не удалось загрузить ${listName}`}
@@ -175,7 +247,7 @@ export function ReleasesPage({ schedule = false }: { schedule?: boolean }) {
           )
         ) : (
           <>
-            {(query.isRefetchError || query.data.pages.some((page) => page.partial)) && (
+            {hasPartialSchedule && (
               <p role="status" className="mb-5 text-caption text-text-secondary">
                 {query.isRefetchError
                   ? 'Не удалось обновить список. Показана сохранённая версия.'
@@ -184,7 +256,27 @@ export function ReleasesPage({ schedule = false }: { schedule?: boolean }) {
                     : 'Часть данных о релизах временно недоступна.'}
               </p>
             )}
-            {!items.length ? (
+            {!items.length && favoritesOnly ? (
+              isFetchNextPageError ? null : hasNextPage ? (
+                isPaused ? (
+                  <EmptyState
+                    title="Нет подключения к сети"
+                    description="Продолжим поиск в расписании, когда соединение восстановится."
+                  />
+                ) : (
+                  <LoadingState label="Ищем избранное в расписании" />
+                )
+              ) : (
+                <EmptyState
+                  title="В расписании нет дат выхода для избранного"
+                  description={
+                    hasPartialSchedule
+                      ? 'Часть расписания недоступна. Совпадения могут появиться после обновления.'
+                      : 'Здесь появятся даты выхода сохранённых произведений, когда они будут в расписании.'
+                  }
+                />
+              )
+            ) : !items.length ? (
               <EmptyState
                 title={schedule ? 'Пока нет дат выхода' : 'Пока ничего нового'}
                 description={
@@ -218,7 +310,9 @@ export function ReleasesPage({ schedule = false }: { schedule?: boolean }) {
                 {items.map(renderCard)}
               </MediaGrid>
             )}
-            <InfiniteScroll key={`pagination:${type}:${period}`} query={query} className="mt-4" />
+            {showPagination && (
+              <InfiniteScroll key={`pagination:${type}:${period}`} query={query} className="mt-4" />
+            )}
           </>
         )}
       </div>

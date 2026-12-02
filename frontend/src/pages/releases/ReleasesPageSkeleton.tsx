@@ -14,7 +14,9 @@ export function ReleasesPageSkeleton({ schedule = false }: { schedule?: boolean 
           <Skeleton className="mt-3 h-6 w-full max-w-lg" />
           {!schedule && <Skeleton className="mt-2 h-6 w-2/3 max-w-sm" />}
         </div>
-        <div className="mt-4 flex flex-col gap-4 border-b border-context-border sm:mt-6 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
+        <div
+          className={`mt-4 flex border-b border-context-border sm:mt-6 sm:items-end sm:justify-between sm:gap-6 ${schedule ? 'flex-wrap items-center justify-between gap-x-4 gap-y-1' : 'flex-col gap-4 sm:flex-row'}`}
+        >
           <div className="flex gap-5 sm:gap-8">
             {(schedule ? [0, 1] : [0, 1, 2]).map((index) => (
               <div key={index} className="flex min-h-12 items-center pb-3">
@@ -22,7 +24,9 @@ export function ReleasesPageSkeleton({ schedule = false }: { schedule?: boolean 
               </div>
             ))}
           </div>
-          {!schedule && (
+          {schedule ? (
+            <Skeleton className="mb-2 h-10 w-36 rounded-full" />
+          ) : (
             <div className="mb-3 flex w-fit gap-1 rounded-full border border-context-border bg-surface-elevated p-1">
               <Skeleton className="h-9 w-24 rounded-full bg-watermark/20" />
               <Skeleton className="h-9 w-24 rounded-full" />
