@@ -1,8 +1,18 @@
-# yaneMedia
+<p align="center">
+  <img src="frontend/public/favicon.png" width="72" height="72" alt="" />
+</p>
 
-yaneMedia объединяет фильмы, сериалы и аниме в одном каталоге. Находите, что посмотреть, следите за выходом новых серий и продолжайте с того места, где остановились.
+<h1 align="center">yaneMedia</h1>
 
-**[Открыть yaneMedia](https://yanemedia.online)** · [Локальный запуск](LOCAL_SETUP.md)
+<p align="center">
+  <strong>Фильмы, сериалы и аниме в одном приложении</strong><br />
+  Находите, что посмотреть, следите за новыми сериями и сохраняйте прогресс просмотра.
+</p>
+
+<p align="center">
+  <strong><a href="https://yanemedia.online">Открыть yaneMedia</a></strong>
+  · <a href="LOCAL_SETUP.md">Запустить у себя</a>
+</p>
 
 ![Главная страница yaneMedia в тёмной теме](assets/screenshots/home-dark.png)
 
