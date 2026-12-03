@@ -8,7 +8,7 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      FRONTEND_ORIGIN: https://89.112.10.57
+      FRONTEND_ORIGIN: https://yanemedia.online
       MEDIA_EGRESS_SOCKET: /run/media-egress/happ.sock
       MEDIA_EGRESS_DIRECT_SOCKET: /run/media-egress/direct.sock
     volumes:
@@ -55,7 +55,7 @@ services:
     build:
       context: ./frontend
       args:
-        VITE_API_BASE_URL: https://89.112.10.57/api/v1
+        VITE_API_BASE_URL: https://yanemedia.online/api/v1
         VITE_COMPANION_DOWNLOAD_BASE_URL: ${VITE_COMPANION_DOWNLOAD_BASE_URL:-https://github.com/Yaneart/yaneCompanion/releases/download/0.3.1}
         VITE_COMPANION_DOWNLOAD_VERSION: ${VITE_COMPANION_DOWNLOAD_VERSION:-0.3.1}
       dockerfile_inline: |

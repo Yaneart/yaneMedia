@@ -21,7 +21,7 @@ http://:8080 {
 }
 
 http://89.112.10.57 {
-	redir https://89.112.10.57{uri} 308
+	redir https://yanemedia.online{uri} 308
 }
 
 89.112.10.57 {
@@ -30,8 +30,10 @@ http://89.112.10.57 {
 			profile shortlived
 		}
 	}
-	@legacyPort expression {hostport}.endsWith(':8443')
-	redir @legacyPort https://89.112.10.57{uri} 308
+	redir https://yanemedia.online{uri} 308
+}
+
+yanemedia.online {
 	import /etc/caddy/conf.d/*.caddy
 	import yanemedia
 }

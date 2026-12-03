@@ -112,6 +112,37 @@ it.each(['missing', 'silent', 'stalled-tunnel'])(
   },
 );
 
+it('keeps a streaming lookup on Happ past the metadata fallback deadline', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'media-egress-'));
+  const path = join(dir, 'proxy.sock');
+  const server = createServer();
+  server.on('connect', (_request, socket) => {
+    socket.on('error', () => socket.destroy());
+    socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+    socket.once('data', () => {
+      const timer = setTimeout(() => {
+        socket.end('HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok');
+      }, 1_150);
+      socket.once('close', () => clearTimeout(timer));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(path, resolve));
+  const paths: Record<string, string> = {
+    MEDIA_EGRESS_SOCKET: path,
+    MEDIA_EGRESS_DIRECT_SOCKET: join(dir, 'missing.sock'),
+  };
+  const egress = new MediaEgress({ get: (key: string) => paths[key] } as ConfigService);
+  try {
+    await expect(
+      egress.streamingOptions().fetch!('http://1.1.1.1/').then((response) => response.text()),
+    ).resolves.toBe('ok');
+  } finally {
+    await egress.onModuleDestroy();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 it('preserves streaming redirect limits and strips credentials on cross-origin redirects', async () => {
   const egress = new MediaEgress({
     get: (key: string) => (key === 'MEDIA_EGRESS_SOCKET' ? '/unused.sock' : undefined),

@@ -11,6 +11,7 @@ type ConnectCallback = (error: Error | null, data: Dispatcher.ConnectData) => vo
 type ResolveAddresses = (hostname: string) => Promise<LookupAddress[]>;
 
 const HAPP_RESPONSE_TIMEOUT_MS = 900;
+const HAPP_STREAMING_RESPONSE_TIMEOUT_MS = 1_900;
 const HAPP_RETRY_INTERVAL_MS = 15_000;
 const MAX_TRACKED_ORIGINS = 64;
 
@@ -125,7 +126,11 @@ export class MediaEgress implements OnModuleDestroy {
     return this.proxy !== undefined;
   }
 
-  async fetch(input: string | URL, init?: RequestInit): Promise<Response> {
+  async fetch(
+    input: string | URL,
+    init?: RequestInit,
+    happResponseTimeoutMs = HAPP_RESPONSE_TIMEOUT_MS,
+  ): Promise<Response> {
     if (!this.proxy) return fetch(input, init);
     const method = init?.method?.toUpperCase() ?? 'GET';
     const replayable = method === 'GET' || method === 'HEAD' || isGraphqlQuery(method, init?.body);
@@ -136,7 +141,7 @@ export class MediaEgress implements OnModuleDestroy {
     const { origin } = new URL(input);
     if ((this.retryProxyAt.get(origin) ?? 0) <= Date.now()) {
       const budget = new AbortController();
-      const timer = setTimeout(() => budget.abort(), HAPP_RESPONSE_TIMEOUT_MS);
+      const timer = setTimeout(() => budget.abort(), happResponseTimeoutMs);
       const signal = init?.signal ? AbortSignal.any([init.signal, budget.signal]) : budget.signal;
       try {
         const response = await fetchThrough(this.proxy, input, { ...init, signal });
@@ -188,7 +193,11 @@ export class MediaEgress implements OnModuleDestroy {
           }
           visited.add(url.href);
 
-          const response = await this.fetch(url, { ...init, headers, redirect: 'manual' });
+          const response = await this.fetch(
+            url,
+            { ...init, headers, redirect: 'manual' },
+            HAPP_STREAMING_RESPONSE_TIMEOUT_MS,
+          );
           const location = redirectLocation(response);
           if (!location) return response;
 
