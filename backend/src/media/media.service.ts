@@ -30,6 +30,7 @@ import {
 } from '@nestjs/common';
 import { resolveMediaRef, type MediaExternalIds } from './media-ref';
 import { mapMediaAvailability, selectMediaAvailabilityEpisode } from './media-availability.mapper';
+import { MediaEmbedCache } from './media-embed-cache';
 import { AppLogger } from '../platform/logging/app-logger';
 import { buildAnimeSeasonChain, type AnimeSeasonChainEntry } from './anime-season-chain';
 import { createAnimeReleaseEpisodeSelection } from './anime-release-episode';
@@ -67,6 +68,7 @@ interface AvailabilityRequest {
   query: StreamQuery;
   playbackUserAgent?: string;
   signal?: AbortSignal;
+  genericEmbedCacheKey?: string;
 }
 
 type PublishedItem = Awaited<ReturnType<EditorialCatalogRepository['findPublishedItems']>>[number];
@@ -86,9 +88,33 @@ function isPlaceholderArtworkUrl(url: string): boolean {
   }
 }
 
+function readProviderFailures(error: unknown) {
+  const cause = error instanceof Error ? error.cause : undefined;
+  if (!cause || typeof cause !== 'object' || !('failed' in cause) || !Array.isArray(cause.failed)) {
+    return [];
+  }
+  return (cause.failed as unknown[]).flatMap((item) =>
+    item !== null &&
+    typeof item === 'object' &&
+    'provider' in item &&
+    typeof item.provider === 'string' &&
+    'code' in item &&
+    typeof item.code === 'string'
+      ? [
+          {
+            provider: item.provider,
+            code: item.code,
+            retryable: 'retryable' in item && item.retryable === true,
+          },
+        ]
+      : [],
+  );
+}
+
 @Injectable()
 export class MediaService {
   private readonly animeSeasonChainCache = new Map<string, AnimeSeasonChainCacheEntry>();
+  private readonly embedCache = new MediaEmbedCache();
 
   constructor(
     @Inject(MEDIA_ENGINE) private readonly mediaEngine: MediaEngine,
@@ -396,15 +422,24 @@ export class MediaService {
       return null;
     }
 
-    const availability = await this.runMediaEngine('availability', () =>
-      this.mediaEngine.getAvailability(request.query, {
-        playbackUserAgent: request.playbackUserAgent,
-      }),
-    );
-
-    const mappedAvailability = mapMediaAvailability(availability);
-
-    return selectMediaAvailabilityEpisode(mappedAvailability, episodeSelection);
+    try {
+      const availability = await this.runMediaEngine('availability', () =>
+        this.mediaEngine.getAvailability(request.query, {
+          playbackUserAgent: request.playbackUserAgent,
+        }),
+      );
+      const mapped = mapMediaAvailability(availability);
+      return request.genericEmbedCacheKey
+        ? this.embedCache.complete(request.genericEmbedCacheKey, mapped, availability.meta)
+        : selectMediaAvailabilityEpisode(mapped, episodeSelection);
+    } catch (error) {
+      const fallback =
+        request.genericEmbedCacheKey && error instanceof ServiceUnavailableException
+          ? this.embedCache.restore(request.genericEmbedCacheKey, readProviderFailures(error.cause))
+          : undefined;
+      if (fallback) return fallback;
+      throw error;
+    }
   }
 
   async getAvailabilityProgressivelyByRef(
@@ -430,6 +465,7 @@ export class MediaService {
         signal: request.signal,
       }),
       episodeSelection,
+      request.genericEmbedCacheKey,
     );
   }
 
@@ -510,17 +546,21 @@ export class MediaService {
       },
       playbackUserAgent,
       signal,
+      genericEmbedCacheKey: Object.values(episodeSelection).every((value) => value === undefined)
+        ? currentMediaRef
+        : undefined,
     };
   }
 
   private async *mapAvailabilityProgress(
     snapshots: AsyncIterable<MediaAvailabilityProgressSnapshot>,
     episodeSelection: MediaSourceEpisodeRefDto,
+    genericEmbedCacheKey?: string,
   ): AsyncGenerator<MediaAvailabilityProgressDto> {
     const startedAt = performance.now();
     try {
       for await (const snapshot of snapshots) {
-        const availability = snapshot.availability
+        let availability = snapshot.availability
           ? selectMediaAvailabilityEpisode(
               mapMediaAvailability(snapshot.availability),
               episodeSelection,
@@ -534,6 +574,13 @@ export class MediaService {
             undefined,
             snapshot.availability,
           );
+          if (genericEmbedCacheKey && availability) {
+            availability = this.embedCache.complete(
+              genericEmbedCacheKey,
+              availability,
+              snapshot.availability.meta,
+            );
+          }
         }
 
         yield {
@@ -543,6 +590,16 @@ export class MediaService {
       }
     } catch (error) {
       this.logProviderFailure(error, 'availability', performance.now() - startedAt);
+      if (genericEmbedCacheKey && this.isMediaEngineProviderError(error)) {
+        const availability = this.embedCache.restore(
+          genericEmbedCacheKey,
+          readProviderFailures(error),
+        );
+        if (availability) {
+          yield { availability, state: 'complete' };
+          return;
+        }
+      }
       this.throwMediaEngineError(error);
     }
   }
@@ -854,25 +911,8 @@ export class MediaService {
     operation: 'search' | 'details' | 'availability' | 'related',
     durationMs: number,
   ): void {
-    if (
-      !(error instanceof Error) ||
-      !('cause' in error) ||
-      !error.cause ||
-      typeof error.cause !== 'object' ||
-      !('failed' in error.cause) ||
-      !Array.isArray(error.cause.failed)
-    )
-      return;
-    const failures: unknown[] = error.cause.failed;
-    const failed = failures.filter(
-      (item): item is { provider: string; code: string } =>
-        item !== null &&
-        typeof item === 'object' &&
-        'provider' in item &&
-        typeof item.provider === 'string' &&
-        'code' in item &&
-        typeof item.code === 'string',
-    );
+    const failed = readProviderFailures(error);
+    if (failed.length === 0) return;
     this.logProviderDiagnostics(operation, {
       providers: {
         requested: failed.map((item) => item.provider),
@@ -920,7 +960,9 @@ export class MediaService {
 
   private throwMediaEngineError(error: unknown): never {
     if (this.isMediaEngineProviderError(error)) {
-      throw new ServiceUnavailableException('Media providers are temporarily unavailable');
+      throw new ServiceUnavailableException('Media providers are temporarily unavailable', {
+        cause: error,
+      });
     }
 
     throw error;

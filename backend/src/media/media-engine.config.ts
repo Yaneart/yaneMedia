@@ -73,6 +73,9 @@ export async function createMediaEngine(
   const veoVeoApiKey = readOptionalValue(env.VEOVEO_API_KEY);
   const filmixToken = readOptionalValue(env.FILMIX_API_KEY);
   const metadataRequest = egress?.providerOptions();
+  const streamingRequest = egress?.streamingOptions();
+  const embedRequest = egress?.streamingOptions(0);
+  const animeStreamingRequest = egress?.streamingOptions(3);
   const keyedStreamingProviders: StreamingProvider[] = (
     [
       [env.COLLAPS_API_KEY, collapsStreamingProvider, {}],
@@ -83,16 +86,17 @@ export async function createMediaEngine(
   ).flatMap(([value, factory, options]) => {
     const apiKey = readOptionalValue(value);
     if (!apiKey) return [];
-    const provider = factory({ ...options, apiKey });
+    const provider = factory({ ...options, ...embedRequest, apiKey });
     return [
       provider.capabilities.lookup.byEpisode ? withAnimeStreamingReleases(provider) : provider,
     ];
   });
   const streamingProviders: StreamingProvider[] = [
-    ...(kodikApiKey ? [kodikStreamingProvider({ apiKey: kodikApiKey })] : []),
+    ...(kodikApiKey ? [kodikStreamingProvider({ ...streamingRequest, apiKey: kodikApiKey })] : []),
     ...(filmixToken
       ? [
           filmixStreamingProvider({
+            ...streamingRequest,
             token: filmixToken,
             baseUrl: readOptionalValue(env.FILMIX_API_BASE_URL) ?? 'http://filmixapp.cyou/api/v2',
             // The operator explicitly permits HTTP token authentication for Filmix in this app.
@@ -101,18 +105,24 @@ export async function createMediaEngine(
         ]
       : []),
     ...keyedStreamingProviders,
-    aderomStreamingProvider(),
-    withAnimeStreamingTitles(aniLibertyStreamingProvider(), (ids, signal) =>
+    aderomStreamingProvider(animeStreamingRequest),
+    withAnimeStreamingTitles(aniLibertyStreamingProvider(animeStreamingRequest), (ids, signal) =>
       engine.getDetails({ ids, type: 'anime', language: 'ru' }, { signal }),
     ),
     ...(veoVeoApiKey
       ? [
-          withAnimeStreamingReleases(veoVeoStreamingProvider({ apiKey: veoVeoApiKey })),
+          withAnimeStreamingReleases(
+            veoVeoStreamingProvider({ ...streamingRequest, apiKey: veoVeoApiKey }),
+          ),
           // The operator permits the same public token in VeoVeo's iframe.
-          veoVeoEmbedProvider({ apiKey: veoVeoApiKey, allowApiKeyInEmbedUrl: true }),
+          veoVeoEmbedProvider({
+            ...streamingRequest,
+            apiKey: veoVeoApiKey,
+            allowApiKeyInEmbedUrl: true,
+          }),
         ]
       : []),
-    withAnimeStreamingReleases(videoHubStreamingProvider()),
+    withAnimeStreamingReleases(videoHubStreamingProvider(streamingRequest)),
   ];
 
   const engine = new MediaEngine({

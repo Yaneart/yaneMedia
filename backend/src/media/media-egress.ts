@@ -164,6 +164,50 @@ export class MediaEgress implements OnModuleDestroy {
     return this.enabled ? { fetch: this.fetch.bind(this) } : {};
   }
 
+  streamingOptions(maxRedirects = 2) {
+    if (!this.enabled) return {};
+
+    return {
+      fetch: async (input: string | URL, init?: RequestInit) => {
+        const method = init?.method?.toUpperCase() ?? 'GET';
+        if ((method !== 'GET' && method !== 'HEAD') || init?.body != null) {
+          throw new TypeError('Streaming provider requests must use GET or HEAD without a body');
+        }
+
+        let url = new URL(input);
+        const headers = new Headers(init?.headers);
+        const visited = new Set<string>();
+        for (let redirects = 0; ; redirects += 1) {
+          if (
+            (url.protocol !== 'https:' && url.protocol !== 'http:') ||
+            url.username ||
+            url.password ||
+            visited.has(url.href)
+          ) {
+            throw new TypeError('Invalid streaming provider URL');
+          }
+          visited.add(url.href);
+
+          const response = await this.fetch(url, { ...init, headers, redirect: 'manual' });
+          const location = redirectLocation(response);
+          if (!location) return response;
+
+          await response.body?.cancel();
+          if (redirects >= maxRedirects) {
+            throw new TypeError('Streaming provider redirect limit exceeded');
+          }
+          const next = new URL(location, url);
+          if (next.origin !== url.origin) {
+            headers.delete('authorization');
+            headers.delete('cookie');
+            headers.delete('proxy-authorization');
+          }
+          url = next;
+        }
+      },
+    };
+  }
+
   async onModuleDestroy(): Promise<void> {
     await Promise.all([this.proxy?.destroy(), this.direct?.destroy()]);
   }

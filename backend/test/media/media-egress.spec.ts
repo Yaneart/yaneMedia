@@ -82,7 +82,8 @@ it.each(['missing', 'silent', 'stalled-tunnel'])(
     const egress = new MediaEgress({ get: (key: string) => paths[key] } as ConfigService);
     const url = 'http://1.1.1.1/';
     try {
-      await expect(egress.fetch(url).then((response) => response.text())).resolves.toBe('ok');
+      const streamingFetch = egress.streamingOptions().fetch!;
+      await expect(streamingFetch(url).then((response) => response.text())).resolves.toBe('ok');
       expect(directRequests).toBe(1);
 
       if (failure === 'missing') await listen(happ, happPath);
@@ -110,3 +111,30 @@ it.each(['missing', 'silent', 'stalled-tunnel'])(
     }
   },
 );
+
+it('preserves streaming redirect limits and strips credentials on cross-origin redirects', async () => {
+  const egress = new MediaEgress({
+    get: (key: string) => (key === 'MEDIA_EGRESS_SOCKET' ? '/unused.sock' : undefined),
+  } as ConfigService);
+  const fetch = jest.spyOn(egress, 'fetch').mockImplementation(async (url, init) => {
+    expect(init?.redirect).toBe('manual');
+    if (String(url) === 'https://api.example/') {
+      return Response.redirect('https://cdn.example/video');
+    }
+    expect(new Headers(init?.headers).has('authorization')).toBe(false);
+    return new Response('ok');
+  });
+  try {
+    const init = { headers: { authorization: 'Bearer test-token' } };
+    await expect(egress.streamingOptions(0).fetch!('https://api.example/', init)).rejects.toThrow(
+      'Streaming provider redirect limit exceeded',
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await expect(
+      egress.streamingOptions().fetch!('https://api.example/', init),
+    ).resolves.toBeInstanceOf(Response);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  } finally {
+    await egress.onModuleDestroy();
+  }
+});

@@ -811,6 +811,79 @@ describe('MediaService', () => {
     );
   });
 
+  it('keeps confirmed title-level embeds across temporary provider failures', async () => {
+    const provider = 'veoveo-embed';
+    const request = 'imdb:tt0816692';
+    const failed = [{ provider, code: 'PROVIDER_UNAVAILABLE', retryable: true }];
+    const successful = {
+      checkedAt: new Date().toISOString(),
+      options: [
+        {
+          id: 'embed',
+          provider,
+          player: { kind: 'embed', label: 'VeoVeo' },
+          access: { url: 'https://provider.example/player' },
+          availability: 'unknown',
+        },
+        {
+          id: 'direct',
+          provider: 'veoveo-streaming',
+          player: { kind: 'hls', label: 'VeoVeo' },
+          access: { url: 'https://provider.example/stream.m3u8' },
+          availability: 'available',
+        },
+      ],
+      meta: { providers: { requested: [provider], successful: [provider], failed: [] } },
+    };
+    const degraded = {
+      ...successful,
+      options: [],
+      meta: { providers: { requested: [provider], successful: [], failed } },
+    };
+    const unavailable = Object.assign(
+      new Error('All streaming providers failed.', { cause: { failed } }),
+      {
+        name: 'MediaEngineError',
+        code: 'PROVIDER_ERROR',
+      },
+    );
+    const getAvailability = jest
+      .fn()
+      .mockResolvedValueOnce(successful)
+      .mockRejectedValueOnce(unavailable)
+      .mockResolvedValueOnce({ ...successful, options: [] })
+      .mockRejectedValueOnce(unavailable);
+    const service = new MediaService(
+      {
+        getDetails: jest.fn().mockResolvedValue({
+          details: { type: 'movie', title: 'Интерстеллар', ids: { imdb: 'tt0816692' } },
+        }),
+        getAvailability,
+        async *getAvailabilityProgressively() {
+          yield { state: 'complete', availability: degraded };
+        },
+      } as unknown as MediaEngine,
+      createMediaRegistryStub(),
+    );
+
+    await service.getAvailabilityByRef(request, 'first-browser');
+    const stream = await service.getAvailabilityProgressivelyByRef(request, 'second-browser');
+    const snapshots = [];
+    for await (const snapshot of stream!) snapshots.push(snapshot);
+    const restored = {
+      sources: [expect.objectContaining({ provider, kind: 'embed' })],
+      degraded: true,
+    };
+    expect(snapshots).toEqual([
+      { state: 'complete', availability: expect.objectContaining(restored) },
+    ]);
+    await expect(service.getAvailabilityByRef(request)).resolves.toMatchObject(restored);
+    await expect(service.getAvailabilityByRef(request)).resolves.toMatchObject({ sources: [] });
+    await expect(service.getAvailabilityByRef(request)).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+  });
+
   it('forwards the anime release kind when resolving availability', async () => {
     const getDetails = jest.fn().mockResolvedValue({
       details: {
