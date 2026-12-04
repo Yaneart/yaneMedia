@@ -18,6 +18,9 @@ import { mainContentId } from '@/shared';
 import { claimIntentPrefetch } from '@/shared/lib/intentPrefetch';
 import { useRef, useState } from 'react';
 import { CompanionDialog, useCompanionConnection } from '@/features/companion';
+import { SupportDialog, type SupportSource } from './support/SupportDialog';
+import { SupportCard } from './support/SupportCard';
+import { shouldShowSupport } from './support/supportStorage';
 
 const catalogTypeByPath: Partial<Record<string, MediaType>> = {
   [routePaths.movies]: 'movie',
@@ -48,6 +51,10 @@ export function AppShell() {
   const prefetchedCatalogPathsRef = useRef(new Set<string>());
   const companion = useCompanionConnection();
   const [companionOpen, setCompanionOpen] = useState(false);
+  const supportCardRef = useRef<HTMLButtonElement>(null);
+  const [supportSource, setSupportSource] = useState<SupportSource | null>(() =>
+    shouldShowSupport() ? 'first-visit' : null,
+  );
 
   const { cancelPendingRestoration, contentRef, mainRef, rowScrollRestoration, saveMainPosition } =
     useAppScrollRestoration();
@@ -71,6 +78,11 @@ export function AppShell() {
 
   return (
     <div className="relative isolate flex h-dvh overflow-hidden bg-background">
+      <SupportDialog
+        source={supportSource}
+        cardRef={supportCardRef}
+        onClose={() => setSupportSource(null)}
+      />
       <CompanionDialog
         connection={companion}
         open={companionOpen}
@@ -85,6 +97,13 @@ export function AppShell() {
             primaryItems={primaryNavigationItems}
             secondaryItems={secondaryNavigationItems}
             onItemIntent={prefetchCatalog}
+            supportCard={
+              <SupportCard
+                ref={supportCardRef}
+                open={supportSource !== null}
+                onClick={() => setSupportSource('desktop')}
+              />
+            }
             onCompanionClick={() => setCompanionOpen(true)}
             companionOpen={companionOpen}
           />
@@ -99,6 +118,7 @@ export function AppShell() {
             favoritesPath={routePaths.favorites}
             historyPath={routePaths.history}
             profilePath={routePaths.profile}
+            onSupportClick={() => setSupportSource('mobile')}
             onCompanionClick={() => setCompanionOpen(true)}
           />
         </div>

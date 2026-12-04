@@ -13,8 +13,10 @@ import {
   SearchIcon,
   DeviceIcon,
   IconButton,
+  Button,
 } from '@/shared';
 import { NavLink, useLocation } from 'react-router';
+import HandHeartIcon from '@mingcute/react/core-regular/hand-heart';
 
 type MobileHeaderProps = {
   homePath: string;
@@ -22,6 +24,7 @@ type MobileHeaderProps = {
   favoritesPath: string;
   historyPath: string;
   profilePath: string;
+  onSupportClick?: () => void;
   onCompanionClick?: () => void;
 };
 
@@ -44,6 +47,7 @@ export function MobileHeader({
   favoritesPath,
   historyPath,
   profilePath,
+  onSupportClick,
   onCompanionClick,
 }: MobileHeaderProps) {
   const { state } = useAuth();
@@ -85,17 +89,21 @@ export function MobileHeader({
             align="center"
             triggerSize="custom"
             triggerVariant="bare"
-            panelClassName="min-w-0 rounded-control bg-background p-1 lg:hidden"
+            panelClassName="w-52 max-w-[calc(100vw-2rem)] rounded-control bg-background p-2 lg:hidden"
             triggerClassName={getHeaderControlClassName(isLibraryRoute)}
+            restoreFocusOnClose
           >
             {(closePopover) => (
               <>
-                <nav aria-label="Разделы пользователя" className="flex items-center gap-2">
+                <nav
+                  aria-label="Разделы пользователя"
+                  className="grid auto-cols-fr grid-flow-col gap-1.5"
+                >
                   {onCompanionClick && (
                     <IconButton
                       variant="bare"
                       size="custom"
-                      className="size-10 shrink-0 rounded-lg border border-border bg-background text-text-primary hover:bg-interactive-hover focus-visible:ring-watermark/60"
+                      className="h-11 w-full rounded-lg border border-border bg-background text-text-primary hover:bg-interactive-hover focus-visible:ring-watermark/60"
                       aria-label="Локальный помощник"
                       title="Локальный помощник"
                       aria-haspopup="dialog"
@@ -113,7 +121,7 @@ export function MobileHeader({
                     title="Избранное"
                     className={({ isActive }) =>
                       [
-                        'flex size-10 shrink-0 items-center justify-center rounded-lg border',
+                        'flex h-11 items-center justify-center rounded-lg border',
                         'transition-[background-color,border-color,color] duration-200 ease-out',
                         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-watermark/60',
                         isActive
@@ -136,7 +144,7 @@ export function MobileHeader({
                     title="История"
                     className={({ isActive }) =>
                       [
-                        'flex size-10 shrink-0 items-center justify-center rounded-lg border',
+                        'flex h-11 items-center justify-center rounded-lg border',
                         'transition-[background-color,border-color,color] duration-200 ease-out',
                         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-watermark/60',
                         isActive
@@ -153,8 +161,23 @@ export function MobileHeader({
                     }}
                   </NavLink>
                 </nav>
+                {onSupportClick && (
+                  <Button
+                    variant="secondary"
+                    className="mt-1.5 w-full whitespace-nowrap"
+                    aria-haspopup="dialog"
+                    onClick={(event) => {
+                      event.currentTarget.focus({ preventScroll: true });
+                      closePopover();
+                      onSupportClick();
+                    }}
+                  >
+                    <HandHeartIcon aria-hidden="true" className="size-5 shrink-0" />
+                    Поддержать проект
+                  </Button>
+                )}
                 {state.status === 'guest' && (
-                  <div className="mt-1 grid justify-center border-t border-border pt-1">
+                  <div className="mt-2 grid justify-center border-t border-border pt-2">
                     <ThemeToggle />
                   </div>
                 )}

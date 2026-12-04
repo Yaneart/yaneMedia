@@ -1,7 +1,7 @@
 import { AccountControl } from '@/features/account';
 import { ThemeToggle } from '@/features/theme';
 import { Logo, DeviceIcon, type IconProps } from '@/shared';
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import { NavLink } from 'react-router';
 
 type DesktopNavigationItem = {
@@ -17,6 +17,7 @@ type DesktopNavigationProps = {
   primaryItems: readonly DesktopNavigationItem[];
   secondaryItems: readonly DesktopNavigationItem[];
   onItemIntent?: (path: string) => void;
+  supportCard?: ReactNode;
   onCompanionClick?: () => void;
   companionOpen?: boolean;
 };
@@ -39,11 +40,12 @@ export function DesktopNavigation({
   secondaryItems,
   profilePath,
   onItemIntent,
+  supportCard,
   onCompanionClick,
   companionOpen = false,
 }: DesktopNavigationProps) {
   return (
-    <aside className="flex h-dvh w-64 shrink-0 flex-col px-5 py-6">
+    <aside className="flex h-dvh w-64 shrink-0 flex-col overflow-y-auto px-5 py-6 [scrollbar-width:none]">
       <NavLink
         to={homePath}
         aria-label="Перейти на главную"
@@ -117,6 +119,8 @@ export function DesktopNavigation({
       </nav>
 
       <div className="min-h-0 flex-1" />
+
+      {supportCard}
 
       {onCompanionClick && (
         <button
