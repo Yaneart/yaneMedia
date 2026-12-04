@@ -1845,7 +1845,7 @@ export function MediaView({
             <MediaDescriptionPanel compact>
               <p
                 className={[
-                  'mt-2 max-w-[68ch] text-body text-text-secondary',
+                  'mt-2 text-body text-text-secondary',
                   isDescriptionExpanded ? '' : 'line-clamp-4 sm:line-clamp-none',
                 ].join(' ')}
               >
