@@ -1,8 +1,8 @@
 import { ThemeToggle } from '@/features/theme';
-import { Logo, mainContentId, YaneMark } from '@/shared';
+import { Logo, mainContentId } from '@/shared';
 import { useId, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { authBackgroundMarks } from './authBackgroundMarks';
+import { AuthFormArtwork, AuthFormBackdrop } from './AuthFormArtwork';
 
 export type AuthFormLayoutProps = {
   homePath: string;
@@ -25,17 +25,7 @@ export function AuthFormLayout({
 
   return (
     <div className="relative isolate flex min-h-dvh flex-col overflow-hidden bg-background">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 z-0 hidden overflow-hidden md:block"
-      >
-        {authBackgroundMarks.map((className) => (
-          <YaneMark
-            key={className}
-            className={`absolute ${className} text-watermark opacity-watermark`}
-          />
-        ))}
-      </div>
+      <AuthFormBackdrop />
       <header className="relative z-20 shrink-0 pt-[env(safe-area-inset-top)]">
         <div
           className={[
@@ -72,49 +62,24 @@ export function AuthFormLayout({
       >
         <div
           className={[
-            'm-auto grid w-full max-w-5xl overflow-hidden',
+            'm-auto grid w-full max-w-5xl overflow-hidden max-lg:relative',
             'rounded-card border border-watermark/40',
             'bg-surface-elevated shadow-surface',
             'lg:grid-cols-[minmax(0,1.05fr)_minmax(24rem,0.95fr)]',
           ].join(' ')}
         >
-          <div
-            aria-hidden="true"
-            className={[
-              'relative hidden min-h-[34rem] overflow-hidden p-10',
-              'bg-linear-to-br from-watermark/50 via-surface to-surface',
-              'lg:flex lg:flex-col',
-            ].join(' ')}
-          >
-            <YaneMark
-              className={[
-                'absolute -right-32 -top-8 size-[40rem]',
-                'rotate-[18deg] text-watermark opacity-[0.16]',
-              ].join(' ')}
-            />
+          <AuthFormArtwork>
+            <p className="text-title text-text-primary">Истории, к которым хочется возвращаться</p>
 
-            <YaneMark
-              className={[
-                'absolute -bottom-24 -left-24 size-80',
-                '-rotate-[28deg] text-watermark opacity-10',
-              ].join(' ')}
-            />
-
-            <div className="relative mt-auto max-w-sm">
-              <p className="text-title text-text-primary">
-                Истории, к которым хочется возвращаться
-              </p>
-
-              <p className="mt-3 text-body text-text-secondary">
-                Сохраняйте избранное, продолжайте просмотр и держите свою медиатеку рядом.
-              </p>
-            </div>
-          </div>
+            <p className="mt-3 text-body text-text-secondary">
+              Сохраняйте избранное, продолжайте просмотр и держите свою медиатеку рядом.
+            </p>
+          </AuthFormArtwork>
 
           <section
             aria-labelledby={titleId}
             className={[
-              'flex items-center px-5 sm:px-10 sm:py-12 lg:px-12',
+              'flex items-center px-5 max-lg:relative sm:px-10 sm:py-12 lg:px-12',
               compactMobile ? 'py-6' : 'py-8',
             ].join(' ')}
           >

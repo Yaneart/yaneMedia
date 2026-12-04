@@ -1,5 +1,5 @@
-import { Logo, mainContentId, Skeleton, YaneMark } from '@/shared';
-import { authBackgroundMarks } from './authBackgroundMarks';
+import { Logo, mainContentId, Skeleton } from '@/shared';
+import { AuthFormArtwork, AuthFormBackdrop } from './AuthFormArtwork';
 
 export type AuthFormLayoutSkeletonProps = {
   variant: 'login' | 'register' | 'forgot-password';
@@ -23,17 +23,7 @@ export function AuthFormLayoutSkeleton({ variant }: AuthFormLayoutSkeletonProps)
         Загружаем форму
       </p>
 
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 z-0 hidden overflow-hidden md:block"
-      >
-        {authBackgroundMarks.map((className) => (
-          <YaneMark
-            key={className}
-            className={`absolute ${className} text-watermark opacity-watermark`}
-          />
-        ))}
-      </div>
+      <AuthFormBackdrop />
 
       <header aria-hidden="true" className="relative z-20 shrink-0 pt-[env(safe-area-inset-top)]">
         <div
@@ -61,32 +51,21 @@ export function AuthFormLayoutSkeleton({ variant }: AuthFormLayoutSkeletonProps)
         <div
           aria-hidden="true"
           className={[
-            'm-auto grid w-full max-w-5xl overflow-hidden',
+            'm-auto grid w-full max-w-5xl overflow-hidden max-lg:relative',
             'rounded-card border border-watermark/40',
             'bg-surface-elevated shadow-surface',
             'lg:grid-cols-[minmax(0,1.05fr)_minmax(24rem,0.95fr)]',
           ].join(' ')}
         >
-          <div
-            className={[
-              'relative hidden min-h-[34rem] overflow-hidden p-10',
-              'bg-linear-to-br from-watermark/50 via-surface to-surface',
-              'lg:flex lg:flex-col',
-            ].join(' ')}
-          >
-            <YaneMark className="absolute -right-32 -top-8 size-[40rem] rotate-[18deg] text-watermark opacity-[0.16]" />
-            <YaneMark className="absolute -bottom-24 -left-24 size-80 -rotate-[28deg] text-watermark opacity-10" />
-
-            <div className="relative mt-auto max-w-sm">
-              <Skeleton className="h-8 w-72 max-w-full rounded-control" />
-              <Skeleton className="mt-4 h-5 w-full rounded-control" />
-              <Skeleton className="mt-2 h-5 w-5/6 rounded-control" />
-            </div>
-          </div>
+          <AuthFormArtwork>
+            <Skeleton className="h-8 w-72 max-w-full rounded-control" />
+            <Skeleton className="mt-4 h-5 w-full rounded-control" />
+            <Skeleton className="mt-2 h-5 w-5/6 rounded-control" />
+          </AuthFormArtwork>
 
           <section
             className={[
-              'flex items-center px-5 sm:px-10 sm:py-12 lg:px-12',
+              'flex items-center px-5 max-lg:relative sm:px-10 sm:py-12 lg:px-12',
               compactMobile ? 'py-6' : 'py-8',
             ].join(' ')}
           >
