@@ -10,7 +10,7 @@ import {
   uploadPlaybackAdVideo,
   type PlaybackAdSettings,
 } from '@/entities/playback-ads';
-import { Button, Input } from '@/shared';
+import { Button, ConfirmDialog, Feedback, Input } from '@/shared';
 import { ApiClientError } from '@/shared/api';
 
 function AdSwitch({
@@ -35,6 +35,11 @@ function PlaybackAdStatistics({ accountKey }: { accountKey: string }) {
   const queryClient = useQueryClient();
   const options = adminPlaybackAdStatisticsQueryOptions(accountKey);
   const report = useQuery(options);
+  const [confirming, setConfirming] = useState<{
+    clipId: string;
+    placement: 'preroll' | 'midroll';
+    name: string;
+  } | null>(null);
   const remove = useMutation({
     mutationFn: deletePlaybackAdStatistics,
     onSuccess: async (_, { clipId, placement }) => {
@@ -48,32 +53,47 @@ function PlaybackAdStatistics({ accountKey }: { accountKey: string }) {
   return (
     <div className="space-y-2 border-t border-border pt-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h3 className="text-sm font-semibold">Статистика роликов</h3>
-          {remove.isSuccess && (
-            <p role="status" className="text-xs text-text-secondary">
-              Статистика удалена.
-            </p>
-          )}
-        </div>
+        <h3 className="text-sm font-semibold">Статистика роликов</h3>
         <Button
           size="small"
           variant="secondary"
           aria-label="Обновить статистику"
           disabled={report.isFetching || remove.isPending}
-          onClick={() => void report.refetch()}
+          onClick={() => {
+            remove.reset();
+            void report.refetch();
+          }}
         >
           Обновить
         </Button>
       </div>
-      {report.isError && <p role="alert">Не удалось обновить статистику роликов.</p>}
-      {remove.isError && (
-        <p role="alert" className="text-error">
-          Не удалось удалить статистику.
-        </p>
+      {confirming && (
+        <ConfirmDialog
+          title="Удалить статистику ролика?"
+          confirmLabel="Удалить"
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => {
+            remove.mutate(confirming);
+            setConfirming(null);
+          }}
+        >
+          «{confirming.name}» · {confirming.placement === 'preroll' ? 'Преролл' : 'Мидролл'}.
+          Настройки очереди сохранятся. Новые события продолжат учитываться.
+        </ConfirmDialog>
       )}
-      {report.isPending && <p role="status">Загрузка статистики…</p>}
-      {report.data?.length === 0 && <p>Событий по роликам пока нет.</p>}
+      {report.isError && (
+        <Feedback tone="error">
+          {report.data
+            ? 'Не удалось обновить статистику. Показаны сохранённые данные.'
+            : 'Не удалось загрузить статистику роликов.'}
+        </Feedback>
+      )}
+      {remove.isError && <Feedback tone="error">Не удалось удалить статистику.</Feedback>}
+      {remove.isSuccess && <Feedback tone="success">Статистика удалена.</Feedback>}
+      {report.isPending && <Feedback loading>Загружаем статистику…</Feedback>}
+      {!report.isError && report.data?.length === 0 && (
+        <p className="text-caption text-text-secondary">Событий по роликам пока нет.</p>
+      )}
       {!!report.data?.length && (
         <div className="overflow-x-auto">
           <table aria-label="Статистика роликов" className="w-full table-auto text-left text-sm">
@@ -122,13 +142,8 @@ function PlaybackAdStatistics({ accountKey }: { accountKey: string }) {
                         aria-label={`Удалить статистику: ${name}, ${placement}`}
                         disabled={remove.isPending}
                         onClick={() => {
-                          if (
-                            window.confirm(
-                              `Удалить статистику «${placement}» для ролика?\n${row.videoUrl}\n\nНастройки очереди сохранятся. Новые события продолжат учитываться.`,
-                            )
-                          ) {
-                            remove.mutate(row);
-                          }
+                          remove.reset();
+                          setConfirming({ clipId: row.clipId, placement: row.placement, name });
                         }}
                       >
                         Удалить
@@ -315,11 +330,7 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
                   />
                 </div>
               </div>
-              {fileError && (
-                <p role="alert" className="text-error">
-                  {fileError}
-                </p>
-              )}
+              {fileError && <Feedback tone="error">{fileError}</Feedback>}
               {clips.length === 0 && <p className="text-sm text-text-secondary">Очередь пуста.</p>}
               {clips.map((clip, index) => (
                 <div
@@ -384,34 +395,40 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
                 </div>
               ))}
             </div>
-            <Button type="submit" size="small">
-              {save.isPending
-                ? clips.some((clip) => clip.file)
-                  ? 'Загрузка и сохранение…'
-                  : 'Сохранение…'
-                : 'Сохранить настройки'}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2 [&>*]:min-h-11 max-sm:[&>*]:w-full wide:[&>*]:min-h-12">
+              <Button type="submit" size="small" className="shrink-0">
+                {save.isPending
+                  ? clips.some((clip) => clip.file)
+                    ? 'Загрузка и сохранение…'
+                    : 'Сохранение…'
+                  : 'Сохранить настройки'}
+              </Button>
+              {save.isSuccess && <Feedback tone="success">Настройки сохранены.</Feedback>}
+              {save.isError && (
+                <Feedback tone="error" className="max-w-full">
+                  {save.error instanceof ApiClientError && save.error.status === 413
+                    ? 'Выберите файл MP4 размером до 50 МБ.'
+                    : save.error instanceof ApiClientError && save.error.status < 500
+                      ? save.error.message
+                      : 'Не удалось сохранить настройки рекламы.'}
+                </Feedback>
+              )}
+            </div>
           </fieldset>
-          {save.isSuccess && <p role="status">Настройки сохранены.</p>}
-          {save.isError && (
-            <p role="alert" className="text-error">
-              {save.error instanceof ApiClientError && save.error.status === 413
-                ? 'Выберите файл MP4 размером до 50 МБ.'
-                : save.error instanceof ApiClientError && save.error.status < 500
-                  ? save.error.message
-                  : 'Не удалось сохранить настройки рекламы.'}
-            </p>
-          )}
         </form>
       ) : query.isError ? (
-        <div className="space-y-2">
-          <p role="alert">Не удалось загрузить настройки рекламы.</p>
-          <Button variant="secondary" onClick={() => void query.refetch()}>
-            Повторить
-          </Button>
-        </div>
+        <Feedback
+          tone="error"
+          actions={
+            <Button size="small" variant="secondary" onClick={() => void query.refetch()}>
+              Повторить
+            </Button>
+          }
+        >
+          Не удалось загрузить настройки рекламы.
+        </Feedback>
       ) : (
-        <p role="status">Загрузка настроек…</p>
+        <Feedback loading>Загружаем настройки рекламы…</Feedback>
       )}
       {settings && <PlaybackAdStatistics accountKey={accountKey} />}
     </section>

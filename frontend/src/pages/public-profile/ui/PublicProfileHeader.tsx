@@ -48,7 +48,7 @@ export function PublicProfileHeader({ profile, isOwner }: PublicProfileHeaderPro
 
   return (
     <header className="rounded-card border border-context-border/80 bg-surface/35 p-3 sm:p-4 wide:p-5">
-      <div className="grid items-center gap-4 sm:grid-cols-[112px_minmax(0,1fr)] lg:grid-cols-[128px_minmax(0,1fr)_auto] wide:grid-cols-[9rem_minmax(0,1fr)_auto] wide:gap-6">
+      <div className="grid items-center gap-4 sm:grid-cols-[112px_minmax(0,1fr)] lg:grid-cols-[128px_minmax(0,1fr)_auto] wide:grid-cols-[calc(var(--spacing)*36)_minmax(0,1fr)_auto] wide:gap-6">
         {profile.avatarUrl && !hasAvatarError ? (
           <img
             src={profile.avatarUrl}

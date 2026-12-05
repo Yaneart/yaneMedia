@@ -7,6 +7,7 @@ import {
 } from '@tanstack/react-query';
 import {
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -38,7 +39,16 @@ import {
   SocialLoginLink,
   useRestoreSocialAction,
 } from '@/features/social-access';
-import { Button, DeleteIcon, InfiniteScroll, MoreIcon, ProfileIcon, ShieldIcon } from '@/shared';
+import {
+  ConfirmDialog,
+  Feedback,
+  Button,
+  DeleteIcon,
+  InfiniteScroll,
+  MoreIcon,
+  ProfileIcon,
+  ShieldIcon,
+} from '@/shared';
 import { ApiClientError } from '@/shared/api';
 import {
   appendReviewComment,
@@ -149,8 +159,10 @@ function CommentEditor({
   onCancel: () => void;
   onSubmit: (body: string) => void;
 }) {
+  const fieldId = useId();
   const [body, setBody] = useState(initialBody);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const hasError = validationError !== null || Boolean(error);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -161,20 +173,27 @@ function CommentEditor({
 
   return (
     <form onSubmit={submit} className="mt-4">
-      <label htmlFor="comment-edit-body" className="sr-only">
+      <label htmlFor={fieldId} className="sr-only">
         Текст комментария
       </label>
       <textarea
-        id="comment-edit-body"
+        id={fieldId}
         autoFocus
         rows={5}
         value={body}
+        aria-invalid={Boolean(validationError)}
+        aria-describedby={hasError ? `${fieldId}-error` : undefined}
         onChange={(event) => {
           setBody(event.target.value);
           setValidationError(null);
         }}
-        className="w-full resize-y rounded-control border border-border bg-elevated px-3 py-2 text-sm leading-relaxed text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/20"
+        className="block w-full resize-y rounded-control border border-border bg-elevated px-3 py-2 text-sm leading-relaxed text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/20"
       />
+      {hasError && (
+        <Feedback id={`${fieldId}-error`} tone="error" className="mt-2">
+          {validationError ?? mutationMessage(error, 'update')}
+        </Feedback>
+      )}
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <span className="text-caption text-text-secondary">
           {Array.from(body).length}/{commentBodyLimit}
@@ -188,11 +207,6 @@ function CommentEditor({
           </Button>
         </div>
       </div>
-      {(validationError !== null || Boolean(error)) && (
-        <p role="alert" className="mt-2 text-sm text-error">
-          {validationError ?? mutationMessage(error, 'update')}
-        </p>
-      )}
     </form>
   );
 }
@@ -207,7 +221,7 @@ function CommentItem({
   comment: ReviewComment;
   isNew: boolean;
   onUpdated: (comment: ReviewComment) => void;
-  onDeleted: (commentId: string) => void;
+  onDeleted: (commentId: string, outcome?: 'deleted' | 'hidden') => void;
   onUnauthorized: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -217,7 +231,6 @@ function CommentItem({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const deleteConfirmRef = useRef<HTMLDivElement>(null);
   const updateMutation = useMutation({
     mutationFn: (body: string) => updateReviewComment(comment.commentId, body, comment.updatedAt),
     onSuccess: (updated) => {
@@ -233,7 +246,7 @@ function CommentItem({
   });
   const deleteMutation = useMutation({
     mutationFn: () => deleteReviewComment(comment.commentId),
-    onSuccess: () => onDeleted(comment.commentId),
+    onSuccess: () => onDeleted(comment.commentId, 'deleted'),
     onError: (error) => {
       if (error instanceof ApiClientError && error.status === 401) onUnauthorized();
       if (error instanceof ApiClientError && error.code === 'COMMENT_NOT_FOUND') {
@@ -266,9 +279,6 @@ function CommentItem({
             : (currentIndex - 1 + items.length) % items.length;
     items[nextIndex]?.focus();
   };
-  useEffect(() => {
-    if (confirmingDelete) deleteConfirmRef.current?.focus();
-  }, [confirmingDelete]);
   const cancelDelete = () => {
     setConfirmingDelete(false);
     requestAnimationFrame(() => menuButtonRef.current?.focus());
@@ -316,7 +326,7 @@ function CommentItem({
                 ref={menuRef}
                 aria-label="Действия с комментарием"
                 onKeyDown={handleMenuKeyDown}
-                className="absolute top-10 right-0 z-10 min-w-44 rounded-control border border-border bg-elevated p-1 shadow-lg"
+                className="absolute top-10 right-0 z-10 w-max min-w-44 rounded-control border border-border bg-surface-elevated p-1 whitespace-nowrap shadow-lg"
               >
                 {comment.viewerActions.canEdit && (
                   <button
@@ -336,6 +346,7 @@ function CommentItem({
                     className="flex min-h-10 w-full items-center gap-2 rounded-control px-3 text-left text-sm font-medium text-error hover:bg-error/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/20"
                     onClick={() => {
                       setMenuOpen(false);
+                      deleteMutation.reset();
                       setConfirmingDelete(true);
                     }}
                   >
@@ -410,64 +421,41 @@ function CommentItem({
       )}
 
       {moderating && (
-        <div className="mt-4 max-w-xl">
-          <ContentModerationForm
-            target={{ type: 'comment', commentId: comment.commentId }}
-            onCancel={() => {
-              setModerating(false);
-              requestAnimationFrame(() => menuButtonRef.current?.focus());
-            }}
-            onSuccess={() => onDeleted(comment.commentId)}
-          />
-        </div>
+        <ContentModerationForm
+          target={{ type: 'comment', commentId: comment.commentId }}
+          onCancel={() => {
+            setModerating(false);
+            requestAnimationFrame(() => menuButtonRef.current?.focus());
+          }}
+          onSuccess={() => onDeleted(comment.commentId, 'hidden')}
+        />
       )}
 
       {confirmingDelete && (
-        <div
-          role="alertdialog"
-          aria-labelledby={`delete-${comment.commentId}`}
-          ref={deleteConfirmRef}
-          tabIndex={-1}
-          className="mt-4 rounded-control border border-error/40 bg-error/5 p-4"
+        <ConfirmDialog
+          title="Удалить комментарий?"
+          confirmLabel={deleteMutation.isPending ? 'Удаляем…' : 'Удалить'}
+          pending={deleteMutation.isPending}
+          error={
+            deleteMutation.isError ? mutationMessage(deleteMutation.error, 'delete') : undefined
+          }
+          onConfirm={() => deleteMutation.mutate()}
+          onCancel={cancelDelete}
         >
-          <p id={`delete-${comment.commentId}`} className="font-semibold text-text-primary">
-            Удалить комментарий?
-          </p>
-          <p className="mt-1 text-sm text-text-secondary">Это действие нельзя отменить.</p>
-          {deleteMutation.isError && (
-            <p role="alert" className="mt-2 text-sm text-error">
-              {mutationMessage(deleteMutation.error, 'delete')}
-            </p>
-          )}
-          <div className="mt-3 flex gap-2">
-            <Button
-              size="small"
-              className="bg-error text-white"
-              disabled={deleteMutation.isPending}
-              onClick={() => deleteMutation.mutate()}
-            >
-              {deleteMutation.isPending ? 'Удаляем…' : 'Удалить'}
-            </Button>
-            <Button
-              variant="secondary"
-              size="small"
-              disabled={deleteMutation.isPending}
-              onClick={cancelDelete}
-            >
-              Отмена
-            </Button>
-          </div>
-        </div>
+          Это действие нельзя отменить.
+        </ConfirmDialog>
       )}
     </li>
   );
 }
 
 export function ReviewDiscussion({ review }: DiscussionProps) {
+  const composerId = useId();
   const { state: authState, setGuest, refresh } = useAuth();
   const queryClient = useQueryClient();
   const commentBodyRef = useRef<HTMLTextAreaElement>(null);
   const [body, setBody] = useState('');
+  const [commentNotice, setCommentNotice] = useState<string | null>(null);
   const [newCommentId, setNewCommentId] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const viewer: SocialViewer =
@@ -570,7 +558,7 @@ export function ReviewDiscussion({ review }: DiscussionProps) {
     patchCommentPages((pages) => replaceReviewComment(pages, updated));
     markCommentViewsStale();
   };
-  const deleteCached = (commentId: string) => {
+  const deleteCached = (commentId: string, outcome?: 'deleted' | 'hidden') => {
     const deleted = comments.find((comment) => comment.commentId === commentId);
     queryClient.setQueriesData<InfiniteData<ReviewCommentPage>>(
       {
@@ -583,6 +571,11 @@ export function ReviewDiscussion({ review }: DiscussionProps) {
     );
     changeReviewCount(-1);
     if (deleted) markProfileCountsStale(deleted);
+    if (outcome) {
+      setCommentNotice(
+        outcome === 'hidden' ? 'Комментарий скрыт модерацией.' : 'Комментарий удалён.',
+      );
+    }
   };
 
   return (
@@ -602,22 +595,31 @@ export function ReviewDiscussion({ review }: DiscussionProps) {
             onSubmit={submit}
             className="mt-6 rounded-control border border-context-border bg-surface-elevated/55 p-4"
           >
-            <label htmlFor="new-comment-body" className="font-semibold text-text-primary">
+            <label htmlFor={composerId} className="font-semibold text-text-primary">
               Добавить комментарий
             </label>
             <textarea
               ref={commentBodyRef}
-              id="new-comment-body"
+              id={composerId}
               rows={5}
               value={body}
+              aria-invalid={Boolean(validationError)}
+              aria-describedby={
+                validationError || createMutation.isError ? `${composerId}-error` : undefined
+              }
               placeholder="Поделитесь мнением…"
               onChange={(event) => {
                 setBody(event.target.value);
                 setValidationError(null);
                 if (createMutation.isError) createMutation.reset();
               }}
-              className="mt-3 w-full resize-y rounded-control border border-border bg-surface/70 px-3 py-2 text-sm leading-relaxed text-text-primary placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/20"
+              className="mt-3 block w-full resize-y rounded-control border border-border bg-surface/70 px-3 py-2 text-sm leading-relaxed text-text-primary placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/20"
             />
+            {(validationError || createMutation.isError) && (
+              <Feedback id={`${composerId}-error`} tone="error" className="mt-2">
+                {validationError ?? mutationMessage(createMutation.error, 'create')}
+              </Feedback>
+            )}
             <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
               <span className="text-caption text-text-secondary">
                 {Array.from(body).length}/{commentBodyLimit}
@@ -630,11 +632,6 @@ export function ReviewDiscussion({ review }: DiscussionProps) {
                 {createMutation.isPending ? 'Отправляем…' : 'Отправить'}
               </Button>
             </div>
-            {(validationError || createMutation.isError) && (
-              <p role="alert" className="mt-3 text-sm text-error">
-                {validationError ?? mutationMessage(createMutation.error, 'create')}
-              </p>
-            )}
           </form>
         ) : authState.status === 'guest' ? (
           <p className="mt-5 rounded-control border border-border bg-surface px-4 py-3 text-sm text-text-secondary">
@@ -647,23 +644,29 @@ export function ReviewDiscussion({ review }: DiscussionProps) {
             с возвратом к рецензии, чтобы оставить комментарий.
           </p>
         ) : authState.status === 'error' ? (
-          <div className="mt-5 flex flex-wrap items-center gap-3 rounded-control border border-border bg-surface px-4 py-3">
-            <p role="alert" className="text-sm text-error">
-              Не удалось проверить сессию.
-            </p>
-            <Button variant="secondary" size="small" onClick={() => void refresh()}>
-              Повторить
-            </Button>
-          </div>
+          <Feedback
+            tone="error"
+            className="mt-5"
+            actions={
+              <Button variant="secondary" size="small" onClick={() => void refresh()}>
+                Повторить
+              </Button>
+            }
+          >
+            Не удалось проверить сессию.
+          </Feedback>
         ) : authState.status === 'authenticated' && profileQuery.isError ? (
-          <div className="mt-5 flex flex-wrap items-center gap-3 rounded-control border border-border bg-surface px-4 py-3">
-            <p role="alert" className="text-sm text-error">
-              Не удалось проверить доступ к комментариям.
-            </p>
-            <Button variant="secondary" size="small" onClick={() => void profileQuery.refetch()}>
-              Повторить
-            </Button>
-          </div>
+          <Feedback
+            tone="error"
+            className="mt-5"
+            actions={
+              <Button variant="secondary" size="small" onClick={() => void profileQuery.refetch()}>
+                Повторить
+              </Button>
+            }
+          >
+            Не удалось проверить доступ к комментариям.
+          </Feedback>
         ) : authState.status === 'authenticated' && profileQuery.data?.emailVerified === false ? (
           <p className="mt-5 rounded-control border border-border bg-surface px-4 py-3 text-sm text-text-secondary">
             Подтвердите email, чтобы участвовать в обсуждении.
@@ -674,6 +677,11 @@ export function ReviewDiscussion({ review }: DiscussionProps) {
           </p>
         ) : null}
 
+        {commentNotice && (
+          <Feedback tone="success" className="mt-4">
+            {commentNotice}
+          </Feedback>
+        )}
         <div className="mt-7" aria-live="polite">
           {!viewerReady || query.isPending ? (
             <div aria-label="Загружаем комментарии" className="space-y-3">
@@ -685,20 +693,16 @@ export function ReviewDiscussion({ review }: DiscussionProps) {
               ))}
             </div>
           ) : query.isError && !query.data ? (
-            <div className="rounded-control border border-error/30 bg-error/5 p-4">
-              <p className="font-semibold text-text-primary">Не удалось загрузить обсуждение</p>
-              <p className="mt-1 text-sm text-text-secondary">
-                Рецензия доступна — можно повторить только загрузку комментариев.
-              </p>
-              <Button
-                className="mt-3"
-                variant="secondary"
-                size="small"
-                onClick={() => void query.refetch()}
-              >
-                Попробовать снова
-              </Button>
-            </div>
+            <Feedback
+              tone="error"
+              actions={
+                <Button variant="secondary" size="small" onClick={() => void query.refetch()}>
+                  Повторить
+                </Button>
+              }
+            >
+              Не удалось загрузить обсуждение.
+            </Feedback>
           ) : comments.length === 0 ? (
             <p className="rounded-control border border-dashed border-border px-4 py-7 text-center text-sm text-text-secondary">
               Начните обсуждение этой рецензии.

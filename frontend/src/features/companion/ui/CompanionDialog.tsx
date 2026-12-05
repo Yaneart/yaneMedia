@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, type MouseEvent } from 'react';
-import { Button, CloseIcon, IconButton } from '@/shared';
-import { CheckIcon } from '@/shared/ui/Icons';
+import { Feedback, Button, CloseIcon, IconButton } from '@/shared';
 import ExternalLinkIcon from '@mingcute/react/core-regular/external-link';
 import type { CompanionConnection } from '../model/useCompanionConnection';
 import { CompanionInstallation } from './CompanionInstallation';
@@ -73,19 +72,6 @@ export function CompanionDialog({
           {state.status === 'connecting' &&
             (state.hasPairing ? 'Проверяем подключение…' : 'Подключаемся к помощнику…')}
           {state.status === 'disconnecting' && 'Отключаем…'}
-          {state.status === 'paired' && (
-            <>
-              <div className="rounded-control bg-success/10 px-3 py-2 text-success">
-                <p className="flex items-center gap-2 font-medium">
-                  <CheckIcon aria-hidden="true" className="size-4 shrink-0" />
-                  yaneCompanion подключён
-                </p>
-              </div>
-              {!state.playbackReady && (
-                <p className="mt-2">Эта версия пока не поддерживает локальный просмотр.</p>
-              )}
-            </>
-          )}
           {state.status === 'pending' && (
             <>
               <p>
@@ -99,16 +85,16 @@ export function CompanionDialog({
             </>
           )}
         </div>
-        {state.message && (
-          <p role="alert" className="text-sm text-error">
-            {state.message}
-          </p>
+        {state.status === 'paired' && <Feedback tone="success">yaneCompanion подключён</Feedback>}
+        {state.status === 'paired' && !state.playbackReady && !state.updateRequired && (
+          <Feedback>Эта версия пока не поддерживает локальный просмотр.</Feedback>
         )}
+        {state.message && <Feedback tone="error">{state.message}</Feedback>}
         {state.updateRequired && (
-          <p className="text-sm text-text-secondary">
+          <Feedback>
             Требуется версия {MIN_COMPANION_VERSION} или новее. Проверьте обновления в разделе
             «Поддержка» приложения или скачайте установщик.
-          </p>
+          </Feedback>
         )}
         {state.status === 'pending' ? (
           <Button size="small" variant="secondary" onClick={close}>

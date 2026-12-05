@@ -14,7 +14,8 @@ import { ScrollRestorationProvider, useAppScrollRestoration } from '@/features/s
 import { mediaCatalogQueryOptions } from '@/widgets/media-catalog';
 import { useQueryClient } from '@tanstack/react-query';
 import type { MediaType } from '@/entities/media';
-import { mainContentId } from '@/shared';
+import { Button, Feedback, mainContentId } from '@/shared';
+import { useFavorites } from '@/features/favorite';
 import { claimIntentPrefetch } from '@/shared/lib/intentPrefetch';
 import { useRef, useState } from 'react';
 import { CompanionDialog, useCompanionConnection } from '@/features/companion';
@@ -49,6 +50,7 @@ export function AppShell() {
   const isMediaListPage = mediaListPaths.has(pathname.replace(/\/+$/, '').toLowerCase());
   const queryClient = useQueryClient();
   const prefetchedCatalogPathsRef = useRef(new Set<string>());
+  const favorites = useFavorites();
   const companion = useCompanionConnection();
   const [companionOpen, setCompanionOpen] = useState(false);
   const supportCardRef = useRef<HTMLButtonElement>(null);
@@ -77,7 +79,7 @@ export function AppShell() {
   };
 
   return (
-    <div className="relative isolate flex h-dvh overflow-hidden bg-background">
+    <div className="relative isolate flex h-dvh overflow-hidden bg-background wide:wide-screen-scale">
       <SupportDialog
         source={supportSource}
         cardRef={supportCardRef}
@@ -146,6 +148,20 @@ export function AppShell() {
             </div>
           </ScrollRestorationProvider>
         </main>
+        {favorites.saveErrorMessage && (
+          <Feedback
+            tone="error"
+            className="absolute inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+5rem)] z-30 mx-auto max-w-md shadow-overlay lg:inset-x-auto lg:right-8 lg:bottom-8 lg:w-[28rem] wide:w-120 wide:max-w-[calc(var(--spacing)*128)]"
+            onDismiss={favorites.dismissSaveError}
+            actions={
+              <Button size="small" variant="secondary" onClick={favorites.retry}>
+                Повторить
+              </Button>
+            }
+          >
+            {favorites.saveErrorMessage}
+          </Feedback>
+        )}
         <div className="absolute inset-x-0 bottom-0 z-20 bg-transparent px-1 lg:hidden">
           <MobileNavigation items={mobileNavigationItems} onItemIntent={prefetchCatalog} />
         </div>

@@ -52,7 +52,7 @@ export function FeaturedMedia({ media }: FeaturedMediaProps) {
       <h1
         data-page-heading
         tabIndex={-1}
-        className="mt-3 max-w-xl text-[clamp(2.25rem,4vw,4.5rem)] leading-[0.98] font-extrabold tracking-[-0.035em] text-hero-text wide:max-w-none wide:text-[clamp(4.5rem,3.75vw,5.75rem)]"
+        className="mt-3 max-w-xl text-[clamp(2.25rem,4vw,4.5rem)] leading-[0.98] font-extrabold tracking-[-0.035em] text-hero-text wide:max-w-none wide:text-[clamp(4.5rem,3.75vw,calc(var(--spacing)*23))]"
       >
         {media.title}
       </h1>

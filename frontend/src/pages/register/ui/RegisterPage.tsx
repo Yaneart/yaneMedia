@@ -11,7 +11,7 @@ import {
   type RegisterFormFields,
 } from '@/features/auth-form';
 import { createSocialLoginSearch, parseSocialActionIntent } from '@/features/social-access';
-import { Button, Input, parseInternalReturnTo } from '@/shared';
+import { Feedback, Button, Input, parseInternalReturnTo } from '@/shared';
 import { ApiClientError } from '@/shared/api';
 import { AuthFormLayout } from '@/widgets/auth-form-layout';
 import { useState, type ChangeEvent, type SubmitEvent } from 'react';
@@ -201,9 +201,7 @@ export function RegisterPage({ homePath, loginPath }: RegisterPageProps) {
         <div className="flex flex-col gap-3">
           <p className="text-text-primary">Подтверждение почты</p>
 
-          <p role="status" className="wrap-break-word text-text-secondary">
-            {verification.message}
-          </p>
+          <Feedback>{verification.message}</Feedback>
 
           <ResendVerification email={verification.email} startWithCooldown={verification.sent} />
 
@@ -273,15 +271,11 @@ export function RegisterPage({ homePath, loginPath }: RegisterPageProps) {
             disabled={isSubmitting}
           />
 
+          {submitError && <Feedback tone="error">{submitError}</Feedback>}
+
           <Button type="submit" size="large" className="w-full" disabled={isSubmitting}>
             {isSubmitting ? 'Отправляем письмо…' : 'Зарегистрироваться'}
           </Button>
-
-          {submitError && (
-            <p role="alert" className="text-caption text-error">
-              {submitError}
-            </p>
-          )}
         </form>
       )}
     </AuthFormLayout>

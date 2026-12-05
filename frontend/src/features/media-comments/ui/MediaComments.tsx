@@ -32,7 +32,17 @@ import {
   SocialLoginLink,
   useRestoreSocialAction,
 } from '@/features/social-access';
-import { Button, InfiniteScroll, ProfileIcon, Skeleton, YaneMark, YaneMarkField } from '@/shared';
+import {
+  ConfirmDialog,
+  Feedback,
+  ShieldIcon,
+  Button,
+  InfiniteScroll,
+  ProfileIcon,
+  Skeleton,
+  YaneMark,
+  YaneMarkField,
+} from '@/shared';
 import { ApiClientError } from '@/shared/api';
 import {
   appendMediaComment,
@@ -145,6 +155,7 @@ function CommentForm({
   const fieldId = useId();
   const [body, setBody] = useState(initialBody);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const hasError = validationError !== null || Boolean(error);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const nextError = validateMediaCommentBody(body);
@@ -153,7 +164,7 @@ function CommentForm({
   };
 
   return (
-    <form onSubmit={submit} className={compact ? 'mt-4' : ''}>
+    <form onSubmit={submit} className="mt-4">
       <label htmlFor={fieldId} className="text-sm font-semibold text-text-primary">
         {label}
       </label>
@@ -162,13 +173,20 @@ function CommentForm({
         autoFocus={compact}
         rows={compact ? 3 : 4}
         value={body}
+        aria-invalid={Boolean(validationError)}
+        aria-describedby={hasError ? `${fieldId}-error` : undefined}
         placeholder="Поделитесь мнением…"
         onChange={(event) => {
           setBody(event.target.value);
           setValidationError(null);
         }}
-        className="mt-2 w-full resize-y rounded-control border border-border bg-surface/70 px-3 py-2 text-sm leading-relaxed text-text-primary placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/20"
+        className="mt-2 block w-full resize-y rounded-control border border-border bg-surface/70 px-3 py-2 text-sm leading-relaxed text-text-primary placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/20"
       />
+      {hasError && (
+        <Feedback id={`${fieldId}-error`} tone="error" className="mt-2">
+          {validationError ?? mutationMessage(error, initialBody ? 'update' : 'create')}
+        </Feedback>
+      )}
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <span className="text-caption text-text-secondary">
           {Array.from(body).length}/{mediaCommentBodyLimit}
@@ -184,11 +202,6 @@ function CommentForm({
           )}
         </div>
       </div>
-      {(validationError !== null || Boolean(error)) && (
-        <p role="alert" className="mt-2 text-sm text-error">
-          {validationError ?? mutationMessage(error, initialBody ? 'update' : 'create')}
-        </p>
-      )}
     </form>
   );
 }
@@ -199,6 +212,7 @@ function CommentCard({
   isReply,
   onChanged,
   onRemoved,
+  onHidden,
   onCreated,
   onUnauthorized,
 }: {
@@ -207,6 +221,7 @@ function CommentCard({
   isReply: boolean;
   onChanged: (comment: MediaComment) => void;
   onRemoved: (comment: MediaComment) => void;
+  onHidden: (comment: MediaComment) => void;
   onCreated: (comment: MediaComment) => void;
   onUnauthorized: () => void;
 }) {
@@ -227,7 +242,10 @@ function CommentCard({
   });
   const deleteMutation = useMutation({
     mutationFn: () => deleteMediaComment(comment.commentId),
-    onSuccess: () => onRemoved(comment),
+    onSuccess: () => {
+      setConfirmingDelete(false);
+      onRemoved(comment);
+    },
     onError: (error) => {
       if (error instanceof ApiClientError && error.status === 401) onUnauthorized();
     },
@@ -271,7 +289,11 @@ function CommentCard({
               variant="ghost"
               size="small"
               className="text-error"
-              onClick={() => setConfirmingDelete(true)}
+              aria-haspopup="dialog"
+              onClick={() => {
+                deleteMutation.reset();
+                setConfirmingDelete(true);
+              }}
             >
               Удалить
             </Button>
@@ -285,10 +307,12 @@ function CommentCard({
             <Button
               variant="ghost"
               size="small"
-              className="text-error"
+              className="text-error whitespace-nowrap"
+              aria-haspopup="dialog"
               onClick={() => setModerating(true)}
             >
-              Скрыть
+              <ShieldIcon className="size-4" aria-hidden="true" />
+              Скрыть как модератор
             </Button>
           )}
         </div>
@@ -340,46 +364,29 @@ function CommentCard({
       )}
 
       {moderating && (
-        <div className="mt-4 max-w-xl">
-          <ContentModerationForm
-            target={{ type: 'comment', commentId: comment.commentId }}
-            onCancel={() => setModerating(false)}
-            onSuccess={() => onRemoved(comment)}
-          />
-        </div>
+        <ContentModerationForm
+          target={{ type: 'comment', commentId: comment.commentId }}
+          onCancel={() => setModerating(false)}
+          onSuccess={() => {
+            setModerating(false);
+            onHidden(comment);
+          }}
+        />
       )}
 
       {confirmingDelete && (
-        <div
-          role="alertdialog"
-          aria-label="Удалить комментарий?"
-          className="mt-4 rounded-control border border-error/40 bg-error/5 p-4"
+        <ConfirmDialog
+          title="Удалить комментарий?"
+          confirmLabel={deleteMutation.isPending ? 'Удаляем…' : 'Удалить'}
+          pending={deleteMutation.isPending}
+          error={
+            deleteMutation.isError ? mutationMessage(deleteMutation.error, 'delete') : undefined
+          }
+          onConfirm={() => deleteMutation.mutate()}
+          onCancel={() => setConfirmingDelete(false)}
         >
-          <p className="font-semibold text-text-primary">Удалить комментарий?</p>
-          {deleteMutation.isError && (
-            <p role="alert" className="mt-2 text-sm text-error">
-              {mutationMessage(deleteMutation.error, 'delete')}
-            </p>
-          )}
-          <div className="mt-3 flex gap-2">
-            <Button
-              size="small"
-              className="bg-error text-white"
-              disabled={deleteMutation.isPending}
-              onClick={() => deleteMutation.mutate()}
-            >
-              {deleteMutation.isPending ? 'Удаляем…' : 'Удалить'}
-            </Button>
-            <Button
-              variant="secondary"
-              size="small"
-              disabled={deleteMutation.isPending}
-              onClick={() => setConfirmingDelete(false)}
-            >
-              Отмена
-            </Button>
-          </div>
-        </div>
+          Это действие нельзя отменить.
+        </ConfirmDialog>
       )}
     </article>
   );
@@ -391,6 +398,7 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
   const queryClient = useQueryClient();
   const composerRef = useRef<HTMLDivElement>(null);
   const [body, setBody] = useState('');
+  const [commentNotice, setCommentNotice] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const viewer: SocialViewer =
     authState.status === 'authenticated' ? { accountKey: authState.user.email } : 'guest';
@@ -473,6 +481,20 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
         : removeMediaComment(pages, comment.commentId),
     );
     markProfilesStale(comment);
+    setCommentNotice('Комментарий удалён.');
+  };
+  const hidden = (comment: MediaComment) => {
+    patchPages((pages) =>
+      pages.map((page) => ({
+        ...page,
+        items: page.items.filter(
+          (item) =>
+            item.commentId !== comment.commentId && item.parentCommentId !== comment.commentId,
+        ),
+      })),
+    );
+    markProfilesStale(comment);
+    setCommentNotice('Комментарий скрыт модерацией.');
   };
   const createMutation = useMutation({
     mutationFn: (commentBody: string) => createMediaComment(media.mediaRef, commentBody),
@@ -499,7 +521,10 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
 
   return (
     <section className="relative isolate overflow-hidden rounded-card border border-context-border bg-linear-to-br from-watermark/28 via-watermark/18 to-watermark/24 p-2 shadow-surface sm:p-3">
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-card">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-card"
+      >
         <YaneMarkField />
         <YaneMark className="absolute -top-10 -right-12 size-56 rotate-[138deg] text-watermark opacity-[0.26]" />
         <div className="absolute inset-0 bg-linear-to-br from-transparent via-transparent to-watermark/8" />
@@ -525,14 +550,23 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
                 id={composerId}
                 rows={4}
                 value={body}
+                aria-invalid={Boolean(validationError)}
+                aria-describedby={
+                  validationError || createMutation.isError ? `${composerId}-error` : undefined
+                }
                 placeholder="Что вы думаете об этом произведении?"
                 onChange={(event) => {
                   setBody(event.target.value);
                   setValidationError(null);
                   createMutation.reset();
                 }}
-                className="mt-3 w-full resize-y rounded-control border border-border bg-surface/70 px-3 py-2 text-sm leading-relaxed text-text-primary placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/20"
+                className="mt-3 block w-full resize-y rounded-control border border-border bg-surface/70 px-3 py-2 text-sm leading-relaxed text-text-primary placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/20"
               />
+              {(validationError || createMutation.isError) && (
+                <Feedback id={`${composerId}-error`} tone="error" className="mt-2">
+                  {validationError ?? mutationMessage(createMutation.error, 'create')}
+                </Feedback>
+              )}
               <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
                 <span className="text-caption text-text-secondary">
                   {Array.from(body).length}/{mediaCommentBodyLimit}
@@ -541,37 +575,43 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
                   {createMutation.isPending ? 'Отправляем…' : 'Опубликовать'}
                 </Button>
               </div>
-              {(validationError || createMutation.isError) && (
-                <p role="alert" className="mt-2 text-sm text-error">
-                  {validationError ?? mutationMessage(createMutation.error, 'create')}
-                </p>
-              )}
             </form>
           ) : authState.status === 'guest' ? (
             <p className="rounded-control border border-border bg-control/40 px-4 py-3 text-sm text-text-secondary">
-              <SocialLoginLink intent="comment" className="font-semibold text-action hover:underline">
+              <SocialLoginLink
+                intent="comment"
+                className="font-semibold text-action hover:underline"
+              >
                 Войдите
               </SocialLoginLink>{' '}
               с возвратом к произведению, чтобы писать комментарии.
             </p>
           ) : authState.status === 'error' ? (
-            <div className="flex flex-wrap items-center gap-3 rounded-control border border-border p-4">
-              <p role="alert" className="text-sm text-error">
-                Не удалось проверить сессию.
-              </p>
-              <Button variant="secondary" size="small" onClick={() => void refresh()}>
-                Повторить
-              </Button>
-            </div>
+            <Feedback
+              tone="error"
+              actions={
+                <Button variant="secondary" size="small" onClick={() => void refresh()}>
+                  Повторить
+                </Button>
+              }
+            >
+              Не удалось проверить сессию.
+            </Feedback>
           ) : profileQuery.isError ? (
-            <div className="flex flex-wrap items-center gap-3 rounded-control border border-border p-4">
-              <p role="alert" className="text-sm text-error">
-                Не удалось проверить доступ.
-              </p>
-              <Button variant="secondary" size="small" onClick={() => void profileQuery.refetch()}>
-                Повторить
-              </Button>
-            </div>
+            <Feedback
+              tone="error"
+              actions={
+                <Button
+                  variant="secondary"
+                  size="small"
+                  onClick={() => void profileQuery.refetch()}
+                >
+                  Повторить
+                </Button>
+              }
+            >
+              Не удалось проверить доступ.
+            </Feedback>
           ) : authState.status === 'authenticated' && profileQuery.data?.emailVerified === false ? (
             <p className="rounded-control border border-border bg-control/40 px-4 py-3 text-sm text-text-secondary">
               Подтвердите email, чтобы участвовать в обсуждении.
@@ -579,6 +619,11 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
           ) : null}
         </div>
 
+        {commentNotice && (
+          <Feedback tone="success" className="mt-4">
+            {commentNotice}
+          </Feedback>
+        )}
         <div className="mt-6" aria-live="polite">
           {!viewerReady || query.isPending ? (
             <div aria-label="Загружаем комментарии" className="space-y-3">
@@ -586,20 +631,16 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
               <Skeleton className="h-28 rounded-card" />
             </div>
           ) : query.isError && comments.length === 0 ? (
-            <div className="rounded-control border border-error/30 bg-error/5 p-4">
-              <p className="font-semibold text-text-primary">Не удалось загрузить комментарии</p>
-              <p className="mt-1 text-sm text-text-secondary">
-                Сведения о произведении и плеер продолжают работать.
-              </p>
-              <Button
-                className="mt-3"
-                variant="secondary"
-                size="small"
-                onClick={() => void query.refetch()}
-              >
-                Попробовать снова
-              </Button>
-            </div>
+            <Feedback
+              tone="error"
+              actions={
+                <Button variant="secondary" size="small" onClick={() => void query.refetch()}>
+                  Повторить
+                </Button>
+              }
+            >
+              Не удалось загрузить комментарии.
+            </Feedback>
           ) : roots.length === 0 ? (
             <p className="rounded-control border border-dashed border-border px-4 py-8 text-center text-sm text-text-secondary">
               Здесь пока тихо. Начните обсуждение произведения.
@@ -614,6 +655,7 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
                     isReply={false}
                     onChanged={changed}
                     onRemoved={removed}
+                    onHidden={hidden}
                     onCreated={append}
                     onUnauthorized={setGuest}
                   />
@@ -627,6 +669,7 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
                           isReply
                           onChanged={changed}
                           onRemoved={removed}
+                          onHidden={hidden}
                           onCreated={append}
                           onUnauthorized={setGuest}
                         />

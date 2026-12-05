@@ -1,6 +1,7 @@
 import type { InfiniteData, UseInfiniteQueryResult } from '@tanstack/react-query';
 import { useEffectEvent, useLayoutEffect, useRef } from 'react';
 
+import { Feedback } from './Feedback';
 import { Button } from './Button';
 import { Spinner } from './Spinner';
 
@@ -73,14 +74,16 @@ export function InfiniteScroll({
       {query.isFetchingNextPage ? (
         <Spinner size="small" label="Загружаем следующую страницу" />
       ) : query.isFetchNextPageError ? (
-        <>
-          <p role="alert" className="text-center text-caption text-danger">
-            {errorMessage}
-          </p>
-          <Button variant="secondary" disabled={!canLoad} onClick={loadNextPage}>
-            Попробовать снова
-          </Button>
-        </>
+        <Feedback
+          tone="error"
+          actions={
+            <Button size="small" variant="secondary" disabled={!canLoad} onClick={loadNextPage}>
+              Повторить
+            </Button>
+          }
+        >
+          {errorMessage}
+        </Feedback>
       ) : null}
     </div>
   );

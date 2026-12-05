@@ -1,7 +1,7 @@
 import { requestPasswordReset } from '@/entities/auth';
 import { focusFirstInvalidField, validateEmail } from '@/features/auth-form';
 import { createSocialLoginSearch, parseSocialActionIntent } from '@/features/social-access';
-import { Button, Input, parseInternalReturnTo } from '@/shared';
+import { Feedback, Button, Input, parseInternalReturnTo } from '@/shared';
 import { ApiClientError } from '@/shared/api';
 import { AuthFormLayout } from '@/widgets/auth-form-layout';
 import { useState, type ChangeEvent, type SubmitEvent } from 'react';
@@ -93,9 +93,7 @@ export function RequestPasswordResetPage({ homePath, loginPath }: RequestPasswor
     >
       {isRequested ? (
         <div className="flex flex-col gap-4">
-          <p role="status" className="text-body text-text-primary">
-            Если аккаунт с таким email существует, вы получите письмо со ссылкой.
-          </p>
+          <Feedback>Если аккаунт с таким email существует, вы получите письмо со ссылкой.</Feedback>
           <p className="text-caption text-text-secondary">
             Проверьте также папку «Спам». Ссылка действует один час и используется только один раз.
           </p>
@@ -126,15 +124,11 @@ export function RequestPasswordResetPage({ homePath, loginPath }: RequestPasswor
             onChange={handleEmailChange}
           />
 
+          {submitError && <Feedback tone="error">{submitError}</Feedback>}
+
           <Button type="submit" size="large" className="w-full" disabled={isSubmitting}>
             {isSubmitting ? 'Отправляем…' : 'Получить ссылку'}
           </Button>
-
-          {submitError && (
-            <p role="alert" className="text-caption text-error">
-              {submitError}
-            </p>
-          )}
         </form>
       )}
     </AuthFormLayout>

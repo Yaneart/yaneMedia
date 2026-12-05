@@ -3,7 +3,7 @@ import { useId, useState, type FormEvent } from 'react';
 
 import { createReport, type ReportReason, type ReportTarget } from '@/entities/moderation';
 import { describeSocialAccessError } from '@/features/social-access';
-import { Button } from '@/shared';
+import { Feedback, Button } from '@/shared';
 import { ApiClientError } from '@/shared/api';
 import { normalizeReportNote, reportReasons, validateReportNote } from '../model/contentReport';
 
@@ -33,18 +33,13 @@ export function ContentReportForm({ target, onCancel, onUnauthorized }: ContentR
   };
 
   if (mutation.isSuccess) {
-    return (
-      <p
-        role="status"
-        className="rounded-control bg-success/10 px-4 py-3 text-sm font-medium text-success"
-      >
-        Жалоба отправлена на рассмотрение.
-      </p>
-    );
+    return <Feedback tone="success">Жалоба отправлена на рассмотрение.</Feedback>;
   }
 
+  const alreadyReported =
+    mutation.error instanceof ApiClientError && mutation.error.code === 'REPORT_ALREADY_EXISTS';
   const errorMessage = mutation.isError
-    ? mutation.error instanceof ApiClientError && mutation.error.code === 'REPORT_ALREADY_EXISTS'
+    ? alreadyReported
       ? 'Вы уже отправили активную жалобу на этот материал.'
       : describeSocialAccessError(mutation.error, 'Не удалось отправить жалобу. Попробуйте снова.')
           .message
@@ -80,6 +75,8 @@ export function ContentReportForm({ target, onCancel, onUnauthorized }: ContentR
         id={`${id}-note`}
         value={note}
         rows={4}
+        aria-invalid={!!validationError}
+        aria-describedby={validationError ? `${id}-note-error` : undefined}
         maxLength={1000}
         disabled={mutation.isPending}
         onChange={(event) => {
@@ -92,10 +89,15 @@ export function ContentReportForm({ target, onCancel, onUnauthorized }: ContentR
       <p className="mt-1 text-right text-caption text-text-secondary">
         {Array.from(note).length}/1000
       </p>
-      {(validationError || errorMessage) && (
-        <p role="alert" className="mt-2 text-sm text-error">
-          {validationError ?? errorMessage}
+      {validationError && (
+        <p id={`${id}-note-error`} className="mt-2 text-caption text-error">
+          {validationError}
         </p>
+      )}
+      {errorMessage && (
+        <Feedback tone={alreadyReported ? 'info' : 'error'} className="mt-2">
+          {errorMessage}
+        </Feedback>
       )}
       <div className="mt-4 flex flex-wrap gap-2">
         <Button type="submit" size="small" disabled={mutation.isPending}>

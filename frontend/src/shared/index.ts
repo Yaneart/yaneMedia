@@ -52,6 +52,8 @@ export type { IconProps } from './ui/Icons';
 export { Button } from './ui/Button';
 export type { ButtonProps, ButtonSize, ButtonVariant } from './ui/Button';
 export { InfiniteScroll } from './ui/InfiniteScroll';
+export { Feedback } from './ui/Feedback';
+export { ConfirmDialog } from './ui/ConfirmDialog';
 
 export { IconButton } from './ui/IconButton';
 export type { IconButtonProps } from './ui/IconButton';

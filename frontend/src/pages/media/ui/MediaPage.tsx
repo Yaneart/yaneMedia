@@ -1,6 +1,6 @@
 import { useOpeningHistory } from '@/features/opening-history';
 import { useAuth } from '@/entities/auth';
-import { EmptyState, ErrorState, MediaPageSkeleton } from '@/shared';
+import { Button, EmptyState, ErrorState, Feedback, MediaPageSkeleton } from '@/shared';
 import { useEffect } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 
@@ -24,7 +24,13 @@ export function MediaPage() {
   const [searchParams] = useSearchParams();
   const { recordOpening } = useOpeningHistory();
 
-  const { result, status: detailsStatus, retry: retryDetails } = useMediaDetails(mediaRef);
+  const {
+    result,
+    status: detailsStatus,
+    hasRefreshError,
+    isUpdating,
+    retry: retryDetails,
+  } = useMediaDetails(mediaRef);
   const media = result?.details ?? null;
 
   const {
@@ -66,10 +72,9 @@ export function MediaPage() {
         variant="page"
         eyebrow="Связь прервана"
         title="Не удалось загрузить произведение"
-        description="Медиатека временно не отвечает. Проверьте подключение и попробуйте восстановить сигнал."
+        description="Медиатека временно не отвечает. Проверьте подключение и попробуйте снова."
         visualCode="!"
         visualLabel="Сигнал потерян"
-        retryLabel="Восстановить сигнал"
         onRetry={retryDetails}
       />
     );
@@ -91,6 +96,19 @@ export function MediaPage() {
 
   return (
     <div>
+      {hasRefreshError && (
+        <Feedback
+          tone="error"
+          className="mb-4"
+          actions={
+            <Button size="small" variant="secondary" disabled={isUpdating} onClick={retryDetails}>
+              {isUpdating ? 'Обновляем…' : 'Повторить'}
+            </Button>
+          }
+        >
+          Не удалось обновить страницу произведения. Показаны сохранённые данные.
+        </Feedback>
+      )}
       <MediaView
         key={`${media.mediaRef}:${ownerKey}`}
         media={media}

@@ -10,6 +10,7 @@ import {
   SearchIcon,
 } from '@/shared';
 import {
+  LibraryDataNotice,
   LibraryEmptyState,
   LibraryPageHeader,
   LibrarySearch,
@@ -27,14 +28,14 @@ export function FavoritesPage() {
     status: favoritesStatus,
     storageMode,
     canUpdateFavorites,
-    hasSaveError,
     isFavorite,
     isFavoriteUpdating,
     toggleFavorite,
     retry: retryFavorites,
   } = useFavorites();
   const mediaRefs = Array.from(favoriteMediaRefs);
-  const { mediaByRequestedRef, isLoading, partial, hasError, retry } = useLibraryMedia(mediaRefs);
+  const { mediaByRequestedRef, isLoading, partial, hasError, hasRefreshError, retry } =
+    useLibraryMedia(mediaRefs);
   const mediaByCanonicalRef = new Map<string, MediaSummary>();
   for (const mediaRef of mediaRefs) {
     const media = mediaByRequestedRef.get(mediaRef);
@@ -74,13 +75,13 @@ export function FavoritesPage() {
         />
       )}
 
-      {hasSaveError && favoritesStatus === 'ready' && (
-        <div className="mb-5 flex flex-wrap items-center gap-3 text-caption text-text-secondary">
-          <p role="alert">Не удалось сохранить изменения.</p>
-          <Button size="small" variant="secondary" onClick={retryFavorites}>
-            Повторить
-          </Button>
-        </div>
+      {favoriteMedia.length > 0 && (
+        <LibraryDataNotice
+          partial={hasPartialFavorites}
+          stale={false}
+          refreshFailed={hasRefreshError}
+          onRetry={retry}
+        />
       )}
 
       {favoritesStatus === 'loading' ? (

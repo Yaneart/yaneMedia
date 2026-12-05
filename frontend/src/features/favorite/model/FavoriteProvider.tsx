@@ -68,7 +68,6 @@ export function FavoriteProvider({ children }: FavoriteProviderProps) {
   const renderedUserIdRef = useRef(accountUserId);
   const activeAccountMutationsRef = useRef(0);
   const migrationAttemptRef = useRef<string | null>(null);
-  const failedMutationRef = useRef<AccountFavoriteMutation | null>(null);
   const [updatingMediaRefs, setUpdatingMediaRefs] = useState<ReadonlySet<MediaRef>>(new Set());
 
   currentUserIdRef.current = accountUserId;
@@ -130,7 +129,6 @@ export function FavoriteProvider({ children }: FavoriteProviderProps) {
             ? result
             : applyFavoriteChange(current ?? result, variables.change),
       );
-      failedMutationRef.current = null;
 
       if (variables.origin === 'migration' || variables.change.type === 'remove') {
         const confirmedRefs = new Set(variables.change.mediaRefs);
@@ -156,8 +154,6 @@ export function FavoriteProvider({ children }: FavoriteProviderProps) {
           restoreFavoritePositions(current ?? { mediaRefs: [] }, rollback.positions),
         );
       }
-
-      failedMutationRef.current = variables;
 
       if (variables.origin === 'migration') {
         void queryClient.invalidateQueries({
@@ -185,7 +181,7 @@ export function FavoriteProvider({ children }: FavoriteProviderProps) {
       }
     },
   });
-  const { isError: isMutationError, mutate, reset } = mutation;
+  const { isError: isMutationError, mutate, reset, variables } = mutation;
 
   const runAccountMutation = useCallback(
     (change: FavoriteChange, origin: AccountFavoriteMutation['origin']): boolean => {
@@ -278,21 +274,29 @@ export function FavoriteProvider({ children }: FavoriteProviderProps) {
     [canUpdateFavorites, runAccountMutation, storageMode, updateGuestFavorites],
   );
 
+  const failedChange =
+    isMutationError && variables?.userId === accountUserId ? variables : undefined;
+
   const retry = useCallback(() => {
     if (authState.status === 'error') {
       void refreshAuth();
       return;
     }
 
-    const failedMutation = failedMutationRef.current;
-    if (failedMutation && failedMutation.userId === accountUserId) {
-      migrationAttemptRef.current = null;
-      runAccountMutation(failedMutation.change, failedMutation.origin);
+    if (failedChange) {
+      runAccountMutation(failedChange.change, failedChange.origin);
       return;
     }
 
     if (accountUserId) void accountQuery.refetch();
-  }, [accountQuery, accountUserId, authState.status, refreshAuth, runAccountMutation]);
+  }, [
+    accountQuery,
+    accountUserId,
+    authState.status,
+    failedChange,
+    refreshAuth,
+    runAccountMutation,
+  ]);
 
   const isFavorite = useCallback(
     (mediaRef: MediaRef) => favoriteMediaRefs.has(mediaRef),
@@ -333,7 +337,14 @@ export function FavoriteProvider({ children }: FavoriteProviderProps) {
         status,
         storageMode,
         canUpdateFavorites,
-        hasSaveError: storageMode === 'account' && isMutationError,
+        saveErrorMessage: failedChange
+          ? failedChange.origin === 'migration'
+            ? 'Не удалось перенести избранное в аккаунт.'
+            : failedChange.change.type === 'remove'
+              ? 'Не удалось убрать из избранного.'
+              : 'Не удалось добавить в избранное.'
+          : undefined,
+        dismissSaveError: reset,
         isFavorite,
         isFavoriteUpdating,
         addFavorite,

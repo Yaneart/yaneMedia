@@ -11,7 +11,7 @@ import {
 import { SocialLoginLink } from '@/features/social-access';
 import { privateProfileQueryOptions } from '@/features/social-data';
 import { usePlaybackSession } from '@/features/playback-session';
-import { Button, ExitIcon, Popover, ProfileIcon } from '@/shared';
+import { Feedback, Button, ExitIcon, Popover, ProfileIcon } from '@/shared';
 import { ApiClientError } from '@/shared/api';
 
 type AccountControlProps = {
@@ -135,14 +135,16 @@ export function AccountControl({ profilePath, placement = 'bottom' }: AccountCon
       {(closePopover) => (
         <div className={state.status === 'error' ? 'flex flex-col gap-3 p-2' : 'flex flex-col'}>
           {state.status === 'error' ? (
-            <>
-              <p role="alert" className="text-sm text-error">
-                Не удалось проверить сессию.
-              </p>
-              <Button size="small" variant="secondary" onClick={() => void refresh()}>
-                Повторить
-              </Button>
-            </>
+            <Feedback
+              tone="error"
+              actions={
+                <Button size="small" variant="secondary" onClick={() => void refresh()}>
+                  Повторить
+                </Button>
+              }
+            >
+              Не удалось проверить сессию.
+            </Feedback>
           ) : (
             <>
               <div className="flex min-w-0 items-center gap-3 rounded-control border border-border bg-background/50 p-2">
@@ -188,9 +190,9 @@ export function AccountControl({ profilePath, placement = 'bottom' }: AccountCon
               </Button>
 
               {logoutError && (
-                <p role="alert" className="px-3 pt-2 text-xs text-error">
+                <Feedback tone="error" className="mt-1">
                   {logoutError}
-                </p>
+                </Feedback>
               )}
             </>
           )}

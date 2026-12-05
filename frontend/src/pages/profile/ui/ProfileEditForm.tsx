@@ -10,7 +10,7 @@ import {
 } from '@/entities/profile';
 import { invalidateAfterSocialMutation, socialQueryKeys } from '@/features/social-data';
 import { focusFirstInvalidField } from '@/features/auth-form';
-import { Button, Input } from '@/shared';
+import { Button, Feedback, Input } from '@/shared';
 import { ApiClientError } from '@/shared/api';
 import { CheckIcon } from '@/shared/ui/Icons';
 import {
@@ -331,21 +331,17 @@ export function ProfileEditForm({ accountKey, profile, settings }: ProfileEditFo
           </div>
         </fieldset>
 
-        <div className="flex flex-col-reverse gap-3 border-t border-border/70 pt-3 sm:flex-row sm:items-center sm:justify-between">
-          <p
-            role={submitError ? 'alert' : 'status'}
-            aria-live="polite"
-            className={['min-h-5 text-caption', submitError ? 'text-error' : 'text-success'].join(
-              ' ',
-            )}
-          >
-            {submitError ?? submitSuccess}
-          </p>
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/70 pt-3 [&>*]:min-h-11 max-sm:[&>*]:w-full wide:[&>*]:min-h-12">
+          {(submitError || submitSuccess) && (
+            <Feedback tone={submitError ? 'error' : 'success'} className="max-w-full">
+              {submitError ?? submitSuccess}
+            </Feedback>
+          )}
           <Button
             type="submit"
             size="small"
             disabled={isSubmitting}
-            className="min-w-36 shadow-sm shadow-action/15 hover:shadow-md hover:shadow-watermark/25 hover:ring-2 hover:ring-watermark/40 wide:min-h-12 wide:min-w-44"
+            className="min-w-36 shrink-0 shadow-sm shadow-action/15 hover:shadow-md hover:shadow-watermark/25 hover:ring-2 hover:ring-watermark/40 wide:min-w-44"
           >
             {!isSubmitting && <CheckIcon aria-hidden="true" className="size-4" />}
             {isSubmitting ? 'Сохраняем…' : 'Сохранить'}

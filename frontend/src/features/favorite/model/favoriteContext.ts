@@ -6,7 +6,8 @@ export type FavoriteContextValue = {
   status: 'loading' | 'ready' | 'error';
   storageMode: 'guest' | 'account' | 'unavailable';
   canUpdateFavorites: boolean;
-  hasSaveError: boolean;
+  saveErrorMessage?: string;
+  dismissSaveError: () => void;
   isFavorite: (mediaRef: MediaRef) => boolean;
   isFavoriteUpdating: (mediaRef: MediaRef) => boolean;
   addFavorite: (mediaRef: MediaRef) => void;

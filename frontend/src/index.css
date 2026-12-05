@@ -9,8 +9,7 @@
 @theme {
   --font-sans: 'Manrope Variable', sans-serif;
   --breakpoint-wide: 128rem;
-  --container-home-content: 132rem;
-  --container-profile: 128rem;
+  --container-home-content: clamp(132rem, 80vw, 200rem);
 
   --text-display: clamp(2.5rem, 5vw, 5rem);
   --text-display--line-height: 1;
@@ -49,27 +48,51 @@
   --border-width-focus: 2px;
 }
 
-@utility large-page-text {
-  --text-sm: 1rem;
-  --text-base: 1.125rem;
-  --text-lg: 1.25rem;
-  --text-body: 1.125rem;
-  --text-caption: 1rem;
-  --text-heading: 1.875rem;
+@utility wide-screen-scale {
+  --spacing: clamp(0.25rem, calc(0.106rem + 0.1125vw), 0.375rem);
+  --spacing-page: calc(var(--spacing) * 12);
+  --text-xs: calc(var(--spacing) * 3);
+  --text-sm: calc(var(--spacing) * 4);
+  --text-base: calc(var(--spacing) * 4.5);
+  --text-lg: calc(var(--spacing) * 5);
+  --text-xl: calc(var(--spacing) * 5.5);
+  --text-2xl: calc(var(--spacing) * 6);
+  --text-3xl: calc(var(--spacing) * 7.5);
+  --text-4xl: calc(var(--spacing) * 9);
+  --text-5xl: calc(var(--spacing) * 12);
+  --text-title: calc(var(--spacing) * 8);
+  --text-heading: calc(var(--spacing) * 7.5);
+  --text-body: var(--text-base);
+  --text-caption: var(--text-sm);
+  --radius-control: calc(var(--spacing) * 3);
+  --radius-card: calc(var(--spacing) * 6);
   font-size: var(--text-body);
 }
 
+@utility profile-page-layout {
+  max-width: 100rem;
+
+  @variant wide {
+    max-width: clamp(128rem, 80vw, 200rem);
+  }
+}
+
+@utility review-page-layout {
+  max-width: 100rem;
+
+  @variant wide {
+    max-width: clamp(100rem, 60vw, 148rem);
+  }
+}
+
 @utility media-list-layout {
-  @apply large-page-text;
-  --text-3xl: 2.25rem;
-  --text-5xl: 3.5rem;
-  --radius-card: 2rem;
+  --radius-card: calc(var(--spacing) * 8);
   max-width: calc(var(--container-home-content) - 2 * var(--spacing-page));
   margin-inline: auto;
 }
 
 @utility media-search-columns {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 48rem);
+  grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--spacing) * 192));
 }
 
 @utility search-page-header-layout {
@@ -94,7 +117,7 @@
   }
 
   @variant wide {
-    min-height: clamp(32rem, 62vh, 52rem);
+    min-height: clamp(32rem, 62vh, calc(var(--spacing) * 208));
   }
 }
 
@@ -579,7 +602,7 @@
 
 @container media-page (min-width: 80rem) {
   .media-view {
-    --media-info-width: clamp(18rem, 20cqi, 20rem);
+    --media-info-width: clamp(calc(var(--spacing) * 72), 20cqi, calc(var(--spacing) * 80));
     grid-template-columns: var(--media-info-width) minmax(0, 1fr);
     grid-template-areas: 'info playback' 'community community';
   }
@@ -609,7 +632,7 @@
   }
 
   .media-info-heading h1 {
-    font-size: 1.75rem;
+    font-size: calc(var(--spacing) * 7);
   }
 }
 

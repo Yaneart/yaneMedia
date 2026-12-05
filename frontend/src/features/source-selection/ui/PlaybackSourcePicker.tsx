@@ -1,5 +1,5 @@
 import type { MediaSourceOption } from '@/entities/media-source';
-import { Button, DownIcon, Popover } from '@/shared';
+import { Feedback, Button, DownIcon, Popover } from '@/shared';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import {
@@ -217,14 +217,9 @@ export function PlaybackSourcePicker({
           )}
 
           {isLoading && visiblePanel !== 'torrent' && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="mb-2 flex items-center gap-2 px-1 py-0.5 text-xs text-text-secondary"
-            >
-              <span className="size-3 shrink-0 animate-spin rounded-full border-2 border-border border-t-action motion-reduce:animate-none" />
-              <span>{labels.loading}</span>
-            </div>
+            <Feedback loading className="mb-2">
+              {labels.loading}
+            </Feedback>
           )}
 
           <div hidden={visiblePanel !== 'torrent'}>
@@ -235,10 +230,8 @@ export function PlaybackSourcePicker({
           </div>
           {visiblePanel === 'players' ? (
             <section aria-label={labels.players} className="grid grid-cols-2 gap-2">
-              {embedSources.length === 0 && (
-                <p className="col-span-2 p-3 text-sm text-text-secondary">
-                  Плееры пока не найдены.
-                </p>
+              {!isLoading && embedSources.length === 0 && (
+                <Feedback className="col-span-2">Плееры пока не найдены.</Feedback>
               )}
               {embedProviders.map((source) => (
                 <Button
@@ -273,10 +266,8 @@ export function PlaybackSourcePicker({
             </section>
           ) : visiblePanel === 'direct' ? (
             <section aria-label={labels.direct} className="grid grid-cols-2 items-start gap-2">
-              {directProviders.length === 0 && (
-                <p className="col-span-2 p-3 text-sm text-text-secondary">
-                  Прямые источники пока не найдены.
-                </p>
+              {!isLoading && directProviders.length === 0 && (
+                <Feedback className="col-span-2">Прямые источники пока не найдены.</Feedback>
               )}
               {directProviders.map(({ provider, label }) => (
                 <Button

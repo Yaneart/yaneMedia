@@ -110,7 +110,7 @@ export function HomePage() {
   };
 
   return (
-    <div className="-m-page wide:large-page-text wide:[--radius-card:2rem]">
+    <div className="-m-page wide:[--radius-card:calc(var(--spacing)*8)]">
       {featured ? (
         <section className="home-hero-height relative isolate overflow-hidden bg-elevated">
           <div className="absolute inset-0 -z-20">
@@ -167,6 +167,7 @@ export function HomePage() {
                 partial={false}
                 stale={false}
                 refreshFailed
+                message="Не удалось синхронизировать прогресс просмотра."
                 onRetry={retryContinueWatching}
               />
             )}

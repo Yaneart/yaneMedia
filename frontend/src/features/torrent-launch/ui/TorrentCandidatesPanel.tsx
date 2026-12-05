@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { TorrentCandidate, TorrentCandidates } from '@/entities/torrent-session';
-import { Button, Select, Spinner } from '@/shared';
+import { Feedback, Button, Select, Spinner } from '@/shared';
 import { TorrentCandidateList } from './TorrentCandidateList';
 import {
   candidateOptions,
@@ -55,7 +55,7 @@ export function TorrentCandidatesPanel({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold text-text-primary">Найденные раздачи</h3>
         <Button variant="secondary" size="small" disabled={query.isFetching} onClick={onRefresh}>
-          Обновить
+          {query.isFetching ? 'Ищем…' : query.isError ? 'Повторить' : 'Обновить'}
         </Button>
       </div>
       {query.isPending || (query.isFetching && !query.data) ? (
@@ -63,16 +63,21 @@ export function TorrentCandidatesPanel({
           <Spinner size="large" label="Ищем раздачи" />
           <p className="text-sm text-text-secondary">Ищем раздачи…</p>
         </div>
-      ) : query.isError ? (
-        <p role="alert" className="text-sm text-error">
-          Поиск сейчас недоступен. Повторите попытку или добавьте торрент вручную.
-        </p>
+      ) : query.isError && !query.data ? (
+        <Feedback tone="error">Не удалось найти раздачи. Можно добавить торрент вручную.</Feedback>
       ) : query.data ? (
         <>
+          {query.isError && (
+            <Feedback tone="error">
+              Не удалось обновить поиск. Показаны предыдущие результаты.
+            </Feedback>
+          )}
           {query.data.candidates.length === 0 ? (
-            <p className="text-sm text-text-secondary">
-              Подходящих раздач не найдено. Попробуйте обновить поиск или добавить торрент вручную.
-            </p>
+            !query.isError && (
+              <Feedback>
+                Подходящих раздач не найдено. Обновите поиск или добавьте торрент вручную.
+              </Feedback>
+            )
           ) : (
             <>
               <div className="grid grid-cols-2 gap-2 rounded-control bg-control/50 p-2 min-[480px]:grid-cols-3">

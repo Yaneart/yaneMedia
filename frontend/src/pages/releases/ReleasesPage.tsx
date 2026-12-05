@@ -5,6 +5,7 @@ import type { MediaSummaryDto } from '@/entities/media/api/mediaSummaryDto';
 import { useFavorites } from '@/features/favorite';
 import { apiRequest } from '@/shared/api/apiClient';
 import {
+  Feedback,
   Button,
   EmptyState,
   ErrorState,
@@ -104,7 +105,8 @@ export function ReleasesPage({ schedule = false }: { schedule?: boolean }) {
     else next.set('favorites', '1');
     setParams(next);
   };
-  const hasPartialSchedule = query.isRefetchError || pages?.some((page) => page.partial);
+  const hasRefreshError = query.isRefetchError && !isFetchNextPageError;
+  const hasPartialSchedule = hasRefreshError || pages?.some((page) => page.partial);
   const showPagination =
     !favoritesOnly || isFetchNextPageError || (query.isFetchingNextPage && items.length > 0);
   const favoritesState =
@@ -220,14 +222,6 @@ export function ReleasesPage({ schedule = false }: { schedule?: boolean }) {
           )}
         </div>
       </header>
-      {favoritesOnly && favorites.hasSaveError && (
-        <div className="mt-4 flex flex-wrap items-center gap-3 text-caption text-text-secondary">
-          <p role="alert">Не удалось сохранить изменения.</p>
-          <Button size="small" variant="secondary" onClick={favorites.retry}>
-            Повторить
-          </Button>
-        </div>
-      )}
       <div className="mt-6 sm:mt-8" aria-busy={query.isFetching && !query.isFetchingNextPage}>
         {favoritesState ? (
           favoritesState
@@ -248,13 +242,26 @@ export function ReleasesPage({ schedule = false }: { schedule?: boolean }) {
         ) : (
           <>
             {hasPartialSchedule && (
-              <p role="status" className="mb-5 text-caption text-text-secondary">
-                {query.isRefetchError
+              <Feedback
+                tone={hasRefreshError ? 'error' : 'info'}
+                className="mb-5"
+                actions={
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    disabled={query.isFetching || query.isPaused}
+                    onClick={() => void query.refetch()}
+                  >
+                    {hasRefreshError ? 'Повторить' : 'Обновить'}
+                  </Button>
+                }
+              >
+                {hasRefreshError
                   ? 'Не удалось обновить список. Показана сохранённая версия.'
                   : schedule
                     ? 'Часть дат выхода временно недоступна.'
                     : 'Часть данных о релизах временно недоступна.'}
-              </p>
+              </Feedback>
             )}
             {!items.length && favoritesOnly ? (
               isFetchNextPageError ? null : hasNextPage ? (

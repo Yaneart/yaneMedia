@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { getReviewContent } from '@/entities/review';
-import { Button } from '@/shared';
+import { Feedback, Button } from '@/shared';
 import { createSpoilerExcerpt } from '../model/reviewSpoiler';
 
 type ReviewSpoilerProps = {
@@ -53,7 +53,7 @@ export function ReviewSpoiler({ reviewId, content, hidden, variant }: ReviewSpoi
         {state.content}
       </p>
     ) : (
-      <div className="max-w-[68ch] wrap-anywhere whitespace-pre-wrap text-body leading-8 text-text-primary wide:text-lg">
+      <div className="max-w-[68ch] wrap-anywhere whitespace-pre-wrap text-body leading-8 text-text-primary wide:text-lg wide:leading-relaxed">
         {state.content}
       </div>
     );
@@ -85,9 +85,9 @@ export function ReviewSpoiler({ reviewId, content, hidden, variant }: ReviewSpoi
             : 'Показать рецензию'}
       </Button>
       {state.status === 'error' && (
-        <p role="status" className="mt-2 text-caption text-danger">
+        <Feedback tone="error" className="mt-2">
           Не удалось открыть текст. Остальная страница доступна.
-        </p>
+        </Feedback>
       )}
     </div>
   );

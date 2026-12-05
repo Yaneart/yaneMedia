@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/entities/auth';
 import { getTorrentCandidates, resolveTorrentCandidate } from '@/entities/torrent-session';
 import { CompanionDialog, useCompanionConnection } from '@/features/companion';
-import { Button } from '@/shared';
+import { Feedback, Button } from '@/shared';
 import { TorrentCandidatesPanel } from './TorrentCandidatesPanel';
 import { TorrentManualForm } from './TorrentManualForm';
 import type { useLocalTorrent } from '../model/useLocalTorrent';
@@ -31,6 +31,7 @@ export function LocalTorrentLaunch({
   const [magnet, setMagnet] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [inputError, setInputError] = useState<string | null>(null);
+  const [candidateError, setCandidateError] = useState<string | null>(null);
   const [selectedCandidateRef, setSelectedCandidateRef] = useState<string | null>(null);
   const selectionScope = JSON.stringify([owner, mediaRef, season, episode]);
   const waiting = useRef<{ resolve: Parameters<typeof local.start>[0]; scope: string } | null>(
@@ -63,6 +64,7 @@ export function LocalTorrentLaunch({
     setMagnet('');
     setFile(null);
     setInputError(null);
+    setCandidateError(null);
   }, [selectionScope]);
   useEffect(() => {
     if (open) panelRef.current?.focus({ preventScroll: true });
@@ -79,6 +81,7 @@ export function LocalTorrentLaunch({
   function manual(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setInputError(null);
+    setCandidateError(null);
     const value = magnet.trim();
     if (inputKind === 'magnet') {
       if (!value.startsWith('magnet:?') || new TextEncoder().encode(value).length > 4096) {
@@ -148,7 +151,7 @@ export function LocalTorrentLaunch({
             selectedCandidateRef={local.snapshot || local.pending ? selectedCandidateRef : null}
             status={local.playback ? 'Сейчас воспроизводится' : 'Подготовка торрента'}
             onRefresh={() => {
-              setInputError(null);
+              setCandidateError(null);
               void search.refetch();
             }}
             onSelect={(candidate) => {
@@ -159,20 +162,22 @@ export function LocalTorrentLaunch({
               )
                 return;
               if (!search.data || Date.now() >= search.data.expiresAt) {
-                setInputError(
+                setCandidateError(
                   'Результаты поиска устарели. Обновите список и выберите раздачу снова.',
                 );
                 void search.refetch();
                 return;
               }
-              setInputError(null);
+              setCandidateError(null);
               setSelectedCandidateRef(candidate.candidateRef);
               launch((signal) => resolveTorrentCandidate(candidate.candidateRef, signal));
             }}
           />
+          {candidateError && <Feedback tone="error">{candidateError}</Feedback>}
           <TorrentManualForm
             inputKind={inputKind}
             magnet={magnet}
+            inputError={inputError}
             pending={false}
             onInputKindChange={(value) => {
               setInputKind(value);
@@ -188,11 +193,7 @@ export function LocalTorrentLaunch({
             }}
             onSubmit={manual}
           />
-          {(inputError || local.error) && (
-            <p role="alert" className="text-sm text-error">
-              {inputError ?? local.error}
-            </p>
-          )}
+          {local.error && <Feedback tone="error">{local.error}</Feedback>}
         </div>
       )}
     </section>

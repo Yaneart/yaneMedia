@@ -1,5 +1,5 @@
 import { resendVerification } from '@/entities/auth';
-import { Button } from '@/shared';
+import { Feedback, Button } from '@/shared';
 import { ApiClientError } from '@/shared/api';
 import { useEffect, useState } from 'react';
 
@@ -92,17 +92,9 @@ export function ResendVerification({ email, startWithCooldown = false }: ResendV
             : 'Отправить письмо ещё раз'}
       </Button>
 
-      {message && (
-        <p role="status" className="text-caption text-text-secondary">
-          {message}
-        </p>
-      )}
+      {message && <Feedback tone="success">{message}</Feedback>}
 
-      {error && (
-        <p role="alert" className="text-caption text-error">
-          {error}
-        </p>
-      )}
+      {error && <Feedback tone="error">{error}</Feedback>}
     </div>
   );
 }

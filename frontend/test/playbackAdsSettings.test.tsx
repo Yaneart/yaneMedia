@@ -1,4 +1,4 @@
-import { afterAll, expect, mock, spyOn, test } from 'bun:test';
+import { afterAll, expect, mock, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 
 GlobalRegistrator.register({ url: 'http://localhost:5173' });
@@ -131,25 +131,25 @@ test('an administrator can order the MP4 clips, switch modes, and save timing', 
   });
 
   const remove = report.getByRole('button', { name: 'Удалить статистику: advert.mp4, Мидролл' });
-  const confirm = spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
-  try {
-    fireEvent.click(remove);
-    expect(deleted).toBe(false);
-    fireEvent.click(remove);
-    expect(await screen.findByText('Статистика удалена.')).toBeTruthy();
-    expect(report.queryByRole('cell', { name: 'Мидролл' })).toBeNull();
-    expect(report.getByRole('cell', { name: 'Преролл' })).toBeTruthy();
-    expect(fetchSettings.mock.calls.find(([, init]) => init?.method === 'DELETE')).toEqual([
-      expect.stringMatching(/\/admin\/playback-ads\/statistics\/fixture\/midroll$/),
-      { method: 'DELETE', credentials: 'include', headers: { 'X-YaneMedia-CSRF': '1' } },
-    ]);
-    expect(screen.getByLabelText('Ролик 2 · MP4')).toHaveProperty(
-      'value',
-      'https://cdn.example/advert.mp4',
-    );
-  } finally {
-    confirm.mockRestore();
-  }
+  fireEvent.click(remove);
+  const confirmation = within(
+    screen.getByRole('alertdialog', { name: 'Удалить статистику ролика?' }),
+  );
+  fireEvent.click(confirmation.getByRole('button', { name: 'Отмена' }));
+  expect(deleted).toBe(false);
+  fireEvent.click(remove);
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Удалить' }));
+  expect(await screen.findByText('Статистика удалена.')).toBeTruthy();
+  expect(report.queryByRole('cell', { name: 'Мидролл' })).toBeNull();
+  expect(report.getByRole('cell', { name: 'Преролл' })).toBeTruthy();
+  expect(fetchSettings.mock.calls.find(([, init]) => init?.method === 'DELETE')).toEqual([
+    expect.stringMatching(/\/admin\/playback-ads\/statistics\/fixture\/midroll$/),
+    { method: 'DELETE', credentials: 'include', headers: { 'X-YaneMedia-CSRF': '1' } },
+  ]);
+  expect(screen.getByLabelText('Ролик 2 · MP4')).toHaveProperty(
+    'value',
+    'https://cdn.example/advert.mp4',
+  );
 });
 
 test('chooses a local MP4 and uploads it on save without losing the advertiser URL', async () => {

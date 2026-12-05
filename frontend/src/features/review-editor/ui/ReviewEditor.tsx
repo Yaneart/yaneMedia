@@ -24,7 +24,7 @@ import {
   useRestoreSocialAction,
 } from '@/features/social-access';
 import { UserRating } from '@/features/user-rating';
-import { Button, YaneMark, YaneMarkField } from '@/shared';
+import { Button, ConfirmDialog, Feedback, YaneMark, YaneMarkField } from '@/shared';
 import { ApiClientError } from '@/shared/api';
 import { CheckIcon } from '@/shared/ui/Icons';
 import {
@@ -108,15 +108,6 @@ function ReviewForm({
     { capture: true },
   );
 
-  useEffect(() => {
-    if (blocker.state !== 'blocked') return;
-    if (window.confirm('У вас есть несохранённые изменения. Покинуть страницу и потерять их?')) {
-      blocker.proceed();
-    } else {
-      blocker.reset();
-    }
-  }, [blocker]);
-
   const synchronize = async (nextReview: OwnReviewDetail | null, reviewId?: string) => {
     queryClient.setQueryData(
       socialQueryKeys.ownReviewForMedia(accountKey, media.mediaRef),
@@ -192,7 +183,6 @@ function ReviewForm({
       await synchronize(null, deletedReviewId);
     },
     onError: (error) => {
-      setMessage({ tone: 'error', text: mutationErrorMessage(error) });
       if (error instanceof ApiClientError && error.status === 401) onUnauthorized();
     },
   });
@@ -338,71 +328,62 @@ function ReviewForm({
         </span>
       </label>
 
-      {message && (
-        <p
-          role={message.tone === 'error' ? 'alert' : 'status'}
-          className={message.tone === 'error' ? 'text-sm text-error' : 'text-sm text-success'}
+      {message && <Feedback tone={message.tone}>{message.text}</Feedback>}
+
+      {blocker.state === 'blocked' && (
+        <ConfirmDialog
+          title="Покинуть редактор?"
+          confirmLabel="Покинуть страницу"
+          cancelLabel="Продолжить редактирование"
+          onConfirm={blocker.proceed}
+          onCancel={blocker.reset}
         >
-          {message.text}
-        </p>
+          Несохранённые изменения в рецензии будут потеряны.
+        </ConfirmDialog>
       )}
 
-      {confirmingDelete && review ? (
-        <div
-          role="alertdialog"
-          aria-labelledby="delete-review-title"
-          className="rounded-control border border-error/40 bg-error/5 p-3 sm:p-4"
+      {confirmingDelete && review && (
+        <ConfirmDialog
+          title="Удалить рецензию?"
+          confirmLabel={deleteMutation.isPending ? 'Удаляем…' : 'Удалить навсегда'}
+          pending={deleteMutation.isPending}
+          error={
+            deleteMutation.isError
+              ? describeSocialAccessError(
+                  deleteMutation.error,
+                  'Не удалось удалить рецензию. Попробуйте снова.',
+                ).message
+              : undefined
+          }
+          onConfirm={() => deleteMutation.mutate()}
+          onCancel={() => setConfirmingDelete(false)}
         >
-          <h3 id="delete-review-title" className="font-semibold text-text-primary">
-            Удалить рецензию?
-          </h3>
-          <p className="mt-2 text-sm text-text-secondary">
-            Текст и обсуждение перестанут быть доступны. Это действие нельзя отменить, но ваша
-            оценка произведения сохранится.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={busy}
-              onClick={() => deleteMutation.mutate()}
-              className={`border-error/50 bg-error/5 text-error hover:border-error/70 hover:bg-error/10 ${editorDestructiveButtonClass}`}
-            >
-              Удалить навсегда
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={busy}
-              onClick={() => setConfirmingDelete(false)}
-              className={editorButtonClass}
-            >
-              Отмена
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Button type="submit" disabled={busy || !isDirty} className={editorButtonClass}>
-            {saveMutation.isPending
-              ? 'Сохраняем…'
-              : review
-                ? 'Сохранить изменения'
-                : 'Опубликовать рецензию'}
-          </Button>
-          {review && (
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={busy}
-              onClick={() => setConfirmingDelete(true)}
-              className={`border-error/50 bg-error/5 text-error hover:border-error/70 hover:bg-error/10 ${editorDestructiveButtonClass}`}
-            >
-              Удалить рецензию
-            </Button>
-          )}
-        </div>
+          Текст и обсуждение перестанут быть доступны. Ваша оценка произведения сохранится.
+        </ConfirmDialog>
       )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button type="submit" disabled={busy || !isDirty} className={editorButtonClass}>
+          {saveMutation.isPending
+            ? 'Сохраняем…'
+            : review
+              ? 'Сохранить изменения'
+              : 'Опубликовать рецензию'}
+        </Button>
+        {review && (
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => {
+              deleteMutation.reset();
+              setConfirmingDelete(true);
+            }}
+            className={`border-error/50 bg-error/5 text-error hover:border-error/70 hover:bg-error/10 ${editorDestructiveButtonClass}`}
+          >
+            Удалить рецензию
+          </Button>
+        )}
+      </div>
     </form>
   );
 }
@@ -437,9 +418,7 @@ export function ReviewEditor({ media }: { media: MediaSummary }) {
     >
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
         <YaneMarkField />
-        <YaneMark
-          className="absolute -top-10 -right-12 size-56 rotate-[138deg] text-watermark opacity-[0.26]"
-        />
+        <YaneMark className="absolute -top-10 -right-12 size-56 rotate-[138deg] text-watermark opacity-[0.26]" />
         <div className="absolute inset-0 bg-linear-to-br from-transparent via-transparent to-watermark/8" />
       </div>
 
@@ -470,19 +449,21 @@ export function ReviewEditor({ media }: { media: MediaSummary }) {
               или зарегистрируйтесь, чтобы написать рецензию.
             </p>
           ) : authState.status === 'error' ? (
-            <div className="flex flex-wrap items-center gap-2 rounded-control border border-error/30 bg-error/5 p-3">
-              <p role="alert" className="text-sm text-error">
-                Не удалось проверить сессию.
-              </p>
-              <Button
-                variant="secondary"
-                size="small"
-                onClick={() => void refresh()}
-                className={editorButtonClass}
-              >
-                Повторить
-              </Button>
-            </div>
+            <Feedback
+              tone="error"
+              actions={
+                <Button
+                  variant="secondary"
+                  size="small"
+                  onClick={() => void refresh()}
+                  className={editorButtonClass}
+                >
+                  Повторить
+                </Button>
+              }
+            >
+              Не удалось проверить сессию.
+            </Feedback>
           ) : authState.status === 'loading' || profileQuery.isPending || reviewQuery.isPending ? (
             <p
               className="rounded-control border border-border bg-surface/45 p-3 text-sm text-text-secondary"
@@ -491,21 +472,21 @@ export function ReviewEditor({ media }: { media: MediaSummary }) {
               Загружаем редактор…
             </p>
           ) : profileQuery.isError || reviewQuery.isError || !profileQuery.data ? (
-            <div className="flex flex-wrap items-center gap-2 rounded-control border border-error/30 bg-error/5 p-3">
-              <p role="alert" className="text-sm text-error">
-                Не удалось загрузить вашу рецензию.
-              </p>
-              <Button
-                variant="secondary"
-                size="small"
-                onClick={() =>
-                  void Promise.all([profileQuery.refetch(), reviewQuery.refetch()])
-                }
-                className={editorButtonClass}
-              >
-                Повторить
-              </Button>
-            </div>
+            <Feedback
+              tone="error"
+              actions={
+                <Button
+                  variant="secondary"
+                  size="small"
+                  onClick={() => void Promise.all([profileQuery.refetch(), reviewQuery.refetch()])}
+                  className={editorButtonClass}
+                >
+                  Повторить
+                </Button>
+              }
+            >
+              Не удалось загрузить вашу рецензию.
+            </Feedback>
           ) : !profileQuery.data.emailVerified ? (
             <p className="rounded-control border border-border bg-surface/45 p-3 text-sm text-text-secondary">
               Подтвердите email в профиле, чтобы публиковать рецензии.

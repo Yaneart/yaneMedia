@@ -28,7 +28,7 @@ import {
 import { ResendVerification } from '@/features/auth-form';
 import { privateProfileQueryOptions } from '@/features/social-data';
 import { SocialLoginLink, useRestoreSocialAction } from '@/features/social-access';
-import { Button } from '@/shared';
+import { Feedback, Button } from '@/shared';
 import {
   initialTorrentEpisode,
   sameTorrentEpisode,
@@ -185,6 +185,7 @@ export function TorrentLaunch({
   const [selectedCandidateRef, setSelectedCandidateRef] = useState<string | null>(null);
   const [audioRef, setAudioRef] = useState<string | null>(null);
   const [pending, setPending] = useState<false | 'admission' | 'playback'>(false);
+  const [inputError, setInputError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const requestRef = useRef<AbortController | null>(null);
   const playbackRequestRef = useRef<AbortController | null>(null);
@@ -274,6 +275,7 @@ export function TorrentLaunch({
     setPending(false);
     setMagnet('');
     setFile(null);
+    setInputError(null);
     createKeyRef.current = null;
     candidateKeyRef.current = null;
   }, [accountKey, onSessionChange]);
@@ -327,16 +329,17 @@ export function TorrentLaunch({
       !profileQuery.data?.emailVerified
     )
       return;
+    setInputError(null);
     const value = magnet.trim();
     if (
       inputKind === 'magnet' &&
       (!value.startsWith('magnet:?') || new TextEncoder().encode(value).length > maxMagnetBytes)
     ) {
-      setError('Введите magnet-ссылку длиной до 4096 байт.');
+      setInputError('Введите magnet-ссылку длиной до 4096 байт.');
       return;
     }
     if (inputKind === 'file' && (!file || file.size > maxTorrentFileBytes)) {
-      setError('Выберите файл .torrent размером до 2 Мб.');
+      setInputError('Выберите файл .torrent размером до 2 Мб.');
       return;
     }
 
@@ -540,23 +543,31 @@ export function TorrentLaunch({
               Войти и вернуться к просмотру
             </SocialLoginLink>
           ) : authState.status === 'error' ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <p role="alert" className="text-sm text-error">
-                Не удалось проверить сессию входа.
-              </p>
-              <Button variant="secondary" size="small" onClick={() => void refresh()}>
-                Повторить
-              </Button>
-            </div>
+            <Feedback
+              tone="error"
+              actions={
+                <Button variant="secondary" size="small" onClick={() => void refresh()}>
+                  Повторить
+                </Button>
+              }
+            >
+              Не удалось проверить сессию входа.
+            </Feedback>
           ) : authState.status === 'authenticated' && profileQuery.isError ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <p role="alert" className="text-sm text-error">
-                Не удалось проверить доступ.
-              </p>
-              <Button variant="secondary" size="small" onClick={() => void profileQuery.refetch()}>
-                Повторить
-              </Button>
-            </div>
+            <Feedback
+              tone="error"
+              actions={
+                <Button
+                  variant="secondary"
+                  size="small"
+                  onClick={() => void profileQuery.refetch()}
+                >
+                  Повторить
+                </Button>
+              }
+            >
+              Не удалось проверить доступ.
+            </Feedback>
           ) : authState.status === 'authenticated' && profileQuery.data?.emailVerified === false ? (
             <div className="space-y-3 text-sm text-text-secondary">
               <p>
@@ -616,20 +627,24 @@ export function TorrentLaunch({
               <TorrentManualForm
                 inputKind={inputKind}
                 magnet={magnet}
+                inputError={inputError}
                 pending={pending === 'admission'}
                 onInputKindChange={(value) => {
                   setInputKind(value);
                   setError(null);
+                  setInputError(null);
                   createKeyRef.current = null;
                 }}
                 onMagnetChange={(value) => {
                   setMagnet(value);
                   setError(null);
+                  setInputError(null);
                   createKeyRef.current = null;
                 }}
                 onFileChange={(value) => {
                   setFile(value);
                   setError(null);
+                  setInputError(null);
                   createKeyRef.current = null;
                 }}
                 onSubmit={(event) => void submit(event)}
@@ -638,11 +653,7 @@ export function TorrentLaunch({
           ) : (
             <p className="text-sm text-text-secondary">Проверяем доступ…</p>
           )}
-          {error && (
-            <p role="alert" className="text-sm text-error">
-              {error}
-            </p>
-          )}
+          {error && <Feedback tone="error">{error}</Feedback>}
         </div>
       )}
     </section>

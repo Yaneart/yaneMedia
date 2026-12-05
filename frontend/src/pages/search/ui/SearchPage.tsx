@@ -10,6 +10,7 @@ import {
 } from '@/entities/media';
 import { useFavorites } from '@/features/favorite';
 import {
+  Feedback,
   Button,
   EmptyState,
   ErrorState,
@@ -181,18 +182,19 @@ export function SearchPage() {
       )}
 
       {searchNotice && (
-        <div
-          role={hasRefreshError && !isUpdating ? 'alert' : 'status'}
-          className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-context-border bg-surface-elevated px-4 py-3"
+        <Feedback
+          tone={hasRefreshError && !isUpdating ? 'error' : 'info'}
+          actions={
+            hasRefreshError &&
+            !isUpdating && (
+              <Button size="small" variant="secondary" onClick={retry}>
+                Повторить
+              </Button>
+            )
+          }
         >
-          <p className="text-caption text-text-secondary">{searchNotice}</p>
-
-          {hasRefreshError && !isUpdating && (
-            <Button size="small" variant="ghost" onClick={retry}>
-              Повторить
-            </Button>
-          )}
-        </div>
+          {searchNotice}
+        </Feedback>
       )}
 
       {status === 'empty' && (

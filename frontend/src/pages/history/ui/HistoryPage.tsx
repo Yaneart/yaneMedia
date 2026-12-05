@@ -2,6 +2,7 @@ import { MediaCard, type MediaSummary } from '@/entities/media';
 import { useFavorites } from '@/features/favorite';
 import { useOpeningHistory } from '@/features/opening-history';
 import {
+  Feedback,
   Button,
   DeleteIcon,
   EmptyState,
@@ -12,6 +13,7 @@ import {
   SearchIcon,
 } from '@/shared';
 import {
+  LibraryDataNotice,
   LibraryEmptyState,
   LibraryPageHeader,
   LibrarySearch,
@@ -99,9 +101,8 @@ export function HistoryPage() {
     retry: retryHistory,
   } = useOpeningHistory();
   const { isFavorite, isFavoriteUpdating, toggleFavorite, canUpdateFavorites } = useFavorites();
-  const { mediaByRequestedRef, isLoading, partial, hasError, retry } = useLibraryMedia(
-    openingHistoryEntries.map((entry) => entry.mediaRef),
-  );
+  const { mediaByRequestedRef, isLoading, partial, hasError, hasRefreshError, retry } =
+    useLibraryMedia(openingHistoryEntries.map((entry) => entry.mediaRef));
   const historyByCanonicalRef = new Map<
     string,
     { media: MediaSummary; openedAt: string; storedRefs: string[] }
@@ -168,20 +169,22 @@ export function HistoryPage() {
       </p>
 
       {canUndoClearHistory && (
-        <div
-          role="status"
-          className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-card border border-context-border bg-surface-elevated px-4 py-3"
+        <Feedback
+          tone="success"
+          className="mb-5"
+          actions={
+            <>
+              {clearHistoryUndoExpiresAt && (
+                <HistoryUndoCountdown expiresAt={clearHistoryUndoExpiresAt} />
+              )}
+              <Button size="small" variant="secondary" onClick={undoClearHistory}>
+                Отменить
+              </Button>
+            </>
+          }
         >
-          <p className="text-caption text-text-secondary">История очищена.</p>
-          <div className="flex items-center gap-2">
-            {clearHistoryUndoExpiresAt && (
-              <HistoryUndoCountdown expiresAt={clearHistoryUndoExpiresAt} />
-            )}
-            <Button size="small" variant="secondary" onClick={undoClearHistory}>
-              Отменить
-            </Button>
-          </div>
-        </div>
+          История очищена.
+        </Feedback>
       )}
 
       {historyMedia.length > 0 && (
@@ -196,12 +199,26 @@ export function HistoryPage() {
       )}
 
       {hasSaveError && historyStatus === 'ready' && (
-        <div className="mb-5 flex flex-wrap items-center gap-3 text-caption text-text-secondary">
-          <p role="alert">Не удалось сохранить изменения.</p>
-          <Button size="small" variant="secondary" onClick={retryHistory}>
-            Повторить
-          </Button>
-        </div>
+        <Feedback
+          tone="error"
+          className="mb-5"
+          actions={
+            <Button size="small" variant="secondary" onClick={retryHistory}>
+              Повторить
+            </Button>
+          }
+        >
+          Не удалось сохранить изменения в истории просмотра.
+        </Feedback>
+      )}
+
+      {historyMedia.length > 0 && (
+        <LibraryDataNotice
+          partial={hasPartialHistory}
+          stale={false}
+          refreshFailed={hasRefreshError}
+          onRetry={retry}
+        />
       )}
 
       {historyStatus === 'loading' ? (

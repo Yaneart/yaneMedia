@@ -24,7 +24,7 @@ import {
   useRestoreSocialAction,
 } from '@/features/social-access';
 import { ApiClientError } from '@/shared/api';
-import { Button, Popover, StarIcon } from '@/shared';
+import { Feedback, Button, Popover, StarIcon } from '@/shared';
 import type { InfiniteData } from '@tanstack/react-query';
 import type { ProfileRatingPage } from '@/entities/profile';
 import {
@@ -263,9 +263,7 @@ export function UserRating({
         </p>
       ) : authState.status === 'error' ? (
         <div className={`${embedded ? '' : 'mt-4'} flex flex-wrap items-center gap-2`}>
-          <p role="alert" className="text-sm text-error">
-            Не удалось проверить сессию.
-          </p>
+          <Feedback tone="error">Не удалось проверить сессию.</Feedback>
           <Button
             variant="secondary"
             size="small"
@@ -283,9 +281,7 @@ export function UserRating({
         <div
           className={`${embedded ? '' : 'mt-4'} flex flex-wrap items-center justify-between gap-2`}
         >
-          <p className="text-sm text-danger" role="alert">
-            Не удалось загрузить вашу оценку.
-          </p>
+          <Feedback tone="error">Не удалось загрузить вашу оценку.</Feedback>
           <Button
             variant="secondary"
             size="small"
@@ -363,9 +359,9 @@ export function UserRating({
             )}
           </div>
           {mutation.isError && (
-            <p className="mt-2 text-sm text-danger" role="alert">
+            <Feedback tone="error" className="mt-2">
               {getMutationError(mutation.error)}
-            </p>
+            </Feedback>
           )}
         </div>
       )}

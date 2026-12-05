@@ -12,7 +12,7 @@ import {
   getSocialLoginDescription,
   parseSocialActionIntent,
 } from '@/features/social-access';
-import { Button, Input, parseInternalReturnTo } from '@/shared';
+import { Feedback, Button, Input, parseInternalReturnTo } from '@/shared';
 import { ApiClientError } from '@/shared/api';
 import { AuthFormLayout } from '@/widgets/auth-form-layout';
 import { useState, type ChangeEvent, type SubmitEvent } from 'react';
@@ -205,15 +205,11 @@ export function LoginPage({ homePath, registerPath, forgotPasswordPath }: LoginP
           Забыли пароль?
         </Link>
 
+        {submitError && <Feedback tone="error">{submitError}</Feedback>}
+
         <Button type="submit" size="large" className="w-full" disabled={isSubmitting}>
           {isSubmitting ? 'Входим…' : 'Войти'}
         </Button>
-
-        {submitError && (
-          <p role="alert" className="text-caption text-error">
-            {submitError}
-          </p>
-        )}
 
         {verificationEmail && (
           <ResendVerification key={verificationEmail} email={verificationEmail} />

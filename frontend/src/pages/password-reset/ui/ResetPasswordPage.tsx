@@ -7,7 +7,7 @@ import {
   type PasswordResetFormErrors,
   type PasswordResetFormFields,
 } from '@/features/auth-form';
-import { Button, Input } from '@/shared';
+import { Feedback, Button, Input } from '@/shared';
 import { ApiClientError } from '@/shared/api';
 import { AuthFormLayout } from '@/widgets/auth-form-layout';
 import { useEffect, useRef, useState, type ChangeEvent, type SubmitEvent } from 'react';
@@ -148,7 +148,7 @@ export function ResetPasswordPage({
       title={isComplete ? 'Пароль изменён' : 'Новый пароль'}
       description={
         isComplete
-          ? 'Все прежние сеансы завершены. Войдите снова с новым паролем.'
+          ? 'Все прежние сеансы завершены.'
           : 'Придумайте новый пароль для своего аккаунта.'
       }
       compactMobile
@@ -162,9 +162,7 @@ export function ResetPasswordPage({
       }
     >
       {isComplete ? (
-        <p role="status" className="text-body text-text-primary">
-          Новый пароль сохранён. Автоматический вход не выполнялся.
-        </p>
+        <Feedback tone="success">Теперь можно войти с новым паролем.</Feedback>
       ) : token ? (
         <form key={token} className="flex flex-col gap-2" noValidate onSubmit={handleSubmit}>
           <Input
@@ -194,21 +192,17 @@ export function ResetPasswordPage({
             onChange={(event) => handleFieldChange('passwordConfirmation', event)}
           />
 
+          {submitError && <Feedback tone="error">{submitError}</Feedback>}
+
           <Button type="submit" size="large" className="w-full" disabled={isSubmitting}>
             {isSubmitting ? 'Сохраняем…' : 'Сохранить пароль'}
           </Button>
-
-          {submitError && (
-            <p role="alert" className="text-caption text-error">
-              {submitError}
-            </p>
-          )}
         </form>
       ) : (
         <div className="flex flex-col gap-4">
-          <p role="alert" className="text-caption text-error">
-            {submitError ?? 'В ссылке нет корректного токена восстановления.'}
-          </p>
+          <Feedback tone="error">
+            {submitError ?? 'Ссылка для смены пароля недействительна. Запросите новую.'}
+          </Feedback>
           <Link
             to={requestPasswordResetPath}
             className="inline-flex min-h-11 items-center justify-center rounded-control border border-border bg-control px-4 text-sm font-semibold text-text-primary transition-colors duration-200 hover:border-text-secondary hover:bg-control-hover"

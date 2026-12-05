@@ -12,9 +12,12 @@ import { useAuth } from '@/entities/auth';
 import { PROFILE_AVATAR_ACCEPT, validateProfileAvatar } from '../model/profileAvatar';
 import { getProfileInitial } from '../model/profilePresentation';
 
+export type AvatarFeedback = { tone: 'error' | 'success'; text: string };
+
 type ProfileAvatarEditorProps = {
   accountKey: string;
   profile: PrivateProfile;
+  setMessage: (message: AvatarFeedback | null) => void;
 };
 
 function getAvatarError(error: unknown): string {
@@ -30,14 +33,13 @@ function getAvatarError(error: unknown): string {
   return 'Не удалось обновить аватар. Проверьте соединение и попробуйте снова.';
 }
 
-export function ProfileAvatarEditor({ accountKey, profile }: ProfileAvatarEditorProps) {
+export function ProfileAvatarEditor({ accountKey, profile, setMessage }: ProfileAvatarEditorProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
   const { refresh } = useAuth();
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [hasImageError, setHasImageError] = useState(false);
-  const [message, setMessage] = useState<{ tone: 'error' | 'success'; text: string } | null>(null);
   const [action, setAction] = useState<'upload' | 'delete' | null>(null);
 
   useEffect(() => {
@@ -196,17 +198,6 @@ export function ProfileAvatarEditor({ accountKey, profile }: ProfileAvatarEditor
           )
         )}
       </div>
-
-      <p
-        role={message?.tone === 'error' ? 'alert' : 'status'}
-        aria-live="polite"
-        className={[
-          'mt-1 min-h-0 text-caption',
-          message?.tone === 'error' ? 'text-error' : 'text-success',
-        ].join(' ')}
-      >
-        {message?.text}
-      </p>
     </div>
   );
 }

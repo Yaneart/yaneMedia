@@ -4,7 +4,7 @@ import { createReviewPath } from '@/app/router/routes';
 import { MediaLink, ResponsiveMediaPoster } from '@/entities/media';
 import type { OwnReviewSummary, ReviewSummary } from '@/entities/review';
 import { ReviewSpoiler } from '@/features/review-spoiler';
-import { StarIcon } from '@/shared';
+import { Feedback, StarIcon } from '@/shared';
 import { formatReviewDate } from '../model/profileActivityPresentation';
 
 export function PublicProfileReviewCard({ review }: { review: ReviewSummary | OwnReviewSummary }) {
@@ -52,15 +52,7 @@ export function PublicProfileReviewCard({ review }: { review: ReviewSummary | Ow
         </h3>
 
         {isModerationHidden && (
-          <div
-            role="status"
-            className="mt-3 rounded-control border border-watermark/30 bg-watermark/10 px-3 py-2"
-          >
-            <p className="text-sm font-semibold text-text-primary">Скрыта модерацией</p>
-            <p className="mt-1 text-caption text-text-secondary">
-              Этот материал виден только вам. Служебные данные не раскрываются.
-            </p>
-          </div>
+          <Feedback className="mt-3">Рецензия скрыта модерацией. Её видите только вы.</Feedback>
         )}
 
         {!isModerationHidden && (

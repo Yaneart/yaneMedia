@@ -31,6 +31,8 @@ import {
 } from '@/features/social-access';
 import { ReviewDiscussion } from '@/features/review-discussion';
 import {
+  Feedback,
+  ConfirmDialog,
   Button,
   CommentIcon,
   DeleteIcon,
@@ -219,7 +221,7 @@ function ReviewActions({ review }: { review: DisplayReview }) {
             <Button
               variant="bare"
               size="small"
-              className={`${reviewActionClassName} text-error hover:text-error`}
+              className={`${reviewActionClassName} text-error whitespace-nowrap hover:text-error`}
               onClick={() => setModerating(true)}
             >
               <ShieldIcon className="size-4" aria-hidden="true" />
@@ -257,63 +259,38 @@ function ReviewActions({ review }: { review: DisplayReview }) {
       </div>
 
       {moderating && (
-        <div className="mt-4 max-w-xl">
-          <ContentModerationForm
-            target={{ type: 'review', reviewId: review.reviewId }}
-            onCancel={() => setModerating(false)}
-            onSuccess={() => {
-              removeReviewFromSocialCache(queryClient, review.reviewId);
-              void invalidateAfterSocialMutation(queryClient, {
-                type: 'moderation',
-                targetId: review.reviewId,
-              });
-              void navigate(mediaPath(review), { replace: true });
-            }}
-          />
-        </div>
+        <ContentModerationForm
+          target={{ type: 'review', reviewId: review.reviewId }}
+          onCancel={() => setModerating(false)}
+          onSuccess={() => {
+            removeReviewFromSocialCache(queryClient, review.reviewId);
+            void invalidateAfterSocialMutation(queryClient, {
+              type: 'moderation',
+              targetId: review.reviewId,
+            });
+            void navigate(mediaPath(review), { replace: true });
+          }}
+        />
       )}
 
       {confirmingDelete && (
-        <div
-          role="alertdialog"
-          aria-labelledby="review-delete-title"
-          className="mt-4 rounded-control border border-error/40 bg-error/5 p-4"
-        >
-          <p id="review-delete-title" className="font-semibold text-text-primary">
-            Удалить рецензию?
-          </p>
-          <p className="mt-1 text-sm text-text-secondary">
-            Рецензию и её обсуждение нельзя будет восстановить. Ваша оценка произведения сохранится.
-          </p>
-          {deleteMutation.isError && (
-            <p role="alert" className="mt-2 text-sm text-error">
-              {
-                describeSocialAccessError(
+        <ConfirmDialog
+          title="Удалить рецензию?"
+          confirmLabel={deleteMutation.isPending ? 'Удаляем…' : 'Удалить навсегда'}
+          pending={deleteMutation.isPending}
+          error={
+            deleteMutation.isError
+              ? describeSocialAccessError(
                   deleteMutation.error,
                   'Не удалось удалить рецензию. Попробуйте снова.',
                 ).message
-              }
-            </p>
-          )}
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Button
-              size="small"
-              className="bg-error text-white"
-              disabled={deleteMutation.isPending}
-              onClick={() => deleteMutation.mutate()}
-            >
-              {deleteMutation.isPending ? 'Удаляем…' : 'Удалить навсегда'}
-            </Button>
-            <Button
-              variant="secondary"
-              size="small"
-              disabled={deleteMutation.isPending}
-              onClick={() => setConfirmingDelete(false)}
-            >
-              Отмена
-            </Button>
-          </div>
-        </div>
+              : undefined
+          }
+          onConfirm={() => deleteMutation.mutate()}
+          onCancel={() => setConfirmingDelete(false)}
+        >
+          Рецензию и её обсуждение нельзя будет восстановить. Ваша оценка произведения сохранится.
+        </ConfirmDialog>
       )}
     </div>
   );
@@ -327,7 +304,7 @@ function ReviewContent({ review }: { review: DisplayReview }) {
   return (
     <>
       <title>{`${review.title} — yaneMedia`}</title>
-      <section className="relative isolate mx-auto max-w-[1600px] overflow-hidden rounded-card border border-context-border bg-linear-to-br from-watermark/38 via-watermark/26 to-watermark/32 p-2 shadow-surface sm:p-3">
+      <section className="review-page-layout relative isolate mx-auto overflow-hidden rounded-card border border-context-border bg-linear-to-br from-watermark/38 via-watermark/26 to-watermark/32 p-2 shadow-surface sm:p-3">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
@@ -338,7 +315,7 @@ function ReviewContent({ review }: { review: DisplayReview }) {
           <div className="absolute inset-0 bg-linear-to-br from-transparent via-transparent to-watermark/8" />
         </div>
         <article className="relative z-10 space-y-3">
-          <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_18rem]">
+          <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_calc(var(--spacing)*72)]">
             <div className="min-w-0 rounded-card border border-context-border/80 bg-surface/40 p-4 sm:p-6 lg:p-8">
               <MediaLink
                 mediaRef={review.media.mediaRef}
@@ -381,15 +358,9 @@ function ReviewContent({ review }: { review: DisplayReview }) {
               </div>
 
               {isModerationHidden && (
-                <div
-                  role="status"
-                  className="mt-6 rounded-control border border-watermark/30 bg-watermark/10 px-4 py-3"
-                >
-                  <p className="font-semibold text-text-primary">Рецензия скрыта модерацией</p>
-                  <p className="mt-1 text-sm text-text-secondary">
-                    Её видите только вы. Служебные данные модерации не раскрываются.
-                  </p>
-                </div>
+                <Feedback className="mt-6">
+                  Рецензия скрыта модерацией. Её видите только вы.
+                </Feedback>
               )}
 
               <div className="mt-8">

@@ -1,10 +1,11 @@
-import type { FormEvent } from 'react';
+import { useId, type FormEvent } from 'react';
 import { Button } from '@/shared';
 
 export function TorrentManualForm({
   inputKind,
   magnet,
   pending,
+  inputError,
   onInputKindChange,
   onMagnetChange,
   onFileChange,
@@ -13,11 +14,13 @@ export function TorrentManualForm({
   inputKind: 'magnet' | 'file';
   magnet: string;
   pending: boolean;
+  inputError: string | null;
   onInputKindChange: (kind: 'magnet' | 'file') => void;
   onMagnetChange: (value: string) => void;
   onFileChange: (file: File | null) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
+  const errorId = useId();
   return (
     <details className="rounded-control border border-border p-3">
       <summary className="cursor-pointer font-semibold text-text-primary">Добавить вручную</summary>
@@ -52,6 +55,8 @@ export function TorrentManualForm({
             <span>Magnet-ссылка</span>
             <textarea
               rows={3}
+              aria-invalid={!!inputError}
+              aria-describedby={inputError ? errorId : undefined}
               value={magnet}
               onChange={(event) => {
                 onMagnetChange(event.target.value);
@@ -68,6 +73,8 @@ export function TorrentManualForm({
             <span>Файл .torrent (до 2 Мб)</span>
             <input
               type="file"
+              aria-invalid={!!inputError}
+              aria-describedby={inputError ? errorId : undefined}
               accept=".torrent,application/x-bittorrent"
               onChange={(event) => {
                 onFileChange(event.target.files?.[0] ?? null);
@@ -75,6 +82,11 @@ export function TorrentManualForm({
               className="block w-full text-sm font-normal"
             />
           </label>
+        )}
+        {inputError && (
+          <p id={errorId} role="alert" className="text-caption text-error">
+            {inputError}
+          </p>
         )}
         <Button type="submit" disabled={pending}>
           {pending ? 'Запускаем…' : 'Запустить'}

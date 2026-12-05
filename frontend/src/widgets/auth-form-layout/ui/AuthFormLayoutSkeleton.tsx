@@ -17,7 +17,7 @@ export function AuthFormLayoutSkeleton({ variant }: AuthFormLayoutSkeletonProps)
   return (
     <div
       aria-busy="true"
-      className="relative isolate flex min-h-dvh flex-col overflow-hidden bg-background"
+      className="relative isolate flex min-h-dvh flex-col overflow-hidden bg-background wide:wide-screen-scale"
     >
       <p role="status" className="sr-only">
         Загружаем форму
@@ -51,7 +51,7 @@ export function AuthFormLayoutSkeleton({ variant }: AuthFormLayoutSkeletonProps)
         <div
           aria-hidden="true"
           className={[
-            'm-auto grid w-full max-w-5xl overflow-hidden max-lg:relative',
+            'm-auto grid w-full max-w-5xl overflow-hidden max-lg:relative wide:max-w-[clamp(64rem,38vw,96rem)]',
             'rounded-card border border-watermark/40',
             'bg-surface-elevated shadow-surface',
             'lg:grid-cols-[minmax(0,1.05fr)_minmax(24rem,0.95fr)]',
@@ -69,7 +69,7 @@ export function AuthFormLayoutSkeleton({ variant }: AuthFormLayoutSkeletonProps)
               compactMobile ? 'py-6' : 'py-8',
             ].join(' ')}
           >
-            <div className="mx-auto w-full max-w-sm">
+            <div className="mx-auto w-full max-w-sm wide:max-w-96">
               <header className={compactMobile ? 'mb-6 sm:mb-8' : 'mb-8'}>
                 <Skeleton className="h-8 w-44 rounded-control" />
                 <Skeleton className="mt-3 h-5 w-64 max-w-full rounded-control" />

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useRef, type ComponentType } from 'react';
+import { useRef, useState, type ComponentType } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 
 import { createPublicProfilePath, routePaths } from '@/app/router/routes';
@@ -17,6 +17,7 @@ import {
   ArrowRightIcon,
   CommentIcon,
   ErrorState,
+  Feedback,
   FavoriteIcon,
   HistoryIcon,
   MailIcon,
@@ -29,7 +30,7 @@ import {
 } from '@/shared';
 import { getProfileCountHint, isGeneratedProfileHandle } from '../model/profilePresentation';
 import { PlaybackAdsSettings } from './PlaybackAdsSettings';
-import { ProfileAvatarEditor } from './ProfileAvatarEditor';
+import { ProfileAvatarEditor, type AvatarFeedback } from './ProfileAvatarEditor';
 import { ProfileEditForm } from './ProfileEditForm';
 
 type ProfileLink = {
@@ -131,12 +132,13 @@ function PrivateProfileView({
   profile: PrivateProfile;
   settings: import('@/entities/profile').ProfileSettings;
 }) {
+  const [avatarMessage, setAvatarMessage] = useState<AvatarFeedback | null>(null);
   const hasGeneratedHandle = isGeneratedProfileHandle(profile.handle);
   const headingRef = useRef<HTMLHeadingElement>(null);
   useRestoreSocialAction('profile', () => headingRef.current?.focus());
 
   return (
-    <section className="relative isolate mx-auto max-w-[1600px] overflow-hidden rounded-card border border-context-border bg-linear-to-br from-watermark/38 via-watermark/26 to-watermark/32 p-2 shadow-surface sm:p-3 wide:large-page-text wide:max-w-profile wide:p-4">
+    <section className="relative isolate profile-page-layout mx-auto overflow-hidden rounded-card border border-context-border bg-linear-to-br from-watermark/38 via-watermark/26 to-watermark/32 p-2 shadow-surface sm:p-3 wide:p-4">
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
         {profileWatermarks.map((className) => (
           <YaneMark key={className} className={`absolute ${className} text-watermark`} />
@@ -145,18 +147,24 @@ function PrivateProfileView({
       </div>
       <div className="relative z-10 space-y-4 wide:space-y-5">
         <header className="rounded-card border border-context-border/80 bg-surface/35 p-3 sm:p-4 wide:p-5">
-          <div className="grid items-center gap-4 sm:grid-cols-[160px_minmax(0,1fr)] lg:grid-cols-[160px_minmax(0,1fr)_auto] wide:grid-cols-[13rem_minmax(0,1fr)_auto] wide:gap-6">
-            <ProfileAvatarEditor accountKey={accountKey} profile={profile} />
+          <div className="grid items-center gap-4 sm:grid-cols-[160px_minmax(0,1fr)] lg:grid-cols-[160px_minmax(0,1fr)_auto] wide:grid-cols-[calc(var(--spacing)*52)_minmax(0,1fr)_auto] wide:gap-6">
+            <div className="grid gap-2">
+              <ProfileAvatarEditor
+                accountKey={accountKey}
+                profile={profile}
+                setMessage={setAvatarMessage}
+              />
+              {avatarMessage?.tone === 'success' && (
+                <Feedback tone="success" compact>
+                  {avatarMessage.text}
+                </Feedback>
+              )}
+            </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-pill border border-context-border bg-watermark/10 px-3 py-1 text-caption font-semibold tracking-wide text-accent-text uppercase">
                   yaneMedia · Личный кабинет
                 </span>
-                {profile.emailVerified && (
-                  <span className="rounded-pill bg-success/10 px-3 py-1 text-caption font-semibold text-success">
-                    Email подтверждён
-                  </span>
-                )}
               </div>
               <h1
                 ref={headingRef}
@@ -203,6 +211,11 @@ function PrivateProfileView({
                 className="size-4 transition-transform group-hover:translate-x-0.5"
               />
             </Link>
+            {avatarMessage?.tone === 'error' && (
+              <Feedback tone="error" className="sm:col-span-full">
+                {avatarMessage.text}
+              </Feedback>
+            )}
           </div>
         </header>
 
@@ -377,6 +390,7 @@ export function ProfilePage() {
 
   return (
     <PrivateProfileView
+      key={accountKey}
       accountKey={accountKey}
       canManagePlaybackAds={state.user.canManagePlaybackAds === true}
       profile={query.data}

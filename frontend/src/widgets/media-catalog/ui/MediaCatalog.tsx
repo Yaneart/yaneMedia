@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 
 import {
+  Feedback,
   Button,
   DownIcon,
   EmptyState,
@@ -296,16 +297,22 @@ export function MediaCatalog({ type, title, filters }: MediaCatalogProps) {
       </header>
 
       {!isResultsMode && catalogNotice && (
-        <div
-          role="status"
-          className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-card border border-context-border bg-surface-elevated px-4 py-3"
+        <Feedback
+          tone={hasRefreshError ? 'error' : 'info'}
+          className="mt-5"
+          actions={
+            <Button
+              size="small"
+              variant="secondary"
+              disabled={isFetching || isPaused}
+              onClick={retry}
+            >
+              {isFetching ? 'Обновляем…' : hasRefreshError ? 'Повторить' : 'Обновить'}
+            </Button>
+          }
         >
-          <p className="text-caption text-text-secondary">{catalogNotice}</p>
-
-          <Button size="small" variant="ghost" disabled={isFetching || isPaused} onClick={retry}>
-            {isFetching ? 'Обновляем…' : 'Обновить'}
-          </Button>
-        </div>
+          {catalogNotice}
+        </Feedback>
       )}
 
       {isResultsMode && (
@@ -331,18 +338,19 @@ export function MediaCatalog({ type, title, filters }: MediaCatalogProps) {
       )}
 
       {isResultsMode && searchNotice && (
-        <div
-          role={hasSearchRefreshError ? 'alert' : 'status'}
-          className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-card border border-context-border bg-surface-elevated px-4 py-3"
+        <Feedback
+          tone={hasSearchRefreshError ? 'error' : 'info'}
+          className="mb-5"
+          actions={
+            hasSearchRefreshError && (
+              <Button size="small" variant="secondary" onClick={retrySearch}>
+                Повторить
+              </Button>
+            )
+          }
         >
-          <p className="text-caption text-text-secondary">{searchNotice}</p>
-
-          {hasSearchRefreshError && (
-            <Button size="small" variant="ghost" onClick={retrySearch}>
-              Повторить
-            </Button>
-          )}
-        </div>
+          {searchNotice}
+        </Feedback>
       )}
 
       {isResultsMode ? (

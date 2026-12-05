@@ -1,9 +1,10 @@
-import { Button } from '@/shared';
+import { Feedback, Button } from '@/shared';
 
 export type LibraryDataNoticeProps = {
   partial: boolean;
   stale: boolean;
   refreshFailed?: boolean;
+  message?: string;
   onRetry: () => void;
 };
 
@@ -12,27 +13,29 @@ export function LibraryDataNotice({
   stale,
   refreshFailed = false,
   onRetry,
+  message,
 }: LibraryDataNoticeProps) {
   if (!partial && !stale && !refreshFailed) {
     return null;
   }
 
-  const message = refreshFailed
+  const defaultMessage = refreshFailed
     ? 'Не удалось обновить медиатеку. Показаны сохранённые данные.'
     : partial
       ? 'Часть сохранённых произведений временно недоступна. Показаны доступные данные.'
       : 'Показана сохранённая версия медиатеки. Данные могут обновиться позже.';
 
   return (
-    <div
-      role={refreshFailed ? 'alert' : 'status'}
-      className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-card border border-context-border bg-surface-elevated px-4 py-3"
+    <Feedback
+      tone={refreshFailed ? 'error' : 'info'}
+      className="mb-5"
+      actions={
+        <Button size="small" variant="secondary" onClick={onRetry}>
+          {refreshFailed ? 'Повторить' : 'Обновить'}
+        </Button>
+      }
     >
-      <p className="text-caption text-text-secondary">{message}</p>
-
-      <Button size="small" variant="ghost" onClick={onRetry}>
-        {refreshFailed ? 'Повторить' : 'Обновить'}
-      </Button>
-    </div>
+      {message ?? defaultMessage}
+    </Feedback>
   );
 }

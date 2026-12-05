@@ -1,6 +1,6 @@
 import { verifyEmail } from '@/entities/auth';
 import { ResendVerification, validateEmail } from '@/features/auth-form';
-import { Button, Input } from '@/shared';
+import { Feedback, Button, Input } from '@/shared';
 import { ApiClientError } from '@/shared/api';
 import { AuthFormLayout } from '@/widgets/auth-form-layout';
 import { useEffect, useState, type SubmitEvent } from 'react';
@@ -98,27 +98,21 @@ export function VerifyEmailPage({ homePath, loginPath }: VerifyEmailPageProps) {
     >
       <div className="flex flex-col gap-3">
         {isVerified ? (
-          <p role="status" className="text-text-primary">
-            Почта подтверждена. <span className="inline-block">Теперь можно войти.</span>
-          </p>
+          <Feedback tone="success">Почта подтверждена. Теперь можно войти.</Feedback>
         ) : (
           <>
             {!token && !error && (
-              <p role="alert" className="text-caption text-error">
-                В ссылке нет корректного токена. Откройте ссылку из письма.
-              </p>
+              <Feedback tone="error">
+                Ссылка для подтверждения почты недействительна. Запросите новую.
+              </Feedback>
             )}
+
+            {error && <Feedback tone="error">{error}</Feedback>}
 
             {token && (
               <Button type="button" disabled={isSubmitting} onClick={handleVerify}>
                 {isSubmitting ? 'Подтверждаем…' : 'Подтвердить email'}
               </Button>
-            )}
-
-            {error && (
-              <p role="alert" className="text-caption text-error">
-                {error}
-              </p>
             )}
 
             {!token && (

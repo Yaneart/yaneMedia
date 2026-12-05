@@ -1,9 +1,9 @@
 import { useMutation } from '@tanstack/react-query';
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import { moderateContent, type ReportTarget } from '@/entities/moderation';
 import { describeSocialAccessError } from '@/features/social-access';
-import { Button } from '@/shared';
+import { ConfirmDialog } from '@/shared';
 import {
   normalizeModerationDecision,
   validateModerationDecision,
@@ -17,6 +17,8 @@ type ContentModerationFormProps = {
 
 export function ContentModerationForm({ target, onCancel, onSuccess }: ContentModerationFormProps) {
   const id = useId();
+  const decisionRef = useRef<HTMLTextAreaElement>(null);
+  const subject = target.type === 'review' ? 'рецензию' : 'комментарий';
   const [decision, setDecision] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
   const mutation = useMutation({
@@ -25,69 +27,66 @@ export function ContentModerationForm({ target, onCancel, onSuccess }: ContentMo
     onSuccess,
   });
 
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const error = mutation.isError
+    ? describeSocialAccessError(mutation.error, 'Не удалось скрыть материал. Попробуйте снова.')
+        .message
+    : undefined;
+
+  const submit = () => {
+    if (mutation.isPending) return;
+
     const nextError = validateModerationDecision(decision);
     setValidationError(nextError);
-    if (!nextError && !mutation.isPending) mutation.mutate();
+    if (nextError) {
+      decisionRef.current?.focus();
+      return;
+    }
+    mutation.mutate();
   };
 
   return (
-    <form
-      onSubmit={submit}
-      className="w-full rounded-control border border-error/30 bg-error/5 p-4"
+    <ConfirmDialog
+      title={`Скрыть ${subject}?`}
+      confirmLabel={mutation.isPending ? 'Скрываем…' : `Скрыть ${subject}`}
+      pending={mutation.isPending}
+      error={error}
+      onCancel={onCancel}
+      onConfirm={submit}
+      fields={
+        <div className="mt-4">
+          <label htmlFor={id} className="block text-sm font-semibold text-text-primary">
+            Причина скрытия
+          </label>
+          <textarea
+            ref={decisionRef}
+            id={id}
+            rows={3}
+            maxLength={1000}
+            value={decision}
+            disabled={mutation.isPending}
+            aria-invalid={Boolean(validationError)}
+            aria-describedby={validationError ? `${id}-error` : undefined}
+            onChange={(event) => {
+              setDecision(event.target.value);
+              setValidationError(null);
+              mutation.reset();
+            }}
+            className={`mt-2 block w-full resize-y rounded-control border bg-surface px-3 py-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/20 ${validationError ? 'border-error' : 'border-border'}`}
+          />
+          <div className="mt-1 flex flex-wrap items-baseline justify-end gap-x-3 gap-y-1">
+            {validationError && (
+              <p id={`${id}-error`} role="alert" className="mr-auto text-caption text-error">
+                {validationError}
+              </p>
+            )}
+            <span className="text-caption text-text-secondary tabular-nums">
+              {Array.from(decision).length}/1000
+            </span>
+          </div>
+        </div>
+      }
     >
-      <label htmlFor={`${id}-decision`} className="text-sm font-semibold text-text-primary">
-        Служебное основание скрытия
-      </label>
-      <p className="mt-1 text-caption text-text-secondary">
-        Оно попадёт только в журнал модерации и не будет показано автору.
-      </p>
-      <textarea
-        id={`${id}-decision`}
-        autoFocus
-        rows={3}
-        maxLength={1000}
-        value={decision}
-        disabled={mutation.isPending}
-        onChange={(event) => {
-          setDecision(event.target.value);
-          setValidationError(null);
-          mutation.reset();
-        }}
-        className="mt-3 w-full resize-y rounded-control border border-border bg-surface px-3 py-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/20"
-      />
-      <p className="mt-1 text-right text-caption text-text-secondary">
-        {Array.from(decision).length}/1000
-      </p>
-      {(validationError || mutation.isError) && (
-        <p role="alert" className="mt-2 text-sm text-error">
-          {validationError ??
-            describeSocialAccessError(
-              mutation.error,
-              'Не удалось скрыть материал. Попробуйте снова.',
-            ).message}
-        </p>
-      )}
-      <div className="mt-4 flex flex-wrap gap-2">
-        <Button
-          type="submit"
-          size="small"
-          className="bg-error text-white"
-          disabled={mutation.isPending}
-        >
-          {mutation.isPending ? 'Скрываем…' : 'Скрыть материал'}
-        </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          size="small"
-          disabled={mutation.isPending}
-          onClick={onCancel}
-        >
-          Отмена
-        </Button>
-      </div>
-    </form>
+      Причина сохранится в журнале модерации. Она доступна только модераторам.
+    </ConfirmDialog>
   );
 }

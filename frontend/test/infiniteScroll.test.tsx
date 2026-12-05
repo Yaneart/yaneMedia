@@ -104,7 +104,7 @@ describe('InfiniteScroll', () => {
     rerender(view({ isFetchNextPageError: true }));
     expect(observers).toHaveLength(0);
     expect(getByRole('alert')).toBeTruthy();
-    fireEvent.click(getByRole('button', { name: 'Попробовать снова' }));
+    fireEvent.click(getByRole('button', { name: 'Повторить' }));
     expect(fetchNextPage).toHaveBeenCalledTimes(1);
     rerender(view({ hasNextPage: false }));
     expect(queryByRole('button')).toBeNull();

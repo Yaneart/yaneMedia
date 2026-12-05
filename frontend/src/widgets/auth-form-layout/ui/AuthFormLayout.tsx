@@ -24,7 +24,7 @@ export function AuthFormLayout({
   const titleId = useId();
 
   return (
-    <div className="relative isolate flex min-h-dvh flex-col overflow-hidden bg-background">
+    <div className="relative isolate flex min-h-dvh flex-col overflow-hidden bg-background wide:wide-screen-scale">
       <AuthFormBackdrop />
       <header className="relative z-20 shrink-0 pt-[env(safe-area-inset-top)]">
         <div
@@ -62,7 +62,7 @@ export function AuthFormLayout({
       >
         <div
           className={[
-            'm-auto grid w-full max-w-5xl overflow-hidden max-lg:relative',
+            'm-auto grid w-full max-w-5xl overflow-hidden max-lg:relative wide:max-w-[clamp(64rem,38vw,96rem)]',
             'rounded-card border border-watermark/40',
             'bg-surface-elevated shadow-surface',
             'lg:grid-cols-[minmax(0,1.05fr)_minmax(24rem,0.95fr)]',
@@ -83,7 +83,7 @@ export function AuthFormLayout({
               compactMobile ? 'py-6' : 'py-8',
             ].join(' ')}
           >
-            <div className="mx-auto w-full max-w-sm">
+            <div className="mx-auto w-full max-w-sm wide:max-w-96">
               <header className={compactMobile ? 'mb-6 sm:mb-8' : 'mb-8'}>
                 <h1
                   id={titleId}

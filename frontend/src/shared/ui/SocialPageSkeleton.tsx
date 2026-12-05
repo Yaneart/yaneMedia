@@ -15,7 +15,7 @@ export function SocialPageSkeleton({ variant }: SocialPageSkeletonProps) {
       <section
         aria-label="Загружаем страницу"
         aria-busy="true"
-        className="relative isolate mx-auto max-w-[1600px] overflow-hidden rounded-card border border-context-border bg-linear-to-br from-watermark/38 via-watermark/26 to-watermark/32 p-2 shadow-surface sm:p-3 wide:max-w-profile wide:p-4"
+        className="relative isolate profile-page-layout mx-auto overflow-hidden rounded-card border border-context-border bg-linear-to-br from-watermark/38 via-watermark/26 to-watermark/32 p-2 shadow-surface sm:p-3 wide:p-4"
       >
         <div
           aria-hidden="true"
@@ -28,7 +28,7 @@ export function SocialPageSkeleton({ variant }: SocialPageSkeletonProps) {
         </div>
         <div className="relative z-10 space-y-3 wide:space-y-5">
           <div className="rounded-card border border-context-border/80 bg-surface/35 p-3 sm:p-4 wide:p-5">
-            <div className="grid items-center gap-4 sm:grid-cols-[160px_minmax(0,1fr)] lg:grid-cols-[160px_minmax(0,1fr)_auto] wide:grid-cols-[13rem_minmax(0,1fr)_auto] wide:gap-6">
+            <div className="grid items-center gap-4 sm:grid-cols-[160px_minmax(0,1fr)] lg:grid-cols-[160px_minmax(0,1fr)_auto] wide:grid-cols-[calc(var(--spacing)*52)_minmax(0,1fr)_auto] wide:gap-6">
               <div>
                 <Skeleton className="mx-auto size-28 rounded-full wide:size-36" />
                 <Skeleton className="mt-3 h-9 rounded-control wide:h-11" />
@@ -93,7 +93,7 @@ export function SocialPageSkeleton({ variant }: SocialPageSkeletonProps) {
       <section
         aria-label="Загружаем страницу"
         aria-busy="true"
-        className="relative isolate mx-auto max-w-[1600px] overflow-hidden rounded-card border border-context-border bg-linear-to-br from-watermark/38 via-watermark/26 to-watermark/32 p-2 shadow-surface sm:p-3"
+        className="review-page-layout relative isolate mx-auto overflow-hidden rounded-card border border-context-border bg-linear-to-br from-watermark/38 via-watermark/26 to-watermark/32 p-2 shadow-surface sm:p-3"
       >
         <div
           aria-hidden="true"
@@ -104,7 +104,7 @@ export function SocialPageSkeleton({ variant }: SocialPageSkeletonProps) {
           <YaneMark className="absolute -right-12 top-[32rem] size-56 -rotate-[20deg] text-watermark opacity-[0.24]" />
         </div>
         <div className="relative z-10 space-y-3">
-          <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_18rem]">
+          <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_calc(var(--spacing)*72)]">
             <div className="rounded-card border border-context-border/80 bg-surface/40 p-4 sm:p-6 lg:p-8">
               <Skeleton className="h-4 w-56 rounded-pill" />
               <Skeleton className="mt-3 h-10 w-3/4 max-w-3xl rounded-control" />
@@ -139,7 +139,7 @@ export function SocialPageSkeleton({ variant }: SocialPageSkeletonProps) {
       <section
         aria-label="Загружаем страницу"
         aria-busy="true"
-        className="relative isolate mx-auto max-w-[1600px] overflow-hidden rounded-card border border-context-border bg-linear-to-br from-watermark/38 via-watermark/26 to-watermark/32 p-2 shadow-surface sm:p-3 wide:max-w-profile wide:p-4"
+        className="relative isolate profile-page-layout mx-auto overflow-hidden rounded-card border border-context-border bg-linear-to-br from-watermark/38 via-watermark/26 to-watermark/32 p-2 shadow-surface sm:p-3 wide:p-4"
       >
         <div
           aria-hidden="true"
@@ -150,7 +150,7 @@ export function SocialPageSkeleton({ variant }: SocialPageSkeletonProps) {
         </div>
         <div className="relative z-10 space-y-3 wide:space-y-5">
           <header className="rounded-card border border-context-border/80 bg-surface/35 p-3 sm:p-4 wide:p-5">
-            <div className="grid items-center gap-4 sm:grid-cols-[112px_minmax(0,1fr)] lg:grid-cols-[128px_minmax(0,1fr)_auto] wide:grid-cols-[9rem_minmax(0,1fr)_auto] wide:gap-6">
+            <div className="grid items-center gap-4 sm:grid-cols-[112px_minmax(0,1fr)] lg:grid-cols-[128px_minmax(0,1fr)_auto] wide:grid-cols-[calc(var(--spacing)*36)_minmax(0,1fr)_auto] wide:gap-6">
               <Skeleton className="mx-auto size-24 rounded-full sm:size-28 lg:size-32 wide:size-36" />
               <div className="min-w-0">
                 <Skeleton className="h-7 w-36 rounded-pill" />
