@@ -13,6 +13,10 @@ import {
 } from './platform/http/discovery-performance/discovery-performance';
 import { socialPerformanceMiddleware } from './platform/http/social-performance/social-performance';
 import { ReleasesService } from './media/releases/releases.service';
+import { MediaCatalogService } from './media/catalog/media-catalog.service';
+import { MediaService } from './media/media.service';
+import { ExternalArtworkService } from './media/assets/external-artwork.service';
+import { PublicSearchPages } from './seo/public-search-pages';
 
 export async function bootstrap(applicationModule: Type) {
   const app = await NestFactory.create(applicationModule);
@@ -22,6 +26,20 @@ export async function bootstrap(applicationModule: Type) {
   expressApplication.disable('etag');
 
   app.setGlobalPrefix('api/v1');
+
+  const searchTemplateUrl = configService.get<string>('SEO_TEMPLATE_URL');
+  if (searchTemplateUrl) {
+    const searchPages = new PublicSearchPages(
+      configService.getOrThrow<string>('FRONTEND_ORIGIN'),
+      searchTemplateUrl,
+      app.get(MediaCatalogService),
+      app.get(MediaService),
+      app.get(ReleasesService),
+      app.get(ExternalArtworkService),
+      app.get(AppLogger),
+    );
+    app.use(searchPages.handle.bind(searchPages));
+  }
 
   app.use(discoveryPerformanceMiddleware(app.get(AppLogger)));
   app.use(socialPerformanceMiddleware(app.get(AppLogger)));

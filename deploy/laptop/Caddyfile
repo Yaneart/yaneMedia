@@ -3,17 +3,42 @@
 }
 
 (yanemedia) {
+	root * /srv
+	encode zstd gzip
+
 	@api path /api/v1 /api/v1/*
 	handle @api {
+		header X-Robots-Tag "noindex"
 		reverse_proxy backend:3000
 	}
 
-	handle {
-		root * /srv
-		encode zstd gzip
-		try_files {path} /index.html
+	handle /index.html {
+		redir / 308
+	}
+
+	@indexnow path_regexp ^/[a-f0-9]{32}\.txt$
+	handle @indexnow {
+		root * /indexnow
+		header X-Robots-Tag "noindex"
 		file_server
 	}
+
+	@static path /assets/* /mascot/* /favicon.png /favicon1.png /manifest.webmanifest
+	handle @static {
+		file_server
+	}
+
+	handle {
+		reverse_proxy backend:3000
+	}
+}
+
+http://:8081 {
+	root * /srv
+	handle /index.html {
+		file_server
+	}
+	respond 404
 }
 
 http://:8080 {

@@ -9,6 +9,7 @@ services:
     environment:
       NODE_ENV: production
       FRONTEND_ORIGIN: https://yanemedia.online
+      SEO_TEMPLATE_URL: http://frontend:8081/index.html
       MEDIA_EGRESS_SOCKET: /run/media-egress/happ.sock
       MEDIA_EGRESS_DIRECT_SOCKET: /run/media-egress/direct.sock
     volumes:
@@ -77,6 +78,7 @@ services:
         COPY --from=build /tmp/companion-downloads.caddy /etc/caddy/conf.d/
     volumes:
       - ./deploy/laptop/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/laptop/run/indexnow:/indexnow:ro
       - laptop-caddy-data:/data
 
 volumes:

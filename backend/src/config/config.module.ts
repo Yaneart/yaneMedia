@@ -62,6 +62,9 @@ export const appConfigValidationSchema = Joi.object({
       return value;
     })
     .required(),
+  SEO_TEMPLATE_URL: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .optional(),
   TORRENT_STREAMING_ENABLED: Joi.boolean().truthy('true').falsy('false').default(false),
   TORRSERVER_BASE_URL: Joi.when('TORRENT_STREAMING_ENABLED', {
     is: true,

@@ -16,6 +16,7 @@ export function RouteAccessibility() {
   const { pathname } = useLocation();
   const navigationType = useNavigationType();
   const previousPathnameRef = useRef(pathname);
+  const documentPathnameRef = useRef(pathname);
   const keyboardNavigationRef = useRef(false);
   const skipLinkRef = useRef<HTMLAnchorElement>(null);
   const [mediaTitle, setMediaTitle] = useState<{ pathname: string; value: string } | null>(null);
@@ -150,9 +151,19 @@ export function RouteAccessibility() {
       ? `${mediaTitle.value} — yaneMedia`
       : getDocumentTitle(pathname);
 
+  useEffect(() => {
+    if (documentPathnameRef.current !== pathname) {
+      documentPathnameRef.current = pathname;
+      document.head.querySelectorAll('[data-route-seo]').forEach((tag) => tag.remove());
+    }
+
+    if (!document.head.querySelector('[data-route-seo]')) {
+      document.title = documentTitle;
+    }
+  }, [documentTitle, pathname]);
+
   return (
     <>
-      <title>{documentTitle}</title>
       <a
         ref={skipLinkRef}
         href={`#${mainContentId}`}
