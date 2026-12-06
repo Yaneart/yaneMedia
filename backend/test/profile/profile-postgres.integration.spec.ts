@@ -102,6 +102,45 @@ describePostgres('profile with PostgreSQL', () => {
     ).toHaveLength(1);
   });
 
+  it('counts changes independently and enforces the cap across concurrent edits', async () => {
+    const suffix = randomUUID().slice(0, 8);
+    const [user] = await drizzle(pool)
+      .insert(users)
+      .values({
+        handle: `limit_${suffix}`,
+        displayName: 'Original name',
+        email: `profile-limit-${suffix}@example.com`,
+        passwordHash: 'unused',
+      })
+      .returning();
+    userIds.push(user.id);
+
+    await expect(
+      repository.update(user.id, { displayName: user.displayName, handle: user.handle }),
+    ).resolves.toMatchObject({ displayNameChanges: 0, handleChanges: 0 });
+    const results = await Promise.allSettled(
+      ['First name', 'Second name', 'Third name'].map((displayName) =>
+        repository.update(user.id, { displayName }),
+      ),
+    );
+    const rejected = results.filter((result) => result.status === 'rejected');
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0].reason).toMatchObject({
+      response: { code: 'PROFILE_IDENTITY_CHANGE_LIMIT' },
+    });
+
+    await expect(
+      repository.update(user.id, { displayName: 'Another name', handle: `blocked_${suffix}` }),
+    ).rejects.toMatchObject({ response: { code: 'PROFILE_IDENTITY_CHANGE_LIMIT' } });
+    await expect(
+      repository.update(user.id, { handle: `fresh_${suffix}`, bio: 'Still editable' }),
+    ).resolves.toMatchObject({ displayNameChanges: 2, handleChanges: 1, bio: 'Still editable' });
+    await repository.update(user.id, { handle: `last_${suffix}` });
+    await expect(repository.update(user.id, { handle: `third_${suffix}` })).rejects.toMatchObject({
+      response: { code: 'PROFILE_IDENTITY_CHANGE_LIMIT' },
+    });
+  });
+
   it('serializes avatar replacement and detaches the current asset before cleanup', async () => {
     const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
     const [created] = await drizzle(pool)

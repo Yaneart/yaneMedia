@@ -1,3 +1,5 @@
+import type { ProfileIdentityRemaining } from '../../users/profile-identity';
+
 export class ProfileCountsDto {
   reviews!: number;
   comments!: number;
@@ -37,6 +39,7 @@ export class PrivateProfileDto {
   counts!: ProfileCountsDto;
   email!: string;
   emailVerified!: boolean;
+  remainingChanges!: ProfileIdentityRemaining;
 }
 
 export class ProfileSettingsDto {

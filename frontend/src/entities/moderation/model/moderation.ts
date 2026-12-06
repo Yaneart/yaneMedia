@@ -50,6 +50,30 @@ export interface ModerationPreview {
 }
 
 export type ProfileModerationField = 'avatar' | 'bio' | 'handle' | 'displayName';
+export type ProfileIdentityField = Extract<ProfileModerationField, 'handle' | 'displayName'>;
+
+export interface ProfileChangeRequest {
+  id: string;
+  field: ProfileIdentityField;
+  value: string;
+  status: 'open' | 'resolved' | 'rejected';
+  decision: string | null;
+  createdAt: string;
+}
+
+export type AdminProfileChangeRequest = Pick<
+  ProfileChangeRequest,
+  'id' | 'field' | 'value' | 'createdAt'
+> & { userId: string; reason: string; displayName: string; handle: string };
+
+export type ProfileIdentityAction = {
+  field: ProfileIdentityField;
+  requestId?: string;
+} & (
+  | { action: 'edit'; value: string }
+  | { action: 'grant'; attempts: 1 | 2 | 3 }
+  | { action: 'unlimited' | 'reject' }
+);
 
 export interface AdminUser {
   id: string;
@@ -59,6 +83,13 @@ export interface AdminUser {
   avatarUrl: string | null;
   role: 'user' | 'admin';
   postingRestrictedUntil: string | null;
+  bannedAt: string | null;
+  bannedUntil: string | null;
+}
+
+export interface AdminUserDetails extends AdminUser {
+  remainingChanges: Record<ProfileIdentityField, number | null>;
+  profileChangeRequests: (ProfileChangeRequest & { reason: string })[];
 }
 
 export interface ModerationEvent {

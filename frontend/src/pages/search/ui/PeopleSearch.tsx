@@ -1,21 +1,23 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import { createPublicProfilePath } from '@/app/router/routes';
-import { useMediaSearchDraft } from '@/entities/media';
-import { searchPublicProfiles } from '@/entities/profile';
-import { ErrorState, Feedback, LoadingState, ProfileIcon, SearchInput } from '@/shared';
+import {
+  ProfileSearchFeedback,
+  ProfileSearchField,
+  searchPublicProfiles,
+  useProfileSearchDraft,
+} from '@/entities/profile';
+import { ProfileIcon } from '@/shared';
 
 export function PeopleSearch() {
   const [params, setParams] = useSearchParams();
-  const urlQuery = (params.get('q') ?? '').trim().slice(0, 31);
-  const { searchValue, setSearchValue, isSearchDraftPending } = useMediaSearchDraft(urlQuery, (q) =>
+  const search = useProfileSearchDraft(params.get('q'), (q) =>
     setParams({ tab: 'people', ...(q ? { q } : {}) }, { replace: true }),
   );
-  const prefix = urlQuery.replace(/^@/, '').toLowerCase();
-  const valid = /^[a-z0-9_]{3,30}$/.test(prefix);
+  const { term, valid, isSearchDraftPending } = search;
   const query = useQuery({
-    queryKey: ['public-profile-search', prefix],
-    queryFn: ({ signal }) => searchPublicProfiles(prefix, signal),
+    queryKey: ['public-profile-search', term],
+    queryFn: ({ signal }) => searchPublicProfiles(term, signal),
     enabled: valid,
   });
 
@@ -27,32 +29,12 @@ export function PeopleSearch() {
       <h1 data-page-heading tabIndex={-1} className="text-2xl font-semibold text-text-primary">
         Поиск людей
       </h1>
-      <SearchInput
-        data-page-search
-        aria-label="Адрес профиля"
-        maxLength={31}
-        value={searchValue}
-        placeholder="Поиск по @адресу профиля"
-        onQueryChange={setSearchValue}
+      <ProfileSearchField {...search} />
+      <ProfileSearchFeedback
+        valid={valid}
+        isSearchDraftPending={isSearchDraftPending}
+        query={query}
       />
-      {!isSearchDraftPending && !valid && (
-        <p className="text-sm text-text-secondary">
-          Введите первые три символа адреса профиля или больше. Символ @ необязателен.
-        </p>
-      )}
-      {(isSearchDraftPending || (valid && query.isPending)) && (
-        <LoadingState label="Ищем профили…" />
-      )}
-      {valid && !isSearchDraftPending && query.isError && (
-        <ErrorState
-          variant="section"
-          title="Не удалось найти профили"
-          onRetry={() => void query.refetch()}
-        />
-      )}
-      {valid && !isSearchDraftPending && query.data?.length === 0 && (
-        <Feedback>Профили не найдены.</Feedback>
-      )}
       {valid && !isSearchDraftPending && !!query.data?.length && (
         <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
           {query.data.map((profile) => (

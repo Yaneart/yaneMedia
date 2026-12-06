@@ -1,12 +1,16 @@
 import { apiRequest } from '@/shared/api';
 import type {
   AdminReport,
+  AdminProfileChangeRequest,
   AdminUser,
+  AdminUserDetails,
   ModerationEvent,
   ModerationInboxData,
   ModerationPage,
   ModerationPreview,
   ProfileModerationField,
+  ProfileIdentityAction,
+  ProfileChangeRequest,
 } from '../model/moderation';
 
 function get<T>(path: string, params: URLSearchParams, signal?: AbortSignal) {
@@ -49,7 +53,7 @@ export function searchAdminUsers(query: string, signal?: AbortSignal) {
 }
 
 export function getAdminUser(userId: string, signal?: AbortSignal) {
-  return apiRequest<AdminUser>(`/admin/users/${encodeURIComponent(userId)}`, {
+  return apiRequest<AdminUserDetails>(`/admin/users/${encodeURIComponent(userId)}`, {
     credentials: 'include',
     signal,
   });
@@ -86,4 +90,45 @@ export function removeAdminProfileField(
   decision: string,
 ) {
   return post(`/admin/users/${encodeURIComponent(userId)}/profile-field`, { field, decision });
+}
+
+export function setAdminAccountBan(
+  userId: string,
+  banned: boolean,
+  decision: string,
+  days?: number,
+) {
+  return post(`/admin/users/${encodeURIComponent(userId)}/account-ban`, { banned, days, decision });
+}
+
+export function getProfileChangeRequests(signal?: AbortSignal) {
+  return apiRequest<ProfileChangeRequest[]>('/moderation/profile-change-requests', {
+    credentials: 'include',
+    signal,
+  });
+}
+
+export function requestProfileChange(
+  input: Pick<ProfileChangeRequest, 'field' | 'value'> & { reason: string },
+) {
+  return post('/moderation/profile-change-requests', input);
+}
+
+export function getAdminProfileChangeRequests(offset: number, signal?: AbortSignal) {
+  return get<ModerationPage<AdminProfileChangeRequest>>(
+    '/admin/profile-change-requests',
+    new URLSearchParams({ offset: String(offset) }),
+    signal,
+  );
+}
+
+export function decideProfileIdentity(
+  userId: string,
+  input: ProfileIdentityAction,
+  decision: string,
+) {
+  return post(`/admin/users/${encodeURIComponent(userId)}/profile-identity`, {
+    ...input,
+    decision,
+  });
 }

@@ -32,6 +32,7 @@ import {
   SocialPageSkeleton,
 } from '@/shared';
 import { HomePage } from '@/pages/home';
+import { AdminPageSkeleton } from '@/pages/admin/ui/AdminSkeletons';
 import { ReleasesPageSkeleton } from '@/pages/releases/ReleasesPageSkeleton';
 import { MediaCatalogSkeleton } from '@/widgets/media-catalog';
 import { LibraryPageSkeleton } from '@/widgets/library-page';
@@ -140,7 +141,7 @@ export const router = createBrowserRouter([
           },
           {
             path: routePaths.admin,
-            element: lazyRoute(<AdminPage />),
+            element: lazyRoute(<AdminPage />, <AdminPageSkeleton />),
           },
           {
             path: routePaths.profile,

@@ -28,6 +28,7 @@ import {
   AdminReportListQueryDto,
   AdminPageQueryDto,
   AdminUserIdDto,
+  AccountBanDto,
   PostingRestrictionDto,
   ProfileFieldModerationDto,
   type AdminReportCursorPageDto,
@@ -244,6 +245,20 @@ export class AdminWorkspaceController {
     @Body(strictValidation) dto: PostingRestrictionDto,
   ) {
     return this.workspace.setPostingRestriction(userId, user.id, dto);
+  }
+
+  @NoStore()
+  @Post('users/:userId/account-ban')
+  @HttpCode(204)
+  @Throttle({ default: SOCIAL_RATE_LIMITS.moderationWrite })
+  @UseGuards(CsrfGuard, ThrottlerGuard, StrictBodyFieldsGuard)
+  @StrictBodyFields('decision', 'banned', 'days')
+  setAccountBan(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param(strictValidation) { userId }: AdminUserIdDto,
+    @Body(strictValidation) dto: AccountBanDto,
+  ) {
+    return this.workspace.setAccountBan(userId, user.id, dto);
   }
 
   @NoStore()

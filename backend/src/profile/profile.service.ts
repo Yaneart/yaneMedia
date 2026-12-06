@@ -1,12 +1,6 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
-import { DrizzleQueryError } from 'drizzle-orm';
-import { DatabaseError } from 'pg';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { User } from '../users/entities/user.entity';
+import { remainingIdentityChanges } from '../users/profile-identity';
 import type { MediaSummaryDto } from '../media/dto/media-summary.dto';
 import { MediaCatalogService } from '../media/catalog/media-catalog.service';
 import { AppLogger } from '../platform/logging/app-logger';
@@ -24,6 +18,7 @@ import { ProfileRepository, type ProfileUpdate } from './profile.repository';
 import { ProfileAssetStore } from './profile-asset.store';
 import { isHandleAllowed, normalizeHandle } from '../users/handle';
 import { ProfileCollectionCursorService } from './profile-collection-cursor.service';
+import { rethrowProfileWriteError } from './profile-write-error';
 
 export type UploadedAvatar = {
   buffer: Buffer;
@@ -53,9 +48,7 @@ export class ProfileService {
   }
 
   async searchPublicProfiles(query: string) {
-    const prefix = normalizeHandle(query).replace(/^@/, '');
-    if (!/^[a-z0-9_]{3,30}$/.test(prefix)) return [];
-    return (await this.profileRepository.searchByHandle(prefix)).map(
+    return (await this.profileRepository.searchPublicProfiles(query)).map(
       ({ handle, displayName, avatarAssetId }) => ({
         handle,
         displayName,
@@ -256,21 +249,7 @@ export class ProfileService {
       if (!user) throw new Error('Authenticated user no longer exists');
       return user;
     } catch (error: unknown) {
-      const cause = error instanceof DrizzleQueryError ? error.cause : error;
-      if (
-        cause instanceof DatabaseError &&
-        cause.code === '23505' &&
-        cause.constraint === 'users_handle_unique'
-      ) {
-        throw new ConflictException({
-          code: 'HANDLE_TAKEN',
-          message: 'Этот handle уже занят',
-          details: {
-            fields: [{ path: 'handle', code: 'HANDLE_TAKEN', message: 'Этот handle уже занят' }],
-          },
-        });
-      }
-      throw error;
+      rethrowProfileWriteError(error);
     }
   }
 
@@ -349,6 +328,7 @@ function toPrivateProfile(
     },
     email: user.email,
     emailVerified: user.emailVerifiedAt !== null,
+    remainingChanges: remainingIdentityChanges(user),
   };
 }
 

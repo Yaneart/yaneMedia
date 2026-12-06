@@ -32,3 +32,6 @@ export type {
   UpdateProfilePayload,
   UpdateProfileSettingsPayload,
 } from './model/profile';
+export { useProfileSearchDraft } from './model/useProfileSearchDraft';
+export { ProfileSearchField } from './ui/ProfileSearchField';
+export { ProfileSearchFeedback } from './ui/ProfileSearchFeedback';

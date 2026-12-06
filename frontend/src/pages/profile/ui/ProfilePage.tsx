@@ -314,6 +314,8 @@ export function ProfilePage() {
   const query = useQuery({
     ...privateProfileQueryOptions(accountKey),
     enabled: state.status === 'authenticated',
+    refetchOnWindowFocus: 'always',
+    refetchOnMount: 'always',
   });
   const settingsQuery = useQuery({
     ...profileSettingsQueryOptions(accountKey),

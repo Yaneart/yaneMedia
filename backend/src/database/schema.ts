@@ -33,6 +33,7 @@ export {
   reportReason,
   reportStatus,
 } from '../moderation/entities/moderation.entity';
+export { profileChangeRequests } from '../moderation/entities/profile-change-request.entity';
 export {
   catalogRevisionStatus,
   catalogRevisions,

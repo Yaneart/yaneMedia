@@ -1,0 +1,6 @@
+[data-theme='light'] .admin-workspace {
+  --theme-surface: #faf9f6;
+  --theme-surface-elevated: #efeee9;
+  --theme-interactive-hover: #e9edf3;
+  --theme-context-border: rgb(23 79 150 / 18%);
+}

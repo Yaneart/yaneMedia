@@ -14,7 +14,7 @@ import {
   reportReasonLabels,
   profileFieldLabels,
 } from '@/entities/moderation/model/moderationPresentation';
-import { ArrowRightIcon, Button, CommentIcon, Feedback, LoadingState, ShieldIcon } from '@/shared';
+import { ArrowRightIcon, Button, CommentIcon, Feedback, ShieldIcon, Spinner } from '@/shared';
 import {
   adminLinkFocusClass,
   adminQueryKey,
@@ -24,6 +24,7 @@ import {
 import { API_BASE_URL } from '@/shared/api/apiConfig';
 import { AdminDecision, type AdminDecisionRequest } from './AdminDecision';
 import { AdminEmptyState } from './AdminEmptyState';
+import { AdminModerationSkeleton } from './AdminSkeletons';
 
 const statuses = {
   open: 'Открытые',
@@ -93,7 +94,7 @@ function TargetPreview({
       )}
       {preview.body && (
         <div className="max-h-60 overflow-auto rounded-control border border-context-border/70 bg-control/80 px-3 py-2.5">
-          <p className="max-w-prose whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-text-primary">
+          <p className="max-w-prose whitespace-pre-wrap wrap-anywhere text-base leading-relaxed text-text-primary">
             {preview.body}
           </p>
         </div>
@@ -140,6 +141,7 @@ function ReportGroup({
     first.target.type !== 'profile' &&
     first.preview &&
     first.preview.visibility !== 'deleted';
+  const showInlineHide = canHide && !useGroupAction;
   const hideAndClose = () =>
     decide({
       title: isHidden
@@ -154,18 +156,31 @@ function ReportGroup({
       run: (reason) => decideAdminReport(first.reportId, 'hide-and-resolve', reason),
     });
   return (
-    <article className="grid min-w-0 gap-x-5 gap-y-3 rounded-card border border-context-border/80 bg-surface/65 p-3 sm:p-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] wide:p-5">
+    <article className="grid min-w-0 gap-x-5 gap-y-3 rounded-card border border-context-border/80 bg-surface-elevated/45 p-3 sm:p-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] wide:p-5">
       <div className="min-w-0 space-y-2">
         {!first.preview && first.snapshot && (
           <p className="text-sm text-text-secondary">Материал на момент жалобы</p>
         )}
         <TargetPreview preview={preview} kind={first.target.type} />
+        {first.status === 'open' && first.target.type === 'profile' && first.preview && (
+          <Link
+            to={`${routePaths.admin}?${new URLSearchParams({
+              tab: 'users',
+              user: first.target.userId,
+              ...(first.target.field ? { field: first.target.field } : {}),
+            })}`}
+            className={`inline-flex min-h-11 w-fit items-center gap-1.5 rounded-control border border-context-border px-3 text-sm font-semibold text-accent-text hover:bg-interactive-hover ${adminLinkFocusClass}`}
+          >
+            К модерации профиля
+            <ArrowRightIcon aria-hidden="true" className="size-4" />
+          </Link>
+        )}
       </div>
-      <ul className="min-w-0 space-y-2.5">
+      <ul className="flex min-w-0 flex-col gap-2.5">
         {reports.map((report) => (
           <li
             key={report.reportId}
-            className="min-w-0 space-y-2 rounded-control border border-context-border/70 bg-surface-elevated/55 px-3 py-2.5"
+            className="flex min-w-0 flex-col gap-2 rounded-control border border-context-border/70 bg-surface-elevated/55 px-2.5 py-2.5 sm:px-3 xl:only:flex-1"
           >
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
               <p className="font-semibold text-text-primary">
@@ -177,12 +192,12 @@ function ReportGroup({
                   </span>
                 )}
               </p>
-              <time dateTime={report.createdAt} className="text-caption text-text-secondary">
+              <time dateTime={report.createdAt} className="text-sm text-text-secondary">
                 {formatModerationDate(report.createdAt)}
               </time>
             </div>
             {report.note && (
-              <p className="whitespace-pre-wrap break-words text-sm">{report.note}</p>
+              <p className="whitespace-pre-wrap wrap-anywhere text-base">{report.note}</p>
             )}
             {report.snapshot &&
               report.preview &&
@@ -201,7 +216,7 @@ function ReportGroup({
               )}
             {report.decision && (
               <div className="space-y-1 border-t border-context-border pt-2">
-                <p className="text-caption font-semibold text-text-secondary">
+                <p className="text-sm font-semibold text-text-secondary">
                   Решение
                   {report.decidedAt && (
                     <>
@@ -213,21 +228,24 @@ function ReportGroup({
                     </>
                   )}
                 </p>
-                <p className="whitespace-pre-wrap wrap-anywhere text-sm text-text-primary">
+                <p className="whitespace-pre-wrap wrap-anywhere text-base text-text-primary">
                   {report.decision}
                 </p>
               </div>
             )}
             {report.status === 'open' && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-1 [&>button]:min-h-10">
-                {canHide && !useGroupAction && (
-                  <Button size="small" onClick={hideAndClose}>
+              <div
+                className={`mt-auto grid gap-1 border-t border-context-border/70 pt-2 sm:gap-2 [&>button]:min-h-11 [&>button]:px-1 [&>button]:py-1 [&>button]:text-sm [&>button]:leading-tight ${showInlineHide ? 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(min-content,1fr)]' : 'grid-cols-2'}`}
+              >
+                {showInlineHide && (
+                  <Button size="custom" onClick={hideAndClose}>
                     {hideLabel}
                   </Button>
                 )}
                 <Button
-                  size="small"
-                  variant="ghost"
+                  size="custom"
+                  variant="secondary"
+                  aria-label="Закрыть жалобу"
                   onClick={() =>
                     decide({
                       title: 'Закрыть жалобу?',
@@ -239,10 +257,10 @@ function ReportGroup({
                     })
                   }
                 >
-                  Закрыть жалобу
+                  Закрыть
                 </Button>
                 <Button
-                  size="small"
+                  size="custom"
                   variant="ghost"
                   onClick={() =>
                     decide({
@@ -263,24 +281,11 @@ function ReportGroup({
         ))}
       </ul>
       {canHide && useGroupAction && (
-        <div className="border-t border-context-border/70 pt-3 lg:col-span-full">
-          <Button size="small" className="min-h-11" onClick={hideAndClose}>
+        <div className="border-t border-context-border/70 pt-3 xl:col-span-full">
+          <Button size="medium" className="min-h-11" onClick={hideAndClose}>
             {hideLabel}
           </Button>
         </div>
-      )}
-      {first.status === 'open' && first.target.type === 'profile' && first.preview && (
-        <Link
-          to={`${routePaths.admin}?${new URLSearchParams({
-            tab: 'users',
-            user: first.target.userId,
-            ...(first.target.field ? { field: first.target.field } : {}),
-          })}`}
-          className={`inline-flex min-h-11 w-fit items-center gap-1.5 rounded-control border border-context-border px-3 text-sm font-semibold text-accent-text hover:bg-interactive-hover lg:col-span-full ${adminLinkFocusClass}`}
-        >
-          К модерации профиля
-          <ArrowRightIcon aria-hidden="true" className="size-4" />
-        </Link>
       )}
     </article>
   );
@@ -342,7 +347,7 @@ export function AdminModeration({
           <div
             role="group"
             aria-label="Статус жалоб"
-            className="grid w-full grid-cols-3 gap-0.5 rounded-control border border-context-border bg-surface/50 p-1 sm:w-fit"
+            className="flex w-full flex-wrap gap-1 rounded-control border border-context-border bg-surface/50 p-1 sm:w-fit"
           >
             {Object.entries(statuses).map(([value, label]) => (
               <Button
@@ -350,7 +355,7 @@ export function AdminModeration({
                 size="custom"
                 variant="bare"
                 aria-pressed={status === value}
-                className="min-h-9 rounded-control px-1 text-xs text-text-secondary hover:bg-watermark/10 aria-pressed:bg-watermark/20 aria-pressed:text-accent-text sm:px-3 sm:text-sm"
+                className="min-h-11 flex-1 rounded-control px-2 text-sm text-text-secondary hover:bg-watermark/10 aria-pressed:bg-watermark/20 aria-pressed:text-accent-text sm:px-3"
                 onClick={() => {
                   if (status === value) return;
                   setNotice(null);
@@ -364,12 +369,12 @@ export function AdminModeration({
         )}
       </div>
       {notice?.status === status && <Feedback tone="success">{notice.text}</Feedback>}
-      {active.isPending && <LoadingState label="Загружаем…" />}
+      {active.isPending && <AdminModerationSkeleton mode={mode} />}
       {active.isError && (
         <Feedback
           tone="error"
           actions={
-            <Button size="small" variant="ghost" onClick={() => void active.refetch()}>
+            <Button size="medium" variant="ghost" onClick={() => void active.refetch()}>
               Повторить
             </Button>
           }
@@ -403,11 +408,11 @@ export function AdminModeration({
         : hiddenItems.map((preview) => (
             <article
               key={preview.id}
-              className="flex min-w-0 flex-col gap-3 rounded-card border border-context-border/80 bg-surface/65 p-3 sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:p-4"
+              className="flex min-w-0 flex-col gap-3 rounded-card border border-context-border/80 bg-surface-elevated/45 p-4 sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:p-4"
             >
               <TargetPreview preview={preview} kind={preview.kind} showVisibility={false} />
               <Button
-                size="small"
+                size="medium"
                 className="min-h-10 self-start"
                 onClick={() =>
                   decide({
@@ -434,12 +439,16 @@ export function AdminModeration({
           ))}
       {active.hasNextPage && (
         <Button
-          size="small"
+          size="medium"
           variant="secondary"
           disabled={active.isFetchingNextPage}
           onClick={() => void active.fetchNextPage()}
         >
-          {active.isFetchingNextPage ? 'Загружаем…' : 'Показать ещё'}
+          {active.isFetchingNextPage ? (
+            <Spinner size="small" label="Загружаем ещё записи" />
+          ) : (
+            'Показать ещё'
+          )}
         </Button>
       )}
       {decision && (

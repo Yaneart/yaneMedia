@@ -19,6 +19,7 @@ const profile: PrivateProfile = {
   counts: { ratings: 1, favorites: 2, reviews: 3, comments: 4 },
   email: 'owner@example.com',
   emailVerified: true,
+  remainingChanges: { displayName: 2, handle: 2 },
 };
 const settings: ProfileSettings = {
   ratingsVisibility: 'private',
@@ -68,6 +69,31 @@ describe('profile form', () => {
     expect(createProfileChanges(fields, profile, settings)).toEqual({
       profile: { displayName: 'Новое имя', handle: 'new_owner', bio: '' },
       settings: { favoritesVisibility: 'public' },
+    });
+  });
+
+  test('omits exhausted identity fields while saving other edits', () => {
+    const capped = { ...profile, remainingChanges: { displayName: 0, handle: 0 } };
+    const fields = createProfileFormFields(capped, settings);
+    fields.displayName = 'Другое имя';
+    fields.handle = 'another_owner';
+    fields.bio = '';
+
+    expect(createProfileChanges(fields, capped, settings)).toEqual({
+      profile: { bio: '' },
+      settings: {},
+    });
+  });
+
+  test('allows both identity fields with unlimited changes', () => {
+    const unlimited = { ...profile, remainingChanges: { displayName: null, handle: null } };
+    const fields = createProfileFormFields(unlimited, settings);
+    fields.displayName = 'Новое имя';
+    fields.handle = 'new_owner';
+
+    expect(createProfileChanges(fields, unlimited, settings).profile).toEqual({
+      displayName: 'Новое имя',
+      handle: 'new_owner',
     });
   });
 });

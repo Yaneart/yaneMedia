@@ -69,7 +69,7 @@ export function AdminDecision({
       }}
       fields={
         <div className="grid gap-2 pt-3">
-          <label htmlFor={id} className="text-sm font-semibold">
+          <label htmlFor={id} className="font-semibold">
             {request.authorCanSee ? 'Причина для пользователя' : 'Служебная причина'}
           </label>
           <textarea
@@ -87,7 +87,7 @@ export function AdminDecision({
               mutation.reset();
             }}
             disabled={mutation.isPending}
-            className="w-full resize-y rounded-control border border-border bg-surface p-2 text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="w-full resize-y rounded-control border border-border bg-surface p-3 text-base text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           />
           <p id={`${id}-hint`} className="text-sm text-text-secondary">
             {request.authorCanSee

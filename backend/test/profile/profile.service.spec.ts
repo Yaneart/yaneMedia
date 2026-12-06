@@ -18,6 +18,15 @@ describe('ProfileService', () => {
     avatarAssetId: null,
     ratingsPublic: false,
     favoritesPublic: true,
+    postingRestrictedUntil: null,
+    bannedAt: null,
+    bannedUntil: null,
+    displayNameChanges: 0,
+    handleChanges: 0,
+    displayNameChangeLimit: 2,
+    handleChangeLimit: 2,
+    profileChangesUnlimited: false,
+    role: 'user',
     email: 'artem@example.com',
     emailVerifiedAt: new Date('2026-09-05T10:00:00.000Z'),
     passwordHash: 'unused',
@@ -146,6 +155,7 @@ describe('ProfileService', () => {
       counts: { reviews: 2, comments: 4, ratings: 3, favorites: 12 },
       email: 'artem@example.com',
       emailVerified: true,
+      remainingChanges: { displayName: 2, handle: 2 },
     });
   });
 

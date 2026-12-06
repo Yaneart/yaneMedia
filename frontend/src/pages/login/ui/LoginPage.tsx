@@ -107,8 +107,12 @@ export function LoginPage({ homePath, registerPath, forgotPasswordPath }: LoginP
             setSubmitError('Неверный email или пароль.');
             break;
           case 403:
-            setSubmitError('Подтвердите email перед входом.');
-            setVerificationEmail(email);
+            if (error.code === 'ACCOUNT_BANNED') {
+              setSubmitError(error.message);
+            } else {
+              setSubmitError('Подтвердите email перед входом.');
+              setVerificationEmail(email);
+            }
             break;
           case 429:
             setSubmitError('Слишком много попыток. Подождите минуту и попробуйте снова.');

@@ -126,8 +126,16 @@ export function createProfileChanges(
   const handle = normalizeProfileHandle(fields.handle);
   const bio = normalizeProfileText(fields.bio);
 
-  if (displayName !== profile.displayName) profileChanges.displayName = displayName;
-  if (handle !== profile.handle) profileChanges.handle = handle;
+  if (
+    profile.remainingChanges.displayName !== 0 &&
+    fields.displayName !== profile.displayName &&
+    displayName !== profile.displayName
+  ) {
+    profileChanges.displayName = displayName;
+  }
+  if (profile.remainingChanges.handle !== 0 && handle !== profile.handle) {
+    profileChanges.handle = handle;
+  }
   if (bio !== profile.bio) profileChanges.bio = bio;
 
   const ratingsVisibility = fields.ratingsPublic ? 'public' : 'private';

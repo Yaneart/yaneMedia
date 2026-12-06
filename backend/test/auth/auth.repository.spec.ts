@@ -24,13 +24,22 @@ describe('AuthRepository', () => {
   });
 
   it('inserts the digest, user and expiry and maps the returned database row', async () => {
-    query.mockResolvedValue({
-      rows: [[data.tokenHash, data.userId, data.expiresAt.toISOString(), createdAt.toISOString()]],
-    });
+    query.mockImplementation((statement) =>
+      Promise.resolve({
+        rows: statement.text.includes('for share')
+          ? [[null]]
+          : [[data.tokenHash, data.userId, data.expiresAt.toISOString(), createdAt.toISOString()]],
+      }),
+    );
 
     await expect(repository.create(data)).resolves.toEqual({ ...data, createdAt });
-    expect(query).toHaveBeenCalledTimes(1);
-    const [statement, params] = query.mock.calls[0];
+    expect(query.mock.calls.map(([statement]) => statement.text)).toEqual([
+      'begin',
+      expect.stringContaining('for share'),
+      expect.stringContaining('insert into "sessions"'),
+      'commit',
+    ]);
+    const [statement, params] = query.mock.calls[2];
     expect(statement.text).toContain('insert into "sessions"');
     expect(statement.rowMode).toBe('array');
     expect(params).toEqual([data.tokenHash, data.userId, data.expiresAt.toISOString()]);
@@ -38,13 +47,18 @@ describe('AuthRepository', () => {
 
   it('fails when the database returns no inserted session', async () => {
     query.mockResolvedValue({ rows: [] });
+    query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [[null]] });
 
     await expect(repository.create(data)).rejects.toThrow('Не удалось создать сессию');
   });
 
   it('preserves the database failure as the Drizzle error cause', async () => {
     const error = new Error('Connection lost');
-    query.mockRejectedValue(error);
+    query.mockResolvedValue({ rows: [] });
+    query
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [[null]] })
+      .mockRejectedValueOnce(error);
 
     await expect(repository.create(data)).rejects.toMatchObject({ cause: error });
   });

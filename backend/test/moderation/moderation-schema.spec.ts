@@ -49,6 +49,12 @@ describe('moderation schema', () => {
       'posting_restrict',
       'posting_restore',
       'profile_field_remove',
+      'account_ban',
+      'account_unban',
+      'profile_identity_edit',
+      'profile_identity_grant',
+      'profile_identity_unlimited',
+      'profile_change_request_reject',
     ]);
     expect(getTableConfig(moderationEvents).columns.map(({ name }) => name)).toEqual([
       'id',

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { and, count, desc, eq, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
 import { reviewComments } from '../comments/entities/review-comment.entity';
@@ -7,6 +7,8 @@ import { favorites } from '../favorites/entities/favorite.entity';
 import { ratings } from '../ratings/entities/rating.entity';
 import { reviews } from '../reviews/entities/review.entity';
 import { users, type User } from '../users/entities/user.entity';
+import { remainingIdentityChanges } from '../users/profile-identity';
+import { profileSearch } from '../users/profile-search';
 import { profileAssets, type NewProfileAsset, type ProfileAsset } from './profile-asset.entity';
 
 export type ProfileUpdate = Partial<
@@ -65,7 +67,9 @@ export class ProfileRepository {
     return user;
   }
 
-  searchByHandle(prefix: string) {
+  searchPublicProfiles(query: string) {
+    const search = profileSearch(query);
+    if (!search) return [];
     return this.databaseService.db
       .select({
         handle: users.handle,
@@ -73,8 +77,8 @@ export class ProfileRepository {
         avatarAssetId: users.avatarAssetId,
       })
       .from(users)
-      .where(sql`starts_with(${users.handle}, ${prefix})`)
-      .orderBy(users.handle)
+      .where(search.where)
+      .orderBy(...search.orderBy)
       .limit(20);
   }
 
@@ -262,13 +266,46 @@ export class ProfileRepository {
   }
 
   async update(userId: string, changes: ProfileUpdate): Promise<User | undefined> {
-    const [user] = await this.databaseService.db
-      .update(users)
-      .set({ ...changes, updatedAt: new Date() })
-      .where(eq(users.id, userId))
-      .returning();
+    if (changes.displayName === undefined && changes.handle === undefined) {
+      const [user] = await this.databaseService.db
+        .update(users)
+        .set({ ...changes, updatedAt: new Date() })
+        .where(eq(users.id, userId))
+        .returning();
+      return user;
+    }
 
-    return user;
+    return this.databaseService.db.transaction(async (tx) => {
+      const [current] = await tx.select().from(users).where(eq(users.id, userId)).for('update');
+      if (!current) return undefined;
+
+      const nameChanged =
+        changes.displayName !== undefined && changes.displayName !== current.displayName;
+      const handleChanged = changes.handle !== undefined && changes.handle !== current.handle;
+      const remaining = remainingIdentityChanges(current);
+      if (
+        (nameChanged && remaining.displayName === 0) ||
+        (handleChanged && remaining.handle === 0)
+      ) {
+        throw new ConflictException({
+          code: 'PROFILE_IDENTITY_CHANGE_LIMIT',
+          message: 'Лимит изменений имени или адреса профиля исчерпан.',
+        });
+      }
+
+      const [user] = await tx
+        .update(users)
+        .set({
+          ...changes,
+          displayNameChanges:
+            current.displayNameChanges + Number(nameChanged && remaining.displayName !== null),
+          handleChanges: current.handleChanges + Number(handleChanged && remaining.handle !== null),
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, userId))
+        .returning();
+      return user;
+    });
   }
 
   async replaceAvatar(userId: string, asset: NewProfileAsset): Promise<AvatarChange | undefined> {

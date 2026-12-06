@@ -26,6 +26,7 @@ import {
   type ProfileFormFields,
   type ProfileTextField,
 } from '../model/profileForm';
+import { ProfileChangeRequests } from './ProfileChangeRequests';
 
 type ProfileEditFormProps = {
   accountKey: string;
@@ -79,9 +80,27 @@ function hasKeys(value: object): boolean {
 export function ProfileEditForm({ accountKey, profile, settings }: ProfileEditFormProps) {
   const queryClient = useQueryClient();
   const { state, setAuthenticated, refresh } = useAuth();
-  const [fields, setFields] = useState<ProfileFormFields>(() =>
+  const [draft, setFields] = useState<ProfileFormFields>(() =>
     createProfileFormFields(profile, settings),
   );
+  const [identity, setIdentity] = useState({
+    displayName: profile.displayName,
+    handle: profile.handle,
+  });
+  if (identity.displayName !== profile.displayName || identity.handle !== profile.handle) {
+    setIdentity({ displayName: profile.displayName, handle: profile.handle });
+    setFields((current) => ({
+      ...current,
+      ...(identity.displayName !== profile.displayName ? { displayName: profile.displayName } : {}),
+      ...(identity.handle !== profile.handle ? { handle: profile.handle } : {}),
+    }));
+  }
+  const { displayName: nameChanges, handle: handleChanges } = profile.remainingChanges;
+  const fields = {
+    ...draft,
+    displayName: nameChanges === 0 ? profile.displayName : draft.displayName,
+    handle: handleChanges === 0 ? profile.handle : draft.handle,
+  };
   const [formErrors, setFormErrors] = useState<ProfileFormErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
@@ -107,6 +126,8 @@ export function ProfileEditForm({ accountKey, profile, settings }: ProfileEditFo
 
     const form = event.currentTarget;
     const nextErrors = validateProfileForm(fields);
+    if (fields.displayName === profile.displayName) delete nextErrors.displayName;
+    if (fields.handle === profile.handle) delete nextErrors.handle;
     setFormErrors(nextErrors);
     setSubmitError(null);
     setSubmitSuccess(null);
@@ -167,6 +188,14 @@ export function ProfileEditForm({ accountKey, profile, settings }: ProfileEditFo
             'Этот адрес профиля уже занят',
         }));
         requestAnimationFrame(() => focusFirstInvalidField(form, ['handle']));
+      } else if (
+        error instanceof ApiClientError &&
+        error.code === 'PROFILE_IDENTITY_CHANGE_LIMIT'
+      ) {
+        setSubmitError(error.message);
+        await queryClient.invalidateQueries({
+          queryKey: socialQueryKeys.privateProfile(accountKey),
+        });
       } else if (error instanceof ApiClientError && error.code === 'VALIDATION_FAILED') {
         const serverErrors = Object.fromEntries(
           error.fields
@@ -232,10 +261,15 @@ export function ProfileEditForm({ accountKey, profile, settings }: ProfileEditFo
             value={fields.displayName}
             maxLength={PROFILE_DISPLAY_NAME_MAX_LENGTH}
             error={formErrors.displayName}
-            hint={`${PROFILE_DISPLAY_NAME_MIN_LENGTH}–${PROFILE_DISPLAY_NAME_MAX_LENGTH} символов`}
+            hint={
+              nameChanges === 0
+                ? 'Лимит изменений имени исчерпан'
+                : `${PROFILE_DISPLAY_NAME_MIN_LENGTH}–${PROFILE_DISPLAY_NAME_MAX_LENGTH} символов${nameChanges === null ? '' : `. Осталось изменений: ${nameChanges}`}`
+            }
             reserveMessageSpace
             className="wide:min-h-13"
             disabled={isSubmitting}
+            readOnly={nameChanges === 0}
             onChange={(event) => updateTextField('displayName', event.target.value)}
           />
           <Input
@@ -246,10 +280,15 @@ export function ProfileEditForm({ accountKey, profile, settings }: ProfileEditFo
             value={fields.handle}
             maxLength={PROFILE_HANDLE_MAX_LENGTH}
             error={formErrors.handle}
-            hint="Латинские буквы, цифры и _"
+            hint={
+              handleChanges === 0
+                ? 'Лимит изменений адреса исчерпан'
+                : `Латинские буквы, цифры и _${handleChanges === null ? '' : `. Осталось изменений: ${handleChanges}`}`
+            }
             reserveMessageSpace
             className="wide:min-h-13"
             disabled={isSubmitting}
+            readOnly={handleChanges === 0}
             onChange={(event) => updateTextField('handle', event.target.value)}
           />
         </div>
@@ -348,6 +387,9 @@ export function ProfileEditForm({ accountKey, profile, settings }: ProfileEditFo
           </Button>
         </div>
       </form>
+      {state.status === 'authenticated' && !state.user.canManagePlaybackAds && (
+        <ProfileChangeRequests accountKey={accountKey} profile={profile} />
+      )}
     </section>
   );
 }

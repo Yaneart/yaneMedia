@@ -38,6 +38,7 @@ describe('profile HTTP contract', () => {
     counts: { reviews: 0, comments: 0, ratings: 0, favorites: 2 },
     email: 'artem@example.com',
     emailVerified: true,
+    remainingChanges: { displayName: 2, handle: 2 },
   };
   const getProfile = jest.fn();
   const updateProfile = jest.fn();

@@ -16,6 +16,11 @@ import { ModerationService } from './moderation.service';
 import { ModerationWorkspaceRepository } from './moderation-workspace.repository';
 import { ReportCursorService } from './report-cursor.service';
 import { StrictReportTargetGuard } from './strict-report-target.guard';
+import {
+  AdminProfileChangeRequestsController,
+  ProfileChangeRequestsController,
+} from './profile-change-requests.controller';
+import { ProfileChangeRequestsRepository } from './profile-change-requests.repository';
 
 @Module({
   imports: [
@@ -29,11 +34,14 @@ import { StrictReportTargetGuard } from './strict-report-target.guard';
     AdminModerationController,
     AdminWorkspaceController,
     ModerationInboxController,
+    ProfileChangeRequestsController,
+    AdminProfileChangeRequestsController,
   ],
   providers: [
     ModerationRepository,
     ModerationService,
     ModerationWorkspaceRepository,
+    ProfileChangeRequestsRepository,
     ReportCursorService,
     StrictBodyFieldsGuard,
     StrictQueryFieldsGuard,
@@ -53,6 +61,8 @@ export class ModerationModule implements NestModule {
         AdminModerationController,
         AdminWorkspaceController,
         ModerationInboxController,
+        ProfileChangeRequestsController,
+        AdminProfileChangeRequestsController,
       );
   }
 }

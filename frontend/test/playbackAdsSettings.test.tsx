@@ -75,14 +75,12 @@ test('an administrator can order the MP4 clips, switch modes, and save timing', 
   await screen.findByLabelText('Ролик 1 · MP4');
   const report = within(await screen.findByRole('table', { name: 'Статистика роликов' }));
   const midroll = within(report.getByRole('cell', { name: 'Мидролл' }).closest('tr')!);
-  expect(midroll.getAllByRole('cell').map(({ textContent }) => textContent)).toEqual([
-    'Мидролл',
-    '1',
-    '3',
-    '2',
-    '1',
-    'Удалить',
-  ]);
+  expect(
+    midroll
+      .getAllByRole('cell')
+      .slice(1, -1)
+      .map((cell) => within(cell).getByText(/^\d+$/).textContent),
+  ).toEqual(['1', '3', '2', '1']);
   fireEvent.click(screen.getByRole('button', { name: 'Обновить статистику' }));
   await waitFor(() => expect(midroll.getAllByRole('cell', { name: '2' })).toHaveLength(2));
   fireEvent.click(screen.getByRole('button', { name: 'Добавить ссылку' }));

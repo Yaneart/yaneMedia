@@ -16,6 +16,11 @@ import {
 } from '../../src/moderation/moderation.controller';
 import { ModerationWorkspaceRepository } from '../../src/moderation/moderation-workspace.repository';
 import { ModerationService } from '../../src/moderation/moderation.service';
+import {
+  AdminProfileChangeRequestsController,
+  ProfileChangeRequestsController,
+} from '../../src/moderation/profile-change-requests.controller';
+import { ProfileChangeRequestsRepository } from '../../src/moderation/profile-change-requests.repository';
 import { StrictReportTargetGuard } from '../../src/moderation/strict-report-target.guard';
 import { ApiExceptionFilter } from '../../src/platform/http/api-error/api-exception/api-exception.filter';
 import { ApiResponseInterceptor } from '../../src/platform/http/api-response/api-response.interceptor';
@@ -46,6 +51,9 @@ describe('moderation HTTP contract', () => {
   const decideReport = jest.fn();
   const hideAndResolve = jest.fn();
   const setPostingRestriction = jest.fn();
+  const setAccountBan = jest.fn();
+  const createProfileChangeRequest = jest.fn();
+  const decideProfileIdentity = jest.fn();
   const searchUsers = jest.fn().mockResolvedValue([]);
   const getInbox = jest.fn().mockResolvedValue({ events: [], reports: [] });
   const findUserBySessionHash = jest.fn();
@@ -59,6 +67,8 @@ describe('moderation HTTP contract', () => {
         AdminModerationController,
         AdminWorkspaceController,
         ModerationInboxController,
+        ProfileChangeRequestsController,
+        AdminProfileChangeRequestsController,
       ],
       providers: [
         SessionGuard,
@@ -81,7 +91,15 @@ describe('moderation HTTP contract', () => {
         },
         {
           provide: ModerationWorkspaceRepository,
-          useValue: { setPostingRestriction, searchUsers, getInbox },
+          useValue: { setPostingRestriction, setAccountBan, searchUsers, getInbox },
+        },
+        {
+          provide: ProfileChangeRequestsRepository,
+          useValue: {
+            create: createProfileChangeRequest,
+            decide: decideProfileIdentity,
+            listOpen: jest.fn().mockResolvedValue([]),
+          },
         },
         {
           provide: AuthRepository,
@@ -129,6 +147,77 @@ describe('moderation HTTP contract', () => {
     Cookie: `${SESSION_COOKIE_NAME}=${token}`,
     'Content-Type': 'application/json',
     'X-YaneMedia-CSRF': '1',
+  });
+
+  it('requires an administrator and CSRF and validates both ban decisions', async () => {
+    const endpoint = `${baseUrl}/admin/users/${user.id}/account-ban`;
+    const submit = (banned: unknown, requestHeaders = headers()) =>
+      fetch(endpoint, {
+        method: 'POST',
+        headers: requestHeaders,
+        body: JSON.stringify({ banned, decision: 'Причина' }),
+      });
+
+    expect((await submit(true)).status).toBe(403);
+    findUserBySessionHash.mockResolvedValue({ ...user, role: 'admin' });
+    const withoutCsrf = headers();
+    delete (withoutCsrf as Partial<typeof withoutCsrf>)['X-YaneMedia-CSRF'];
+    expect((await submit(true, withoutCsrf)).status).toBe(403);
+    expect((await submit('false')).status).toBe(400);
+    expect(setAccountBan).not.toHaveBeenCalled();
+    for (const banned of [true, false]) {
+      expect((await submit(banned)).status).toBe(204);
+      expect(setAccountBan).toHaveBeenLastCalledWith(user.id, user.id, {
+        banned,
+        decision: 'Причина',
+      });
+    }
+    const submitDays = (days: number) =>
+      fetch(endpoint, {
+        method: 'POST',
+        headers: headers(),
+        body: JSON.stringify({ banned: true, decision: 'Причина', days }),
+      });
+    expect((await submitDays(2)).status).toBe(400);
+    expect((await submitDays(14)).status).toBe(204);
+    expect(setAccountBan).toHaveBeenLastCalledWith(user.id, user.id, {
+      banned: true,
+      decision: 'Причина',
+      days: 14,
+    });
+  });
+
+  it('limits request submission to the owner and identity decisions to administrators', async () => {
+    const ownerPath = '/moderation/profile-change-requests';
+    const adminPath = `/admin/users/${user.id}/profile-identity`;
+    const submit = (path: string, payload: object, requestHeaders = headers()) =>
+      fetch(baseUrl + path, {
+        method: 'POST',
+        headers: requestHeaders,
+        body: JSON.stringify(payload),
+      });
+    const body = { field: 'handle', value: 'new_handle', reason: 'Причина' };
+    const grant = { field: 'handle', action: 'grant', attempts: 2, decision: 'Одобрено' };
+    expect((await submit(ownerPath, body, { ...headers(), Cookie: '' })).status).toBe(401);
+    expect((await submit(ownerPath, { ...body, userId: user.id })).status).toBe(400);
+    expect((await submit(ownerPath, { ...body, field: 'bio' })).status).toBe(400);
+    expect((await submit(ownerPath, body)).status).toBe(204);
+    expect(createProfileChangeRequest).toHaveBeenCalledWith(user.id, body);
+    expect((await submit(adminPath, grant)).status).toBe(403);
+    expect(
+      (await fetch(baseUrl + '/admin/profile-change-requests', { headers: headers() })).status,
+    ).toBe(403);
+    findUserBySessionHash.mockResolvedValue({ ...user, role: 'admin' });
+    expect((await submit(adminPath, { ...grant, attempts: 4 })).status).toBe(400);
+    expect((await submit(adminPath, { ...grant, attempts: undefined })).status).toBe(400);
+    expect(
+      (await submit(adminPath, { field: 'handle', action: 'reject', decision: 'Отказ' })).status,
+    ).toBe(400);
+    expect((await submit(adminPath, grant)).status).toBe(204);
+    expect(decideProfileIdentity).toHaveBeenLastCalledWith(user.id, user.id, grant);
+    expect(
+      (await fetch(baseUrl + '/admin/profile-change-requests', { headers: headers() })).status,
+    ).toBe(200);
   });
 
   it('requires a session and CSRF, then returns only the public report receipt', async () => {

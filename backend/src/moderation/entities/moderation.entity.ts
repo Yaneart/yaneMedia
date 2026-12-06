@@ -37,6 +37,12 @@ export const moderationAction = pgEnum('moderation_action', [
   'posting_restrict',
   'posting_restore',
   'profile_field_remove',
+  'account_ban',
+  'account_unban',
+  'profile_identity_edit',
+  'profile_identity_grant',
+  'profile_identity_unlimited',
+  'profile_change_request_reject',
 ]);
 
 export const PROFILE_MODERATION_FIELDS = ['avatar', 'bio', 'handle', 'displayName'] as const;

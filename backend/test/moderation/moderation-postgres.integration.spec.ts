@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Client } from 'pg';
+import { AuthRepository } from '../../src/auth/auth.repository';
+import { sessions } from '../../src/auth/entities/session.entity';
+import { generateToken, hashToken } from '../../src/auth/token';
 import { reviewComments } from '../../src/comments/entities/review-comment.entity';
 import { ReviewCommentsRepository } from '../../src/comments/review-comments.repository';
 import type { DatabaseService } from '../../src/database/database.service';
@@ -9,6 +12,7 @@ import { mediaWorks } from '../../src/media/registry/media-registry.schema';
 import { contentReports, moderationEvents } from '../../src/moderation/entities/moderation.entity';
 import { ModerationRepository } from '../../src/moderation/moderation.repository';
 import { ModerationWorkspaceRepository } from '../../src/moderation/moderation-workspace.repository';
+import { ProfileChangeRequestsRepository } from '../../src/moderation/profile-change-requests.repository';
 import { MediaCommentsRepository } from '../../src/media-comments/media-comments.repository';
 import { ProfileRepository } from '../../src/profile/profile.repository';
 import { profileAssets } from '../../src/profile/profile-asset.entity';
@@ -258,6 +262,168 @@ describePostgres('reports and moderation with PostgreSQL', () => {
     expect(await workspace.listHidden(0)).toEqual([]);
   });
 
+  it('revokes sessions on ban and requires fresh sign-in after unban', async () => {
+    const database = { db: drizzle(client) } as unknown as DatabaseService;
+    const workspace = new ModerationWorkspaceRepository(database);
+    const auth = new AuthRepository(database);
+    const userId = userIds[1];
+    const adminId = userIds[2];
+    const session = () => ({
+      tokenHash: hashToken(generateToken()),
+      userId,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    const oldSessions = [await auth.create(session()), await auth.create(session())];
+
+    const ban = { banned: true, decision: 'Нарушение правил' };
+    await expect(workspace.setAccountBan(adminId, adminId, ban)).rejects.toMatchObject({
+      status: 409,
+    });
+    await workspace.setAccountBan(userId, adminId, ban);
+    await workspace.setAccountBan(userId, adminId, ban);
+    expect(await workspace.getUser(userId)).toMatchObject({ bannedAt: expect.any(Date) });
+    expect(
+      await database.db.select().from(sessions).where(eq(sessions.userId, userId)),
+    ).toHaveLength(0);
+    await expect(auth.create(session())).rejects.toMatchObject({
+      response: { code: 'ACCOUNT_BANNED' },
+    });
+
+    await workspace.setAccountBan(userId, adminId, { banned: false, decision: 'Бан снят' });
+    expect(await workspace.getUser(userId)).toMatchObject({ bannedAt: null });
+    const fresh = await auth.create(session());
+    await expect(auth.findUserBySessionHash(fresh.tokenHash)).resolves.toMatchObject({
+      id: userId,
+    });
+    for (const { tokenHash } of oldSessions) {
+      await expect(auth.findUserBySessionHash(tokenHash)).resolves.toBeUndefined();
+    }
+    const events = await workspace.listEvents(0, userId);
+    expect(events.map(({ action }) => action).sort()).toEqual(['account_ban', 'account_unban']);
+  });
+
+  it('allows a fresh sign-in after a timed ban expires without reviving the old session', async () => {
+    const database = { db: drizzle(client) } as unknown as DatabaseService;
+    const workspace = new ModerationWorkspaceRepository(database);
+    const auth = new AuthRepository(database);
+    const userId = userIds[1];
+    const session = () => ({
+      tokenHash: hashToken(generateToken()),
+      userId,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    const old = await auth.create(session());
+    await workspace.setAccountBan(userId, userIds[2], { banned: true, days: 3, decision: 'Пауза' });
+    const banned = await workspace.getUser(userId);
+    expect(banned.bannedUntil!.getTime() - banned.bannedAt!.getTime()).toBe(3 * 86_400_000);
+    await expect(auth.create(session())).rejects.toMatchObject({
+      response: { code: 'ACCOUNT_BANNED' },
+    });
+    await database.db
+      .update(users)
+      .set({ bannedUntil: new Date(Date.now() - 1) })
+      .where(eq(users.id, userId));
+    const fresh = await auth.create(session());
+    await expect(auth.findUserBySessionHash(fresh.tokenHash)).resolves.toMatchObject({
+      id: userId,
+    });
+    await expect(auth.findUserBySessionHash(old.tokenHash)).resolves.toBeUndefined();
+  });
+
+  it('processes profile requests with independent grants, manual edits and account-wide unlimited changes', async () => {
+    const database = { db: drizzle(client) } as unknown as DatabaseService;
+    const requests = new ProfileChangeRequestsRepository(database);
+    const profiles = new ProfileRepository(database);
+    const workspace = new ModerationWorkspaceRepository(database);
+    const userId = userIds[1];
+    const adminId = userIds[2];
+    const name = {
+      field: 'displayName',
+      value: 'Проверка имени',
+      reason: 'Прошу изменить имя',
+    } as const;
+    const handle = {
+      field: 'handle',
+      value: `edited_${randomUUID().slice(0, 8)}`,
+      reason: 'Прошу изменить ID',
+    } as const;
+    await expect(requests.create(userId, name)).rejects.toMatchObject({ status: 409 });
+    await database.db
+      .update(users)
+      .set({ displayNameChanges: 2, handleChanges: 2 })
+      .where(eq(users.id, userId));
+    await requests.create(userId, name);
+    await requests.create(userId, handle);
+    await expect(requests.create(userId, name)).rejects.toMatchObject({ status: 409 });
+    const own = await requests.listForUser(userId);
+    const nameRequest = own.find((item) => item.field === 'displayName')!;
+    const handleRequest = own.find((item) => item.field === 'handle')!;
+    expect(await requests.listOpen(0, 20)).toHaveLength(2);
+    expect(await requests.listForUser(adminId)).toEqual([]);
+
+    const grant = {
+      field: 'displayName',
+      action: 'grant',
+      attempts: 2,
+      requestId: nameRequest.id,
+      decision: 'Две смены',
+    } as const;
+    await requests.decide(userId, adminId, grant);
+    await expect(requests.decide(userId, adminId, grant)).rejects.toMatchObject({ status: 409 });
+    expect((await workspace.getUser(userId)).remainingChanges).toEqual({
+      displayName: 2,
+      handle: 0,
+    });
+
+    const edit = {
+      field: 'handle',
+      action: 'edit',
+      requestId: handleRequest.id,
+      decision: 'Одобрено',
+    } as const;
+    const occupied = (await workspace.getUser(adminId)).handle;
+    await expect(
+      requests.decide(userId, adminId, { ...edit, value: occupied }),
+    ).rejects.toMatchObject({
+      response: { code: 'HANDLE_TAKEN' },
+    });
+    expect((await requests.listOpen(0, 20)).map(({ id }) => id)).toEqual([handleRequest.id]);
+    await requests.decide(userId, adminId, { ...edit, value: handle.value });
+    expect(await workspace.getUser(userId)).toMatchObject({
+      handle: handle.value,
+      remainingChanges: { displayName: 2, handle: 0 },
+      profileChangeRequests: [],
+    });
+    await requests.create(userId, { ...handle, value: `${handle.value}_new` });
+    const [pending] = await requests.listOpen(0, 20);
+    await requests.decide(userId, adminId, {
+      field: 'handle',
+      action: 'unlimited',
+      requestId: pending.id,
+      decision: 'Без лимита',
+    });
+    expect((await workspace.getUser(userId)).remainingChanges).toEqual({
+      displayName: null,
+      handle: null,
+    });
+    expect((await workspace.getUser(adminId)).remainingChanges).toEqual({
+      displayName: null,
+      handle: null,
+    });
+    for (const [id, prefix] of [
+      [adminId, 'admin'],
+      [userId, 'user'],
+    ]) {
+      for (const i of [1, 2, 3]) {
+        await profiles.update(id, {
+          displayName: `${prefix} unlimited ${i}`,
+          handle: `${prefix}_${handle.value}_${i}`,
+        });
+      }
+    }
+    expect(await requests.listOpen(0, 20)).toEqual([]);
+  });
+
   it('restricts writes across publication types and moderates a profile without exposing private data', async () => {
     const database = { db: drizzle(client) } as unknown as DatabaseService;
     const workspace = new ModerationWorkspaceRepository(database);
@@ -285,7 +451,7 @@ describePostgres('reports and moderation with PostgreSQL', () => {
         .set({ bio: 'Original bio', avatarAssetId: assetId })
         .where(eq(users.id, userId))
         .returning();
-      expect(await profiles.searchByHandle(user.handle.slice(0, -2))).toEqual([
+      expect(await profiles.searchPublicProfiles(`@${user.handle.slice(0, -2)}`)).toEqual([
         { handle: user.handle, displayName: user.displayName, avatarAssetId: assetId },
       ]);
       const receipt = await reports.createReport({

@@ -16,6 +16,15 @@ describe('ProfileRepository', () => {
     avatarAssetId: null,
     ratingsPublic: false,
     favoritesPublic: false,
+    postingRestrictedUntil: null,
+    bannedAt: null,
+    bannedUntil: null,
+    displayNameChanges: 0,
+    handleChanges: 0,
+    displayNameChangeLimit: 2,
+    handleChangeLimit: 2,
+    profileChangesUnlimited: false,
+    role: 'user',
     email: 'artem@example.com',
     emailVerifiedAt: null,
     passwordHash: 'unused',
@@ -170,7 +179,13 @@ describe('ProfileRepository', () => {
       return { where };
     });
     const update = jest.fn().mockReturnValue({ set });
-    const repository = new ProfileRepository({ db: { update } } as unknown as DatabaseService);
+    const lock = jest.fn().mockResolvedValue([user]);
+    const select = jest.fn().mockReturnValue({
+      from: () => ({ where: () => ({ for: lock }) }),
+    });
+    const transaction = (run: (tx: { select: typeof select; update: typeof update }) => unknown) =>
+      run({ select, update });
+    const repository = new ProfileRepository({ db: { transaction } } as unknown as DatabaseService);
 
     await expect(
       repository.update(user.id, {
@@ -179,12 +194,15 @@ describe('ProfileRepository', () => {
         bio: 'Описание',
       }),
     ).resolves.toMatchObject({ handle: 'new_handle' });
+    expect(lock).toHaveBeenCalledWith('update');
     expect(update).toHaveBeenCalledTimes(1);
     expect(update).toHaveBeenCalledWith(users);
     expect(storedChanges).toMatchObject({
       displayName: 'Новое имя',
       handle: 'new_handle',
       bio: 'Описание',
+      displayNameChanges: 1,
+      handleChanges: 1,
     });
     expect(storedChanges?.updatedAt).toBeInstanceOf(Date);
     expect(where).toHaveBeenCalledTimes(1);

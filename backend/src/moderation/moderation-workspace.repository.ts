@@ -2,11 +2,19 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { alias } from 'drizzle-orm/pg-core';
+import { revokeUserSessions } from '../auth/auth.repository';
 import { DatabaseService } from '../database/database.service';
-import { createInitialHandle, normalizeHandle } from '../users/handle';
+import { createInitialHandle } from '../users/handle';
 import { users } from '../users/entities/user.entity';
-import type { ProfileFieldModerationDto, PostingRestrictionDto } from './dto/moderation.dto';
+import { remainingIdentityChanges } from '../users/profile-identity';
+import { profileSearch } from '../users/profile-search';
+import type {
+  AccountBanDto,
+  ProfileFieldModerationDto,
+  PostingRestrictionDto,
+} from './dto/moderation.dto';
 import { contentReports, moderationEvents } from './entities/moderation.entity';
+import { profileChangeRequests } from './entities/profile-change-request.entity';
 import { readTargets, type ModerationTransaction } from './moderation-targets';
 
 export const MODERATION_PAGE_SIZE = 20;
@@ -21,6 +29,8 @@ const userSummary = {
     then '/api/v1/profile-assets/avatar_' || ${users.avatarAssetId} || '.webp' end`,
   role: users.role,
   postingRestrictedUntil: users.postingRestrictedUntil,
+  bannedAt: users.bannedAt,
+  bannedUntil: users.bannedUntil,
 };
 const publicActions = [
   'review_hide',
@@ -30,6 +40,12 @@ const publicActions = [
   'posting_restrict',
   'posting_restore',
   'profile_field_remove',
+  'account_ban',
+  'account_unban',
+  'profile_identity_edit',
+  'profile_identity_grant',
+  'profile_identity_unlimited',
+  'profile_change_request_reject',
 ] as const;
 
 @Injectable()
@@ -77,23 +93,44 @@ export class ModerationWorkspaceRepository {
   }
 
   searchUsers(query: string) {
-    const prefix = normalizeHandle(query).replace(/^@/, '');
-    if (!/^[a-z0-9_]{3,30}$/.test(prefix)) return [];
+    const search = profileSearch(query);
+    if (!search) return [];
     return this.database.db
       .select(userSummary)
       .from(users)
-      .where(sql`starts_with(${users.handle}, ${prefix})`)
-      .orderBy(users.handle)
+      .where(search.where)
+      .orderBy(...search.orderBy)
       .limit(MODERATION_PAGE_SIZE);
   }
 
   async getUser(userId: string) {
     const [user] = await this.database.db
-      .select(userSummary)
+      .select({
+        ...userSummary,
+        identity: {
+          profileChangesUnlimited: users.profileChangesUnlimited,
+          displayNameChanges: users.displayNameChanges,
+          handleChanges: users.handleChanges,
+          displayNameChangeLimit: users.displayNameChangeLimit,
+          handleChangeLimit: users.handleChangeLimit,
+        },
+      })
       .from(users)
       .where(eq(users.id, userId));
     if (!user) throw new NotFoundException('Пользователь не найден');
-    return user;
+    const requests = await this.database.db
+      .select()
+      .from(profileChangeRequests)
+      .where(
+        and(eq(profileChangeRequests.userId, userId), eq(profileChangeRequests.status, 'open')),
+      )
+      .orderBy(desc(profileChangeRequests.createdAt), desc(profileChangeRequests.id));
+    const { identity, ...summary } = user;
+    return {
+      ...summary,
+      remainingChanges: remainingIdentityChanges({ ...identity, role: user.role }),
+      profileChangeRequests: requests,
+    };
   }
 
   setPostingRestriction(userId: string, administratorUserId: string, input: PostingRestrictionDto) {
@@ -110,6 +147,34 @@ export class ModerationWorkspaceRepository {
         entityId: userId,
         decision: input.decision,
         action: until ? 'posting_restrict' : 'posting_restore',
+        detail: until?.toISOString(),
+      });
+    });
+  }
+
+  setAccountBan(userId: string, administratorUserId: string, input: AccountBanDto) {
+    return this.database.db.transaction(async (tx) => {
+      const user = await lockModeratedUser(tx, userId);
+      const now = new Date();
+      const active = user.bannedAt && (!user.bannedUntil || user.bannedUntil > now);
+      if (
+        (!active && !input.banned) ||
+        (active && !user.bannedUntil && input.banned && !input.days)
+      )
+        return;
+      const until =
+        input.banned && input.days ? new Date(now.getTime() + input.days * 86_400_000) : null;
+      await tx
+        .update(users)
+        .set({ bannedAt: input.banned ? now : null, bannedUntil: until })
+        .where(eq(users.id, userId));
+      if (input.banned) await revokeUserSessions(tx, userId, now);
+      await tx.insert(moderationEvents).values({
+        administratorUserId,
+        subjectUserId: userId,
+        entityId: userId,
+        decision: input.decision,
+        action: input.banned ? 'account_ban' : 'account_unban',
         detail: until?.toISOString(),
       });
     });
@@ -192,6 +257,8 @@ async function lockModeratedUser(tx: ModerationTransaction, id: string) {
     .select({
       role: users.role,
       postingRestrictedUntil: users.postingRestrictedUntil,
+      bannedAt: users.bannedAt,
+      bannedUntil: users.bannedUntil,
       avatarAssetId: users.avatarAssetId,
       bio: users.bio,
       displayName: users.displayName,

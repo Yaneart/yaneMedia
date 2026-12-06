@@ -30,6 +30,12 @@ export const moderationActionLabels: Record<string, string> = {
   posting_restrict: 'Публикации ограничены',
   posting_restore: 'Ограничение снято',
   profile_field_remove: 'Поле профиля изменено',
+  account_ban: 'Аккаунт заблокирован',
+  account_unban: 'Аккаунт разблокирован',
+  profile_identity_edit: 'Данные профиля обновлены',
+  profile_identity_grant: 'Выданы дополнительные смены',
+  profile_identity_unlimited: 'Лимит смены имени и ID снят',
+  profile_change_request_reject: 'Заявка на смену данных отклонена',
 };
 
 const dateFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
@@ -38,9 +44,12 @@ export function formatModerationDate(value: string) {
 }
 
 export function formatModerationDetail(action: string, detail: string | null) {
+  if (action === 'account_ban') return detail ? `До ${formatModerationDate(detail)}` : 'Навсегда';
   if (!detail) return '';
   if (action === 'posting_restrict') return `До ${formatModerationDate(detail)}`;
   if (action === 'profile_field_remove')
     return profileFieldLabels[detail as ProfileModerationField] ?? '';
+  if (action.startsWith('profile_identity_') || action === 'profile_change_request_reject')
+    return detail;
   return '';
 }

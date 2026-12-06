@@ -30,6 +30,7 @@ export type PrivateProfile = Omit<PublicProfile, 'counts'> & {
   counts: ProfileCounts;
   email: string;
   emailVerified: boolean;
+  remainingChanges: { displayName: number | null; handle: number | null };
 };
 
 export type ProfileSettings = {

@@ -22,6 +22,7 @@ const profile: PrivateProfile = {
   counts: { ratings: 1, favorites: 2, reviews: 3, comments: 4 },
   email: 'owner@example.com',
   emailVerified: true,
+  remainingChanges: { displayName: 2, handle: 2 },
 };
 
 describe('profile avatar', () => {

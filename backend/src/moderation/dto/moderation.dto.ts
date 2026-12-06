@@ -1,5 +1,6 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsIn,
   IsUUID,
   IsInt,
@@ -166,12 +167,21 @@ export class PostingRestrictionDto extends ModerationDecisionDto {
   days!: number;
 }
 
+export class AccountBanDto extends ModerationDecisionDto {
+  @IsBoolean()
+  banned!: boolean;
+
+  @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
+  @IsIn([1, 3, 7, 14, 30, 90])
+  days?: number;
+}
+
 export class ProfileFieldModerationDto extends ModerationDecisionDto {
   @IsIn(PROFILE_MODERATION_FIELDS)
   field!: ProfileModerationField;
 }
 
-function normalizePlainText(value: unknown): unknown {
+export function normalizePlainText(value: unknown): unknown {
   return typeof value === 'string'
     ? value
         .replace(/\r\n?/g, '\n')

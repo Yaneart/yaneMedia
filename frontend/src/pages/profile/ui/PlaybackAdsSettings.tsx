@@ -19,8 +19,10 @@ import {
   HistoryIcon,
   Input,
   MoviesIcon,
+  Spinner,
 } from '@/shared';
 import { ApiClientError } from '@/shared/api';
+import { PlaybackAdsFormSkeleton, PlaybackAdsStatisticsSkeleton } from './PlaybackAdsSkeletons';
 
 function AdSwitch({
   label,
@@ -29,7 +31,7 @@ function AdSwitch({
   label: string;
 }) {
   return (
-    <label className="inline-flex min-h-8 cursor-pointer items-center gap-2 text-sm">
+    <label className="inline-flex min-h-11 cursor-pointer items-center gap-3 text-base">
       <input {...props} type="checkbox" role="switch" className="peer sr-only" />
       <span
         aria-hidden="true"
@@ -62,9 +64,9 @@ function PlaybackAdStatistics({ accountKey }: { accountKey: string }) {
   return (
     <div className="space-y-3 rounded-control border border-context-border/80 bg-surface/55 p-3 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-base font-semibold text-text-primary">Статистика роликов</h3>
+        <h3 className="text-lg font-semibold text-text-primary">Статистика роликов</h3>
         <Button
-          size="small"
+          size="medium"
           variant="secondary"
           aria-label="Обновить статистику"
           disabled={report.isFetching || remove.isPending}
@@ -73,7 +75,11 @@ function PlaybackAdStatistics({ accountKey }: { accountKey: string }) {
             void report.refetch();
           }}
         >
-          <HistoryIcon aria-hidden="true" className="size-4" />
+          {report.isFetching && !report.isPending ? (
+            <Spinner size="small" label="Обновляем статистику" />
+          ) : (
+            <HistoryIcon aria-hidden="true" className="size-4" />
+          )}
           Обновить
         </Button>
       </div>
@@ -100,76 +106,96 @@ function PlaybackAdStatistics({ accountKey }: { accountKey: string }) {
       )}
       {remove.isError && <Feedback tone="error">Не удалось удалить статистику.</Feedback>}
       {remove.isSuccess && <Feedback tone="success">Статистика удалена.</Feedback>}
-      {report.isPending && <Feedback loading>Загружаем статистику…</Feedback>}
+      {report.isPending && <PlaybackAdsStatisticsSkeleton />}
       {!report.isError && report.data?.length === 0 && (
-        <p className="text-caption text-text-secondary">Событий по роликам пока нет.</p>
+        <p className="text-base text-text-secondary">Событий по роликам пока нет.</p>
       )}
       {!!report.data?.length && (
-        <div
-          role="region"
-          aria-label="Таблица статистики роликов"
-          tabIndex={0}
-          className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-action"
+        <table
+          role="table"
+          aria-label="Статистика роликов"
+          className="w-full text-left max-xl:block xl:table-fixed xl:text-sm"
         >
-          <table aria-label="Статистика роликов" className="w-full table-auto text-left text-sm">
-            <thead>
-              <tr>
-                <th scope="col" className="min-w-32 p-2 sm:w-[35%]">
-                  Ролик
+          <thead className="max-xl:sr-only">
+            <tr>
+              <th scope="col" className="p-2 xl:w-[32%]">
+                Ролик
+              </th>
+              {['Позиция', 'Старты', 'Пропуски', 'Досмотры', 'Ошибки'].map((label) => (
+                <th key={label} scope="col" className="p-2 text-center">
+                  {label}
                 </th>
-                {['Позиция', 'Старты', 'Пропуски', 'Досмотры', 'Ошибки'].map((label) => (
-                  <th key={label} scope="col" className="p-2 text-center">
-                    {label}
+              ))}
+              <th scope="col" className="p-2 xl:w-28">
+                <span className="sr-only">Действия</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup" className="max-xl:grid max-xl:w-full max-xl:gap-3">
+            {report.data.map((row) => {
+              const url = URL.canParse(row.videoUrl) ? new URL(row.videoUrl) : null;
+              const name =
+                uploadedAdVideoName(row.videoUrl) ??
+                url?.pathname.split('/').filter(Boolean).at(-1) ??
+                row.videoUrl;
+              const placement = row.placement === 'preroll' ? 'Преролл' : 'Мидролл';
+              return (
+                <tr
+                  key={`${row.clipId}:${row.placement}`}
+                  role="row"
+                  className="border-border max-xl:grid max-xl:grid-cols-2 max-xl:items-start max-xl:rounded-control max-xl:border max-xl:bg-surface-elevated/55 max-xl:p-2 xl:border-t"
+                >
+                  <th
+                    role="rowheader"
+                    scope="row"
+                    className="min-w-0 p-2 font-normal"
+                    title={row.videoUrl}
+                  >
+                    <span className="block wrap-anywhere font-semibold">{name}</span>
+                    {url && (
+                      <span className="block wrap-anywhere text-sm text-text-secondary">
+                        {url.host}
+                      </span>
+                    )}
                   </th>
-                ))}
-                <th scope="col" className="sr-only">
-                  Действия
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {report.data.map((row) => {
-                const url = URL.canParse(row.videoUrl) ? new URL(row.videoUrl) : null;
-                const name =
-                  uploadedAdVideoName(row.videoUrl) ??
-                  url?.pathname.split('/').filter(Boolean).at(-1) ??
-                  row.videoUrl;
-                const placement = row.placement === 'preroll' ? 'Преролл' : 'Мидролл';
-                return (
-                  <tr key={`${row.clipId}:${row.placement}`} className="border-t border-border">
-                    <th scope="row" className="p-2 font-normal" title={row.videoUrl}>
-                      <span className="block max-w-40 truncate sm:max-w-64">{name}</span>
-                      {url && (
-                        <span className="block max-w-40 truncate text-xs text-text-secondary sm:max-w-64">
-                          {url.host}
-                        </span>
-                      )}
-                    </th>
-                    <td className="p-2 text-center">{placement}</td>
-                    <td className="p-2 text-center tabular-nums">{row.starts}</td>
-                    <td className="p-2 text-center tabular-nums">{row.skips}</td>
-                    <td className="p-2 text-center tabular-nums">{row.completions}</td>
-                    <td className="p-2 text-center tabular-nums">{row.errors}</td>
-                    <td className="p-1 text-right">
-                      <Button
-                        size="small"
-                        variant="ghost"
-                        aria-label={`Удалить статистику: ${name}, ${placement}`}
-                        disabled={remove.isPending}
-                        onClick={() => {
-                          remove.reset();
-                          setConfirming({ clipId: row.clipId, placement: row.placement, name });
-                        }}
+                  <td role="cell" className="p-2 text-right xl:text-center">
+                    {placement}
+                  </td>
+                  {[
+                    ['Старты', row.starts],
+                    ['Пропуски', row.skips],
+                    ['Досмотры', row.completions],
+                    ['Ошибки', row.errors],
+                  ].map(([label, count]) => (
+                    <td key={label} role="cell" className="p-2 tabular-nums xl:text-center">
+                      <span
+                        aria-hidden="true"
+                        className="block text-sm text-text-secondary xl:hidden"
                       >
-                        Удалить
-                      </Button>
+                        {label}
+                      </span>
+                      <span className="font-semibold">{count}</span>
                     </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                  ))}
+                  <td role="cell" className="p-1 text-right max-xl:col-span-full">
+                    <Button
+                      size="medium"
+                      variant="ghost"
+                      aria-label={`Удалить статистику: ${name}, ${placement}`}
+                      disabled={remove.isPending}
+                      onClick={() => {
+                        remove.reset();
+                        setConfirming({ clipId: row.clipId, placement: row.placement, name });
+                      }}
+                    >
+                      Удалить
+                    </Button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       )}
     </div>
   );
@@ -262,7 +288,7 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
         <form className="space-y-4" onSubmit={submit} onChange={() => save.reset()}>
           <fieldset className="min-w-0 space-y-3" disabled={save.isPending}>
             <div className="space-y-3 rounded-control border border-context-border/80 bg-surface/55 p-3 sm:p-4">
-              <h3 className="text-base font-semibold text-text-primary">Настройки показа</h3>
+              <h3 className="text-lg font-semibold text-text-primary">Настройки показа</h3>
               <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
                 <div className="pb-1 font-semibold">
                   <AdSwitch
@@ -303,10 +329,10 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
             </div>
             <div className="space-y-3 rounded-control border border-context-border/80 bg-surface/55 p-3 sm:p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-base font-semibold text-text-primary">Ролики</h3>
+                <h3 className="text-lg font-semibold text-text-primary">Ролики</h3>
                 <div className="flex flex-wrap gap-2">
                   <Button
-                    size="small"
+                    size="medium"
                     variant="secondary"
                     onClick={() => {
                       setEditedClips([...clips, { videoUrl: '', clickUrl: '' }]);
@@ -316,7 +342,7 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
                     Добавить ссылку
                   </Button>
                   <Button
-                    size="small"
+                    size="medium"
                     variant="secondary"
                     onClick={() => fileInput.current?.click()}
                   >
@@ -356,7 +382,7 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
               {clips.map((clip, index) => (
                 <div
                   key={index}
-                  className="grid items-end gap-2 rounded-control border border-context-border/80 bg-surface-elevated/55 p-2 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+                  className="grid items-end gap-2 rounded-control border border-context-border/80 bg-surface-elevated/55 p-3 sm:grid-cols-2 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
                 >
                   <Input
                     type={clip.file || uploadedAdVideoName(clip.videoUrl) ? 'text' : 'url'}
@@ -382,9 +408,9 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
                       setEditedClips(next);
                     }}
                   />
-                  <div className="flex flex-wrap items-center gap-1 sm:col-span-2 xl:col-span-1 xl:mb-1">
+                  <div className="flex flex-wrap items-center gap-1 sm:col-span-2 2xl:col-span-1">
                     <Button
-                      size="small"
+                      size="medium"
                       variant="secondary"
                       iconOnly
                       aria-label={`Поднять ролик ${index + 1}`}
@@ -395,7 +421,7 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
                       <DownIcon aria-hidden="true" className="size-5 rotate-180" />
                     </Button>
                     <Button
-                      size="small"
+                      size="medium"
                       variant="secondary"
                       iconOnly
                       aria-label={`Опустить ролик ${index + 1}`}
@@ -406,7 +432,7 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
                       <DownIcon aria-hidden="true" className="size-5" />
                     </Button>
                     <Button
-                      size="small"
+                      size="medium"
                       variant="ghost"
                       iconOnly
                       aria-label={`Удалить ролик ${index + 1}`}
@@ -423,7 +449,7 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
               ))}
             </div>
             <div className="flex flex-wrap items-center gap-2 [&>*]:min-h-11 max-sm:[&>*]:w-full wide:[&>*]:min-h-12">
-              <Button type="submit" size="small" className="shrink-0">
+              <Button type="submit" size="medium" className="shrink-0">
                 {save.isPending
                   ? clips.some((clip) => clip.file)
                     ? 'Загрузка и сохранение…'
@@ -447,7 +473,7 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
         <Feedback
           tone="error"
           actions={
-            <Button size="small" variant="secondary" onClick={() => void query.refetch()}>
+            <Button size="medium" variant="secondary" onClick={() => void query.refetch()}>
               Повторить
             </Button>
           }
@@ -455,7 +481,7 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
           Не удалось загрузить настройки рекламы.
         </Feedback>
       ) : (
-        <Feedback loading>Загружаем настройки рекламы…</Feedback>
+        <PlaybackAdsFormSkeleton />
       )}
       {settings && <PlaybackAdStatistics accountKey={accountKey} />}
     </section>

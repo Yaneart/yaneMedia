@@ -6,6 +6,7 @@ import {
   getAdminUser,
   removeAdminProfileField,
   searchAdminUsers,
+  setAdminAccountBan,
   setAdminPostingRestriction,
 } from '@/entities/moderation/api/moderationWorkspaceApi';
 import type { AdminUser, ProfileModerationField } from '@/entities/moderation/model/moderation';
@@ -13,7 +14,12 @@ import {
   formatModerationDate,
   profileFieldLabels,
 } from '@/entities/moderation/model/moderationPresentation';
-import { ArrowRightIcon, Button, Feedback, LoadingState, ProfileIcon, SearchInput } from '@/shared';
+import {
+  ProfileSearchFeedback,
+  ProfileSearchField,
+  useProfileSearchDraft,
+} from '@/entities/profile';
+import { ArrowRightIcon, Button, Feedback, ProfileIcon, Select } from '@/shared';
 import {
   adminLinkFocusClass,
   adminQueryKey,
@@ -23,6 +29,20 @@ import {
 import { API_BASE_URL } from '@/shared/api/apiConfig';
 import { AdminDecision, type AdminDecisionRequest } from './AdminDecision';
 import { AdminHistory } from './AdminHistory';
+import { AdminProfileIdentity } from './AdminProfileIdentity';
+import { AdminUserSkeleton } from './AdminSkeletons';
+
+const restrictionOptions = [1, 3, 7, 14, 30, 90].map((days) => ({
+  value: String(days),
+  label: `${days} дн.`,
+}));
+const banOptions = [...restrictionOptions, { value: 'permanent', label: 'Навсегда' }];
+const profileFieldOptions = Object.entries(profileFieldLabels).map(([value, label]) => ({
+  value,
+  label,
+}));
+const actionPanelClass =
+  'min-w-0 space-y-3 rounded-control border border-context-border bg-surface-elevated/55 p-4';
 
 function UserActions({
   user,
@@ -34,9 +54,15 @@ function UserActions({
   decide: (decision: AdminDecisionRequest) => void;
 }) {
   const [days, setDays] = useState(7);
+  const [banDuration, setBanDuration] = useState('7');
   const [field, setField] = useState(initialField);
   const until = user.postingRestrictedUntil;
   const restricted = !!until && Date.parse(until) > Date.now();
+  const banned = Boolean(
+    user.bannedAt && (!user.bannedUntil || Date.parse(user.bannedUntil) > Date.now()),
+  );
+  const banDays = banDuration === 'permanent' ? undefined : Number(banDuration);
+  const banLabel = banned ? 'Изменить срок бана' : 'Заблокировать аккаунт';
   const fieldMissing =
     (field === 'avatar' && !user.avatarUrl) ||
     (field === 'bio' && !user.bio) ||
@@ -47,37 +73,34 @@ function UserActions({
     displayName: 'Имя в профиле изменится на «Пользователь».',
     handle: 'Профиль получит новый @адрес. Старая ссылка перестанет открываться.',
   }[field];
-  const selectClass =
-    'min-h-11 rounded-control border border-border bg-control px-2 text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action';
-
   if (user.role === 'admin')
     return <Feedback>Действия модерации недоступны для администраторов.</Feedback>;
   return (
-    <div className="grid gap-3 xl:grid-cols-2">
+    <div className="grid gap-3 @min-[36rem]:grid-cols-2 @min-[54rem]:grid-cols-3">
       {restricted && (
-        <Feedback tone="info" className="xl:col-span-full">
+        <Feedback tone="info" className="col-span-full">
           Публикации ограничены до {formatModerationDate(until)}.
         </Feedback>
       )}
-      <div className="space-y-3 rounded-control border border-context-border/80 bg-surface-elevated/55 p-3">
+      <div className={actionPanelClass}>
         <h3 className="font-semibold text-text-primary">Публикации</h3>
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="flex flex-col gap-1 text-sm text-text-secondary">
-            Срок ограничения
-            <select
-              value={days}
-              onChange={(event) => setDays(Number(event.target.value))}
-              className={selectClass}
-            >
-              {[1, 3, 7, 14, 30, 90].map((value) => (
-                <option key={value} value={value}>
-                  {value} дн.
-                </option>
-              ))}
-            </select>
-          </label>
+        <div className="grid gap-1.5">
+          <span className="text-sm text-text-secondary">Срок ограничения</span>
+          <Select
+            aria-label="Срок ограничения"
+            value={String(days)}
+            options={restrictionOptions}
+            placeholder="Выберите срок"
+            allowEmpty={false}
+            matchMenuWidth
+            onChange={(value) => {
+              if (value) setDays(Number(value));
+            }}
+          />
+        </div>
+        <div className="flex flex-wrap gap-2">
           <Button
-            size="small"
+            size="medium"
             variant="secondary"
             onClick={() =>
               decide({
@@ -94,7 +117,7 @@ function UserActions({
           </Button>
           {restricted && (
             <Button
-              size="small"
+              size="medium"
               variant="ghost"
               onClick={() =>
                 decide({
@@ -112,25 +135,25 @@ function UserActions({
           )}
         </div>
       </div>
-      <div className="space-y-3 rounded-control border border-context-border/80 bg-surface-elevated/55 p-3">
+      <div className={actionPanelClass}>
         <h3 className="font-semibold text-text-primary">Данные профиля</h3>
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="flex flex-col gap-1 text-sm text-text-secondary">
-            Поле профиля
-            <select
-              value={field}
-              onChange={(event) => setField(event.target.value as ProfileModerationField)}
-              className={selectClass}
-            >
-              {Object.entries(profileFieldLabels).map(([name, label]) => (
-                <option key={name} value={name}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div className="grid gap-1.5">
+          <span className="text-sm text-text-secondary">Поле профиля</span>
+          <Select
+            aria-label="Поле профиля"
+            value={field}
+            options={profileFieldOptions}
+            placeholder="Выберите поле"
+            allowEmpty={false}
+            matchMenuWidth
+            onChange={(value) => {
+              if (value) setField(value as ProfileModerationField);
+            }}
+          />
+        </div>
+        <div className="flex flex-wrap gap-2">
           <Button
-            size="small"
+            size="medium"
             variant="secondary"
             disabled={fieldMissing}
             onClick={() =>
@@ -151,64 +174,65 @@ function UserActions({
           <p className="text-sm text-text-secondary">У поля уже стандартное значение.</p>
         )}
       </div>
-    </div>
-  );
-}
-
-function UserSearch({ query, onSearch }: { query: string; onSearch: (query: string) => void }) {
-  const [draft, setDraft] = useState({ query, value: query ? `@${query}` : '' });
-  const [submitted, setSubmitted] = useState(false);
-  if (draft.query !== query) {
-    setDraft({ query, value: query ? `@${query}` : '' });
-    setSubmitted(false);
-  }
-  const { value } = draft;
-  const prefix = value.trim().replace(/^@/, '').toLowerCase();
-  const invalid = submitted && !/^[a-z0-9_]{3,30}$/.test(prefix);
-
-  return (
-    <form
-      className="max-w-2xl space-y-2"
-      onSubmit={(event) => {
-        event.preventDefault();
-        setSubmitted(true);
-        if (/^[a-z0-9_]{3,30}$/.test(prefix)) onSearch(prefix);
-      }}
-    >
-      <label htmlFor="admin-user-search" className="block text-sm font-semibold text-text-primary">
-        Поиск по адресу профиля
-      </label>
-      <div className="flex items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <SearchInput
-            id="admin-user-search"
-            value={value}
-            maxLength={31}
-            aria-label="Адрес профиля"
-            aria-describedby="admin-user-search-hint"
-            aria-invalid={invalid || undefined}
-            autoCapitalize="none"
-            spellCheck={false}
-            placeholder="@адрес"
-            onQueryChange={(nextValue) => {
-              setDraft({ query, value: nextValue });
-              setSubmitted(false);
-              if (!nextValue) onSearch('');
+      <div className={`${actionPanelClass} @min-[36rem]:col-span-2 @min-[54rem]:col-span-1`}>
+        <h3 className="font-semibold text-text-primary">Аккаунт</h3>
+        {banned && (
+          <p className="text-sm text-error">
+            {user.bannedUntil
+              ? `Заблокирован до ${formatModerationDate(user.bannedUntil)}.`
+              : 'Заблокирован навсегда.'}
+          </p>
+        )}
+        <div className="grid gap-1.5">
+          <span className="text-sm text-text-secondary">Срок бана</span>
+          <Select
+            aria-label="Срок бана"
+            value={banDuration}
+            options={banOptions}
+            placeholder="Выберите срок"
+            allowEmpty={false}
+            matchMenuWidth
+            onChange={(value) => {
+              if (value) setBanDuration(value);
             }}
           />
         </div>
-        <Button type="submit">Найти</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="secondary"
+            onClick={() =>
+              decide({
+                title: `${banLabel}?`,
+                label: banLabel,
+                success: banned ? 'Срок бана изменён.' : 'Аккаунт заблокирован.',
+                description: `Все сеансы @${user.handle} завершатся. ${banDays ? `Вход будет закрыт на ${banDays} дн.` : 'Вход будет закрыт до ручной разблокировки.'}`,
+                authorCanSee: true,
+                run: (reason) => setAdminAccountBan(user.id, true, reason, banDays),
+              })
+            }
+          >
+            {banLabel}
+          </Button>
+          {banned && (
+            <Button
+              variant="ghost"
+              onClick={() =>
+                decide({
+                  title: 'Разблокировать аккаунт?',
+                  label: 'Разблокировать аккаунт',
+                  success: 'Аккаунт разблокирован.',
+                  description: `@${user.handle} снова сможет войти в аккаунт.`,
+                  authorCanSee: true,
+                  run: (reason) => setAdminAccountBan(user.id, false, reason),
+                })
+              }
+            >
+              Разблокировать аккаунт
+            </Button>
+          )}
+        </div>
       </div>
-      <p
-        id="admin-user-search-hint"
-        role={invalid ? 'alert' : undefined}
-        className={`text-sm ${invalid ? 'text-error' : 'text-text-secondary'}`}
-      >
-        {invalid
-          ? 'Введите 3–30 символов. Подходят латинские буквы, цифры и подчёркивание.'
-          : 'Введите первые три символа адреса или больше. Символ @ необязателен.'}
-      </p>
-    </form>
+    </div>
   );
 }
 
@@ -235,15 +259,19 @@ export function AdminUsers({ accountKey }: { accountKey: string }) {
   const [notice, setNotice] = useState<{ userId: string; text: string } | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const focusUser = useRef('');
-  const q = (params.get('q') ?? '').trim().replace(/^@/, '').toLowerCase();
+  const search = useProfileSearchDraft(params.get('q'), (query) => {
+    setNotice(null);
+    setParams({ tab: 'users', ...(query ? { q: query } : {}) }, { replace: true });
+  });
+  const { term: q, valid, isSearchDraftPending } = search;
   const userId = params.get('user') ?? '';
+  const requestId = params.get('request');
   const field = params.get('field');
   const initialField =
     field && Object.hasOwn(profileFieldLabels, field)
       ? (field as ProfileModerationField)
       : 'avatar';
   const key = adminQueryKey(accountKey);
-  const valid = /^[a-z0-9_]{3,30}$/.test(q);
   const results = useQuery({
     queryKey: [...key, 'user-search', q],
     queryFn: ({ signal }) => searchAdminUsers(q, signal),
@@ -253,8 +281,14 @@ export function AdminUsers({ accountKey }: { accountKey: string }) {
     queryKey: [...key, 'user', userId],
     queryFn: ({ signal }) => getAdminUser(userId, signal),
     enabled: !!userId,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
   });
   const user = selected.data;
+  const linkedRequest = user?.profileChangeRequests.find((request) => request.id === requestId);
+  const showResults =
+    isSearchDraftPending ||
+    (valid && !(user && results.data?.length === 1 && results.data[0].id === user.id));
 
   useEffect(() => {
     if (user && focusUser.current === user.id && heading.current) {
@@ -267,35 +301,18 @@ export function AdminUsers({ accountKey }: { accountKey: string }) {
   return (
     <section className={panelClass}>
       <h2 className={sectionHeadingClass}>Пользователи</h2>
-      <UserSearch
-        query={q}
-        onSearch={(query) => {
-          setNotice(null);
-          setParams({ tab: 'users', ...(query ? { q: query } : {}) });
-        }}
-      />
+      <ProfileSearchField {...search} />
       <div
-        className={`grid gap-4 ${valid && userId ? 'lg:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]' : ''}`}
+        className={`grid gap-4 ${showResults && userId ? '2xl:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]' : ''}`}
       >
-        {valid && (
+        {showResults && (
           <div className="min-w-0 space-y-2">
-            {results.isPending && <LoadingState label="Ищем пользователей…" />}
-            {results.isError && (
-              <Feedback
-                tone="error"
-                actions={
-                  <Button variant="ghost" onClick={() => void results.refetch()}>
-                    Повторить
-                  </Button>
-                }
-              >
-                Не удалось найти пользователей.
-              </Feedback>
-            )}
-            {results.data?.length === 0 && (
-              <Feedback>По этому адресу пользователи не найдены.</Feedback>
-            )}
-            {!!results.data?.length && (
+            <ProfileSearchFeedback
+              valid={valid}
+              isSearchDraftPending={isSearchDraftPending}
+              query={results}
+            />
+            {valid && !isSearchDraftPending && !!results.data?.length && (
               <>
                 <h3 className="text-sm font-semibold text-text-secondary">Результаты поиска</h3>
                 <ul className={`grid gap-2 ${userId ? '' : 'sm:grid-cols-2 xl:grid-cols-3'}`}>
@@ -319,15 +336,15 @@ export function AdminUsers({ accountKey }: { accountKey: string }) {
                             }
                           }
                         }}
-                        className={`group flex min-h-14 min-w-0 items-center gap-2.5 rounded-control border border-context-border bg-surface-elevated/55 px-3 py-2 hover:bg-interactive-hover aria-[current=true]:border-action/45 aria-[current=true]:bg-watermark/15 ${adminLinkFocusClass}`}
+                        className={`group flex min-h-16 min-w-0 items-center gap-3 rounded-control border border-context-border bg-surface-elevated/55 px-3 py-2 hover:bg-interactive-hover aria-[current=true]:border-action/45 aria-[current=true]:bg-watermark/15 ${adminLinkFocusClass}`}
                       >
                         <UserAvatar user={item} />
                         <span className="min-w-0 flex-1">
                           <span className="block wrap-anywhere font-bold text-text-primary">
-                            @{item.handle}
+                            {item.displayName}
                           </span>
                           <span className="block wrap-anywhere text-sm text-text-secondary">
-                            {item.displayName}
+                            @{item.handle}
                           </span>
                         </span>
                         <ArrowRightIcon
@@ -340,7 +357,7 @@ export function AdminUsers({ accountKey }: { accountKey: string }) {
                 </ul>
                 {results.data.length === 20 && (
                   <p className="text-sm text-text-secondary">
-                    Показано 20 результатов. Уточните адрес, чтобы сузить поиск.
+                    Показано 20 результатов. Уточните имя или адрес, чтобы сузить поиск.
                   </p>
                 )}
               </>
@@ -349,7 +366,7 @@ export function AdminUsers({ accountKey }: { accountKey: string }) {
         )}
         {userId && (
           <div className="min-w-0 space-y-4">
-            {selected.isPending && <LoadingState label="Загружаем пользователя…" />}
+            {selected.isPending && <AdminUserSkeleton />}
             {selected.isError && (
               <Feedback
                 tone="error"
@@ -364,21 +381,19 @@ export function AdminUsers({ accountKey }: { accountKey: string }) {
             )}
             {user && (
               <>
-                <section className={`${panelClass} bg-surface-elevated/25`}>
+                <section className={`@container ${panelClass}`}>
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="flex min-w-0 items-start gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
                       <UserAvatar user={user} large />
                       <div className="min-w-0">
                         <h3
                           ref={heading}
                           tabIndex={-1}
-                          className={`${sectionHeadingClass} scroll-mt-[calc(env(safe-area-inset-top)+5rem)] wrap-anywhere lg:scroll-mt-4`}
+                          className={`${sectionHeadingClass} scroll-mt-[calc(env(safe-area-inset-top)+5rem)] wrap-anywhere 2xl:scroll-mt-4`}
                         >
-                          @{user.handle}
-                        </h3>
-                        <p className="wrap-anywhere text-sm text-text-secondary">
                           {user.displayName}
-                        </p>
+                        </h3>
+                        <p className="wrap-anywhere text-sm text-text-secondary">@{user.handle}</p>
                       </div>
                     </div>
                     <Link
@@ -390,7 +405,7 @@ export function AdminUsers({ accountKey }: { accountKey: string }) {
                     </Link>
                   </div>
                   {user.bio && (
-                    <p className="max-w-prose whitespace-pre-wrap wrap-anywhere text-sm text-text-secondary">
+                    <p className="max-w-prose whitespace-pre-wrap wrap-anywhere text-base text-text-secondary">
                       {user.bio}
                     </p>
                   )}
@@ -404,6 +419,17 @@ export function AdminUsers({ accountKey }: { accountKey: string }) {
                       setDecision(request);
                     }}
                   />
+                  {user.role !== 'admin' && (
+                    <AdminProfileIdentity
+                      key={`${user.id}:${linkedRequest?.id ?? ''}`}
+                      user={user}
+                      linkedRequest={linkedRequest}
+                      decide={(request) => {
+                        setNotice(null);
+                        setDecision(request);
+                      }}
+                    />
+                  )}
                 </section>
                 <AdminHistory accountKey={accountKey} userId={user.id} />
               </>

@@ -7,7 +7,6 @@ import {
   CommentIcon,
   Feedback,
   HistoryIcon,
-  LoadingState,
   MoviesIcon,
   ProfileIcon,
   ShieldIcon,
@@ -16,11 +15,22 @@ import { LeftIcon } from '@/shared/ui/Icons';
 import { PlaybackAdsSettings } from '@/pages/profile/ui/PlaybackAdsSettings';
 import { AdminModeration } from './AdminModeration';
 import { AdminUsers } from './AdminUsers';
+import { AdminProfileChangeRequests } from './AdminProfileChangeRequests';
 import { AdminHistory } from './AdminHistory';
-import { adminLinkFocusClass, panelClass } from '../model/adminWorkspace';
+import { AdminPageSkeleton } from './AdminSkeletons';
+import {
+  adminLinkFocusClass,
+  adminTabs,
+  getAdminTab,
+  workspaceClass,
+  workspaceGridClass,
+  workspaceHeaderClass,
+  workspaceNavClass,
+} from '../model/adminWorkspace';
 
 const sections = {
   reports: { label: 'Жалобы', icon: CommentIcon },
+  requests: { label: 'Заявки', icon: CommentIcon },
   hidden: { label: 'Скрытые публикации', icon: ShieldIcon },
   users: { label: 'Пользователи', icon: ProfileIcon },
   history: { label: 'Журнал', icon: HistoryIcon },
@@ -30,12 +40,8 @@ const sections = {
 export function AdminPage() {
   const { state, refresh } = useAuth();
   const [params] = useSearchParams();
-  const requested = params.get('tab');
-  const tab =
-    requested && Object.hasOwn(sections, requested)
-      ? (requested as keyof typeof sections)
-      : 'reports';
-  if (state.status === 'loading') return <LoadingState label="Проверяем доступ…" />;
+  const tab = getAdminTab(params.get('tab'));
+  if (state.status === 'loading') return <AdminPageSkeleton />;
   if (state.status === 'error')
     return (
       <Feedback
@@ -72,52 +78,57 @@ export function AdminPage() {
 
   const accountKey = state.user.email;
   return (
-    <div key={accountKey} className="profile-page-layout mx-auto space-y-4 wide:space-y-5">
-      <header className={panelClass}>
-        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4">
-          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-watermark/15 text-accent-text sm:size-12">
-              <ShieldIcon aria-hidden="true" className="size-5 sm:size-6" />
-            </span>
-            <h1
-              data-page-heading
-              tabIndex={-1}
-              className="text-xl font-semibold tracking-tight text-text-primary min-[380px]:text-2xl sm:text-3xl"
-            >
-              Админка
-            </h1>
-          </div>
-          <Link
-            to={routePaths.profile}
-            className="inline-flex min-h-11 items-center gap-1 rounded-control border border-context-border bg-surface/50 px-2 text-sm font-semibold sm:px-3 text-text-primary hover:bg-watermark/20 focus-visible:ring-2 focus-visible:ring-action/30 focus-visible:outline-none"
+    <div key={accountKey} className={workspaceClass}>
+      <header className={workspaceHeaderClass}>
+        <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+          <span className="grid size-11 shrink-0 place-items-center rounded-control bg-watermark/25 text-accent-text sm:size-14">
+            <ShieldIcon aria-hidden="true" className="size-6 sm:size-7" />
+          </span>
+          <h1
+            data-page-heading
+            tabIndex={-1}
+            className="text-2xl font-bold tracking-tight text-text-primary sm:text-4xl"
           >
-            <LeftIcon aria-hidden="true" className="size-5 text-accent-text" />В профиль
-          </Link>
+            Админка
+          </h1>
         </div>
-        <nav
-          aria-label="Разделы админки"
-          className="grid grid-cols-2 gap-1 rounded-control border border-context-border bg-control/65 p-1 sm:grid-cols-5 sm:gap-1.5"
+        <Link
+          to={routePaths.profile}
+          className={`inline-flex min-h-11 items-center gap-2 rounded-control border border-context-border bg-surface px-3 font-semibold text-text-primary hover:bg-interactive-hover sm:px-4 ${adminLinkFocusClass}`}
         >
-          {Object.entries(sections).map(([value, { label, icon: Icon }]) => (
-            <Link
-              key={value}
-              to={value === 'reports' ? routePaths.admin : `?tab=${value}`}
-              aria-current={tab === value ? 'page' : undefined}
-              className={`flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-control border border-transparent px-1.5 py-1.5 text-center text-xs font-semibold text-text-secondary hover:bg-interactive-hover hover:text-text-primary aria-[current=page]:border-context-border aria-[current=page]:bg-watermark/20 aria-[current=page]:text-accent-text max-sm:last:col-span-2 sm:flex-col lg:flex-row lg:gap-2 lg:text-sm ${adminLinkFocusClass}`}
-            >
-              <Icon aria-hidden="true" className="size-4 shrink-0 sm:size-5" />
-              {label}
-            </Link>
-          ))}
-        </nav>
+          <LeftIcon aria-hidden="true" className="size-5 text-accent-text" />В профиль
+        </Link>
       </header>
-      {tab === 'reports' && (
-        <AdminModeration key="reports" mode="reports" accountKey={accountKey} />
-      )}
-      {tab === 'hidden' && <AdminModeration key="hidden" mode="hidden" accountKey={accountKey} />}
-      {tab === 'users' && <AdminUsers accountKey={accountKey} />}
-      {tab === 'history' && <AdminHistory accountKey={accountKey} />}
-      {tab === 'ads' && <PlaybackAdsSettings accountKey={accountKey} />}
+      <div className={workspaceGridClass}>
+        <nav aria-label="Разделы админки" className={workspaceNavClass}>
+          {adminTabs.map((value) => {
+            const { label, icon: Icon } = sections[value];
+            return (
+              <Link
+                key={value}
+                to={value === 'reports' ? routePaths.admin : `?tab=${value}`}
+                aria-current={tab === value ? 'page' : undefined}
+                className={`flex min-h-12 min-w-0 items-center gap-2 rounded-control border border-transparent px-2 py-2 font-semibold leading-snug text-text-secondary hover:bg-interactive-hover hover:text-text-primary aria-[current=page]:border-context-border aria-[current=page]:bg-watermark/15 aria-[current=page]:text-accent-text sm:justify-center sm:text-center lg:justify-start lg:px-3 lg:text-left ${adminLinkFocusClass}`}
+              >
+                <Icon aria-hidden="true" className="size-4 shrink-0 sm:size-5" />
+                {label}
+              </Link>
+            );
+          })}
+        </nav>
+        <div className="min-w-0">
+          {tab === 'reports' && (
+            <AdminModeration key="reports" mode="reports" accountKey={accountKey} />
+          )}
+          {tab === 'hidden' && (
+            <AdminModeration key="hidden" mode="hidden" accountKey={accountKey} />
+          )}
+          {tab === 'users' && <AdminUsers accountKey={accountKey} />}
+          {tab === 'requests' && <AdminProfileChangeRequests accountKey={accountKey} />}
+          {tab === 'history' && <AdminHistory accountKey={accountKey} />}
+          {tab === 'ads' && <PlaybackAdsSettings accountKey={accountKey} />}
+        </div>
+      </div>
     </div>
   );
 }
