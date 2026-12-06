@@ -26,6 +26,7 @@ export type PublicProfileRecord = Pick<
   | 'bio'
   | 'createdAt'
   | 'displayName'
+  | 'role'
   | 'favoritesPublic'
   | 'handle'
   | 'ratingsPublic'
@@ -74,6 +75,7 @@ export class ProfileRepository {
       .select({
         handle: users.handle,
         displayName: users.displayName,
+        role: users.role,
         avatarAssetId: users.avatarAssetId,
       })
       .from(users)
@@ -87,6 +89,7 @@ export class ProfileRepository {
       .select({
         handle: users.handle,
         displayName: users.displayName,
+        role: users.role,
         avatarAssetId: users.avatarAssetId,
         bio: users.bio,
         createdAt: users.createdAt,

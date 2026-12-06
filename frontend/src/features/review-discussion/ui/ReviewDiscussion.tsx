@@ -18,6 +18,7 @@ import { Link } from 'react-router';
 
 import { createPublicProfilePath } from '@/app/router/routes';
 import { useAuth } from '@/entities/auth';
+import { AdminHeart } from '@/entities/profile';
 import type { ReviewAuthor, ReviewDetail } from '@/entities/review';
 import {
   createReviewComment,
@@ -135,8 +136,9 @@ function Author({ author }: { author: ReviewAuthor }) {
     >
       {avatar}
       <span className="min-w-0">
-        <span className="block truncate text-sm font-semibold text-text-primary hover:underline">
-          {author.user.displayName}
+        <span className="flex items-baseline text-sm font-semibold text-text-primary hover:underline">
+          <span className="truncate">{author.user.displayName}</span>
+          <AdminHeart isAdmin={author.user.isAdmin} />
         </span>
         <span className="block truncate text-caption text-text-secondary">
           @{author.user.handle}

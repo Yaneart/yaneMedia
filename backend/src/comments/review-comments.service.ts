@@ -163,6 +163,7 @@ function toOwnedReviewComment(
       user: {
         handle: author.handle,
         displayName: author.displayName,
+        isAdmin: author.role === 'admin',
         avatarUrl: author.avatarAssetId
           ? `/api/v1/profile-assets/avatar_${author.avatarAssetId}.webp`
           : null,
@@ -196,6 +197,7 @@ function toReviewComment(
             user: {
               handle: comment.authorHandle,
               displayName: comment.authorDisplayName,
+              isAdmin: comment.authorRole === 'admin',
               avatarUrl: comment.authorAvatarAssetId
                 ? `/api/v1/profile-assets/avatar_${comment.authorAvatarAssetId}.webp`
                 : null,

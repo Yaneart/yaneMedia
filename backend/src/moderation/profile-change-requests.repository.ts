@@ -187,7 +187,7 @@ function validateIdentityValue(field: ProfileIdentityField, value: string | unde
     throw new BadRequestException(
       field === 'handle'
         ? 'Введите незарезервированный адрес из 3–30 латинских букв, цифр или знаков подчёркивания.'
-        : 'Введите имя от 2 до 50 символов без угловых скобок.',
+        : 'Введите имя от 2 до 50 символов без угловых скобок, эмодзи.',
     );
   }
   return normalized[field];

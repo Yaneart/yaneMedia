@@ -5,7 +5,7 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { createPublicProfilePath, routePaths } from '@/app/router/routes';
 import { loadPublicProfilePage } from '@/app/router/socialRouteLoaders';
 import { useAuth } from '@/entities/auth';
-import type { PrivateProfile } from '@/entities/profile';
+import { AdminHeart, type PrivateProfile } from '@/entities/profile';
 import { privateProfileQueryOptions, profileSettingsQueryOptions } from '@/features/social-data';
 import {
   createSocialLoginSearch,
@@ -161,6 +161,7 @@ function PrivateProfileView({
               className="mt-2 break-words text-2xl font-semibold tracking-tight text-text-primary sm:text-3xl xl:text-4xl wide:text-5xl"
             >
               {profile.displayName}
+              <AdminHeart isAdmin={profile.isAdmin} />
             </h1>
             {hasGeneratedHandle ? (
               <div className="mt-3 w-fit max-w-full rounded-control border border-context-border bg-surface/50 px-3 py-2">

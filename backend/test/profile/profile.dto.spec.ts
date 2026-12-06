@@ -31,14 +31,24 @@ describe('profile DTOs', () => {
   it.each([
     { displayName: 'a' },
     { displayName: 'a'.repeat(51) },
+    { displayName: 'Артём ❤️' },
+    { displayName: 'Артём 👩🏽‍💻' },
+    { displayName: 'Артём 🇦🇲' },
+    { displayName: 'Артём 1️⃣' },
     { handle: 'ab' },
     { handle: 'contains-dash' },
     { handle: 'profile' },
+    { handle: 'artem❤️' },
     { bio: 'a'.repeat(301) },
     { bio: null },
     { email: 'replacement@example.com' },
   ])('rejects an invalid or unknown profile field: %j', async (value) => {
     await expect(transform(UpdateProfileDto, value)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('allows digits and ordinary punctuation in a name and emoji in the bio', async () => {
+    const fields = { displayName: 'Артём-2 #1', bio: 'Люблю кино ❤️' };
+    await expect(transform(UpdateProfileDto, fields)).resolves.toMatchObject(fields);
   });
 
   it('accepts partial visibility settings and rejects unknown values', async () => {

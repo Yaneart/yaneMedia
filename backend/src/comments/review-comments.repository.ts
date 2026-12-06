@@ -9,7 +9,7 @@ import { reviewComments, type ReviewComment } from './entities/review-comment.en
 
 export type CommentAuthor = Pick<
   User,
-  'avatarAssetId' | 'displayName' | 'emailVerifiedAt' | 'handle' | 'id'
+  'avatarAssetId' | 'displayName' | 'emailVerifiedAt' | 'handle' | 'id' | 'role'
 >;
 
 export type CommentChanges = Pick<ReviewComment, 'body'>;
@@ -17,6 +17,7 @@ export type CommentChanges = Pick<ReviewComment, 'body'>;
 export interface PublicReviewCommentRow extends ReviewComment {
   authorHandle: string | null;
   authorDisplayName: string | null;
+  authorRole: User['role'] | null;
   authorAvatarAssetId: string | null;
 }
 
@@ -45,6 +46,7 @@ export class ReviewCommentsRepository {
         id: users.id,
         handle: users.handle,
         displayName: users.displayName,
+        role: users.role,
         avatarAssetId: users.avatarAssetId,
         emailVerifiedAt: users.emailVerifiedAt,
       })
@@ -161,6 +163,7 @@ export class ReviewCommentsRepository {
         updatedAt: reviewComments.updatedAt,
         authorHandle: users.handle,
         authorDisplayName: users.displayName,
+        authorRole: users.role,
         authorAvatarAssetId: users.avatarAssetId,
       })
       .from(reviewComments)

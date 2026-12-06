@@ -16,7 +16,7 @@ import { reviews, type NewReview, type Review } from './entities/review.entity';
 
 export type ReviewAuthor = Pick<
   User,
-  'avatarAssetId' | 'displayName' | 'emailVerifiedAt' | 'handle' | 'id'
+  'avatarAssetId' | 'displayName' | 'emailVerifiedAt' | 'handle' | 'id' | 'role'
 >;
 
 export type ReviewChanges = Partial<Pick<Review, 'body' | 'isSpoiler' | 'title'>>;
@@ -24,6 +24,7 @@ export type ReviewChanges = Partial<Pick<Review, 'body' | 'isSpoiler' | 'title'>
 export interface PublicReviewRow extends Review {
   authorHandle: string | null;
   authorDisplayName: string | null;
+  authorRole: User['role'] | null;
   authorAvatarAssetId: string | null;
   rating: number | null;
   commentCount: number;
@@ -43,6 +44,7 @@ export class ReviewsRepository {
         id: users.id,
         handle: users.handle,
         displayName: users.displayName,
+        role: users.role,
         avatarAssetId: users.avatarAssetId,
         emailVerifiedAt: users.emailVerifiedAt,
       })
@@ -103,6 +105,7 @@ export class ReviewsRepository {
         id: users.id,
         handle: users.handle,
         displayName: users.displayName,
+        role: users.role,
         avatarAssetId: users.avatarAssetId,
         emailVerifiedAt: users.emailVerifiedAt,
       })
@@ -276,6 +279,7 @@ export class ReviewsRepository {
         position: reviewListSnapshotItems.position,
         authorHandle: users.handle,
         authorDisplayName: users.displayName,
+        authorRole: users.role,
         authorAvatarAssetId: users.avatarAssetId,
         rating: ratings.value,
         commentCount: publicCommentCount(),
@@ -353,6 +357,7 @@ export class ReviewsRepository {
         updatedAt: reviews.updatedAt,
         authorHandle: users.handle,
         authorDisplayName: users.displayName,
+        authorRole: users.role,
         authorAvatarAssetId: users.avatarAssetId,
         rating: ratings.value,
         commentCount: publicCommentCount(),

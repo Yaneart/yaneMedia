@@ -17,6 +17,7 @@ import {
   type MediaComment,
   type MediaCommentPage,
 } from '@/entities/media-comment';
+import { AdminHeart } from '@/entities/profile';
 import type { MediaSummary } from '@/entities/media';
 import type { ReviewAuthor } from '@/entities/review';
 import { ContentModerationForm } from '@/features/content-moderation';
@@ -124,8 +125,9 @@ function Author({ author }: { author: ReviewAuthor }) {
     >
       {avatar}
       <span className="min-w-0">
-        <span className="block truncate text-sm font-semibold text-text-primary hover:underline">
-          {author.user.displayName}
+        <span className="flex items-baseline text-sm font-semibold text-text-primary hover:underline">
+          <span className="truncate">{author.user.displayName}</span>
+          <AdminHeart isAdmin={author.user.isAdmin} />
         </span>
         <span className="block truncate text-caption text-text-secondary">
           @{author.user.handle}

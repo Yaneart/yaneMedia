@@ -31,6 +31,8 @@ describe('RegisterDto', () => {
 
   it.each([
     ['displayName', ' a '],
+    ['displayName', 'Artem ❤'],
+    ['displayName', 'Artem ♡'],
     ['displayName', '   '],
     ['displayName', 'a'.repeat(51)],
     ['email', 'not-an-email'],

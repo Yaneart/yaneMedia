@@ -11,7 +11,7 @@ export function isReviewId(value: unknown): value is string {
 export type ReviewAuthor =
   | {
       state: 'active';
-      user: { handle: string; displayName: string; avatarUrl: string | null };
+      user: { handle: string; displayName: string; avatarUrl: string | null; isAdmin?: boolean };
     }
   | { state: 'deleted'; label: string };
 

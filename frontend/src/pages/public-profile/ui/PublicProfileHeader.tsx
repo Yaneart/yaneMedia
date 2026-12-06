@@ -2,7 +2,7 @@ import { useEffect, useState, type ComponentType } from 'react';
 import { Link } from 'react-router';
 
 import { routePaths } from '@/app/router/routes';
-import type { PublicProfile } from '@/entities/profile';
+import { AdminHeart, type PublicProfile } from '@/entities/profile';
 import { CommentIcon, FavoriteIcon, ProfileIcon, StarIcon, type IconProps } from '@/shared';
 import { getProfileInitial } from '@/pages/profile/model/profilePresentation';
 import { formatProfileJoinedAt } from '../model/publicProfilePresentation';
@@ -78,6 +78,7 @@ export function PublicProfileHeader({ profile, isOwner }: PublicProfileHeaderPro
                 className="mt-2 break-words text-2xl font-semibold tracking-tight text-text-primary sm:text-3xl xl:text-4xl wide:text-5xl"
               >
                 {profile.displayName}
+                <AdminHeart isAdmin={profile.isAdmin} />
               </h1>
               <p className="mt-1 break-all text-body text-text-secondary">@{profile.handle}</p>
             </div>

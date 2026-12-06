@@ -98,7 +98,10 @@ export function updateProfileSettings(
   });
 }
 
-export type ProfileSearchResult = Pick<PublicProfile, 'handle' | 'displayName' | 'avatarUrl'>;
+export type ProfileSearchResult = Pick<
+  PublicProfile,
+  'handle' | 'displayName' | 'avatarUrl' | 'isAdmin'
+>;
 
 export async function searchPublicProfiles(query: string, signal?: AbortSignal) {
   const items = await apiRequest<ProfileSearchResult[]>(

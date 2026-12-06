@@ -21,6 +21,7 @@ describe('ReviewsService', () => {
     id: userId,
     handle: 'yaneart',
     displayName: 'Артём',
+    role: 'admin',
     avatarAssetId: '28b47aca-2c26-482e-bcb8-2f438bb53072',
     emailVerifiedAt: new Date('2026-10-01T00:00:00.000Z'),
   };
@@ -215,6 +216,7 @@ describe('ReviewsService', () => {
         user: {
           handle: author.handle,
           displayName: author.displayName,
+          isAdmin: true,
           avatarUrl: `/api/v1/profile-assets/avatar_${author.avatarAssetId}.webp`,
         },
       },

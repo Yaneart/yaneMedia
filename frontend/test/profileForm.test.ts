@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { PrivateProfile, ProfileSettings } from '../src/entities/profile';
+import { validateRegisterForm } from '../src/features/auth-form/model/authFormValidation';
 import {
   createProfileChanges,
   createProfileFormFields,
@@ -71,6 +72,24 @@ describe('profile form', () => {
       settings: { favoritesVisibility: 'public' },
     });
   });
+
+  test.each(['Артём ❤️', 'Артём ♡', 'Артём 🇦🇲', 'Артём 1️⃣'])(
+    'rejects emoji and hearts in name fields: %s',
+    (displayName) => {
+      const fields = { ...createProfileFormFields(profile, settings), displayName, bio: 'Кино ❤️' };
+      const error = 'В имени нельзя использовать эмодзи и сердечки';
+      expect(validateProfileForm(fields)).toEqual({ displayName: error });
+      expect(
+        validateRegisterForm({
+          displayName,
+          email: profile.email,
+          password: 'Example123',
+          passwordConfirmation: 'Example123',
+        }),
+      ).toEqual({ displayName: error });
+      expect(validateProfileForm({ ...fields, displayName: 'Артём-2 #1' })).toEqual({});
+    },
+  );
 
   test('omits exhausted identity fields while saving other edits', () => {
     const capped = { ...profile, remainingChanges: { displayName: 0, handle: 0 } };

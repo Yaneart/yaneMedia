@@ -49,9 +49,10 @@ export class ProfileService {
 
   async searchPublicProfiles(query: string) {
     return (await this.profileRepository.searchPublicProfiles(query)).map(
-      ({ handle, displayName, avatarAssetId }) => ({
+      ({ handle, displayName, avatarAssetId, role }) => ({
         handle,
         displayName,
+        isAdmin: role === 'admin',
         avatarUrl: avatarAssetId ? `/api/v1/profile-assets/avatar_${avatarAssetId}.webp` : null,
       }),
     );
@@ -72,6 +73,7 @@ export class ProfileService {
     return {
       handle: profile.handle,
       displayName: profile.displayName,
+      isAdmin: profile.role === 'admin',
       avatarUrl: profile.avatarAssetId
         ? `/api/v1/profile-assets/avatar_${profile.avatarAssetId}.webp`
         : null,
@@ -311,6 +313,7 @@ function toPrivateProfile(
   return {
     handle: user.handle,
     displayName: user.displayName,
+    isAdmin: user.role === 'admin',
     avatarUrl: user.avatarAssetId
       ? `/api/v1/profile-assets/avatar_${user.avatarAssetId}.webp`
       : null,

@@ -10,6 +10,7 @@ describe('MediaCommentsService', () => {
     id: userId,
     handle: 'viewer',
     displayName: 'Зритель',
+    role: 'admin',
     avatarAssetId: null,
     emailVerifiedAt: new Date('2026-10-01T00:00:00.000Z'),
   };
@@ -25,6 +26,7 @@ describe('MediaCommentsService', () => {
     updatedAt: new Date('2026-10-15T10:00:00.000Z'),
     authorHandle: 'viewer',
     authorDisplayName: 'Зритель',
+    authorRole: author.role,
     authorAvatarAssetId: null,
   };
   const mediaExists = jest.fn();
@@ -72,6 +74,10 @@ describe('MediaCommentsService', () => {
         expect.objectContaining({
           commentId,
           deleted: false,
+          author: {
+            state: 'active',
+            user: { handle: 'viewer', displayName: 'Зритель', avatarUrl: null, isAdmin: true },
+          },
           viewerActions: {
             canEdit: true,
             canDelete: true,
@@ -106,7 +112,7 @@ describe('MediaCommentsService', () => {
   it('creates roots and replies only for verified authors', async () => {
     await expect(
       service.create(userId, mediaRef, { body: comment.body, parentCommentId: commentId }),
-    ).resolves.toMatchObject({ commentId, deleted: false });
+    ).resolves.toMatchObject({ commentId, deleted: false, author: { user: { isAdmin: true } } });
     expect(create).toHaveBeenCalledWith(mediaRef, userId, comment.body, commentId);
 
     findViewer.mockResolvedValue({ ...author, emailVerifiedAt: null });

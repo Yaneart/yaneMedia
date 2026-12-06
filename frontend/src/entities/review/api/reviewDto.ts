@@ -3,7 +3,7 @@ import type { CursorPageDto } from '@/shared/api';
 
 export type ActiveReviewAuthorDto = {
   state: 'active';
-  user: { handle: string; displayName: string; avatarUrl: string | null };
+  user: { handle: string; displayName: string; avatarUrl: string | null; isAdmin?: boolean };
 };
 
 export type DeletedReviewAuthorDto = {

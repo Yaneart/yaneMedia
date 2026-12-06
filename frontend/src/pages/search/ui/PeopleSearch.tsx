@@ -5,6 +5,7 @@ import { createPublicProfilePath } from '@/app/router/routes';
 import {
   ProfileSearchField,
   searchPublicProfiles,
+  AdminHeart,
   useProfileSearchDraft,
 } from '@/entities/profile';
 import { ArrowRightIcon, EmptyState, ErrorState, LoadingState, ProfileIcon } from '@/shared';
@@ -99,6 +100,7 @@ export function PeopleSearch({ tabs }: { tabs: ReactNode }) {
                   <span className="min-w-0 flex-1">
                     <span className="block font-semibold wrap-anywhere text-text-primary">
                       {profile.displayName}
+                      <AdminHeart isAdmin={profile.isAdmin} />
                     </span>
                     <span className="mt-0.5 block text-caption wrap-anywhere text-text-secondary">
                       @{profile.handle}

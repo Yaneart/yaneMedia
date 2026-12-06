@@ -7,6 +7,10 @@ import type {
 } from '@/entities/moderation/model/moderation';
 import { profileFieldLabels } from '@/entities/moderation/model/moderationPresentation';
 import { Button, Input, Select } from '@/shared';
+import {
+  DISPLAY_NAME_EMOJI_ERROR,
+  DISPLAY_NAME_WITHOUT_EMOJI_PATTERN,
+} from '@/shared/lib/displayName';
 import type { AdminDecisionRequest } from './AdminDecision';
 
 const fieldOptions = [
@@ -45,6 +49,10 @@ export function AdminProfileIdentity({
   const remaining = user.remainingChanges[field];
   const activeAction = remaining === null ? 'edit' : action;
   const value = draft ?? request?.value ?? '';
+  const nameError =
+    field === 'displayName' && !DISPLAY_NAME_WITHOUT_EMOJI_PATTERN.test(value)
+      ? DISPLAY_NAME_EMOJI_ERROR
+      : undefined;
 
   useEffect(() => {
     if (!linkedRequestId) return;
@@ -149,6 +157,7 @@ export function AdminProfileIdentity({
         <Input
           label={field === 'handle' ? 'Новый ID' : 'Новое имя'}
           value={value}
+          error={nameError}
           maxLength={field === 'handle' ? 30 : 50}
           onChange={(event) => setDraft(event.target.value)}
         />
@@ -169,7 +178,7 @@ export function AdminProfileIdentity({
       <div className="flex flex-wrap gap-2">
         <Button
           variant="secondary"
-          disabled={activeAction === 'edit' && !value.trim()}
+          disabled={activeAction === 'edit' && (!value.trim() || Boolean(nameError))}
           onClick={apply}
         >
           {activeAction === 'grant'

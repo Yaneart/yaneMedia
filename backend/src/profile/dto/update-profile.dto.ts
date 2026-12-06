@@ -1,5 +1,9 @@
 import { Transform } from 'class-transformer';
 import { IsNotIn, IsString, Length, Matches, ValidateIf } from 'class-validator';
+import {
+  DISPLAY_NAME_EMOJI_ERROR,
+  DISPLAY_NAME_WITHOUT_EMOJI_PATTERN,
+} from '../../users/display-name';
 import { HANDLE_PATTERN, normalizeHandle, RESERVED_HANDLES } from '../../users/handle';
 
 const whenPresent = (_object: unknown, value: unknown) => value !== undefined;
@@ -11,6 +15,7 @@ export class UpdateProfileDto {
   @IsString()
   @Length(2, 50)
   @Matches(PLAIN_TEXT_PATTERN)
+  @Matches(DISPLAY_NAME_WITHOUT_EMOJI_PATTERN, { message: DISPLAY_NAME_EMOJI_ERROR })
   displayName?: string;
 
   @ValidateIf(whenPresent)

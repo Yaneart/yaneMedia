@@ -22,6 +22,7 @@ export class PublicProfileCountsDto {
 export class PublicProfileDto {
   handle!: string;
   displayName!: string;
+  isAdmin!: boolean;
   avatarUrl!: string | null;
   bio!: string;
   joinedAt!: string;
@@ -32,6 +33,7 @@ export class PublicProfileDto {
 export class PrivateProfileDto {
   handle!: string;
   displayName!: string;
+  isAdmin!: boolean;
   avatarUrl!: string | null;
   bio!: string;
   joinedAt!: string;

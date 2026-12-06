@@ -412,6 +412,7 @@ function toReviewDetail(
       user: {
         handle: author.handle,
         displayName: author.displayName,
+        isAdmin: author.role === 'admin',
         avatarUrl: author.avatarAssetId
           ? `/api/v1/profile-assets/avatar_${author.avatarAssetId}.webp`
           : null,
@@ -502,6 +503,7 @@ function toPublicAuthor(review: PublicReviewRow): ReviewDetailDto['author'] {
         user: {
           handle: review.authorHandle,
           displayName: review.authorDisplayName,
+          isAdmin: review.authorRole === 'admin',
           avatarUrl: review.authorAvatarAssetId
             ? `/api/v1/profile-assets/avatar_${review.authorAvatarAssetId}.webp`
             : null,

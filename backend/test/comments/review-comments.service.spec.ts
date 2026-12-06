@@ -10,6 +10,7 @@ describe('ReviewCommentsService', () => {
     id: userId,
     handle: 'yaneart',
     displayName: 'Артём',
+    role: 'admin',
     avatarAssetId: null,
     emailVerifiedAt: new Date('2026-10-01T00:00:00.000Z'),
   };
@@ -24,6 +25,7 @@ describe('ReviewCommentsService', () => {
     updatedAt: new Date('2026-10-13T10:00:00.000Z'),
     authorHandle: 'yaneart',
     authorDisplayName: 'Артём',
+    authorRole: author.role,
     authorAvatarAssetId: null,
   };
   const second = {
@@ -35,6 +37,7 @@ describe('ReviewCommentsService', () => {
     updatedAt: new Date('2026-10-13T10:01:00.000Z'),
     authorHandle: null,
     authorDisplayName: null,
+    authorRole: null,
   };
   const publicReviewExists = jest.fn();
   const findViewer = jest.fn();
@@ -99,7 +102,7 @@ describe('ReviewCommentsService', () => {
           commentId: first.commentId,
           author: {
             state: 'active',
-            user: { handle: 'yaneart', displayName: 'Артём', avatarUrl: null },
+            user: { handle: 'yaneart', displayName: 'Артём', avatarUrl: null, isAdmin: true },
           },
           viewerActions: {
             canEdit: true,
@@ -171,7 +174,12 @@ describe('ReviewCommentsService', () => {
       commentId: first.commentId,
       author: {
         state: 'active',
-        user: { handle: author.handle, displayName: author.displayName, avatarUrl: null },
+        user: {
+          handle: author.handle,
+          displayName: author.displayName,
+          avatarUrl: null,
+          isAdmin: true,
+        },
       },
       body: first.body,
       createdAt: first.createdAt.toISOString(),

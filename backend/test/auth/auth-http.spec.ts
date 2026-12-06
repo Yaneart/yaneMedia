@@ -164,12 +164,15 @@ describe('auth HTTP contract', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('rejects invalid input with 400 before accessing users', async () => {
-    const response = await register({ ...dto, password: 'short' });
-    expect(response.status).toBe(400);
-    expect(findByEmail).not.toHaveBeenCalled();
-    expect(create).not.toHaveBeenCalled();
-  });
+  it.each([{ password: 'short' }, { displayName: 'Артём ❤️' }])(
+    'rejects invalid input with 400 before accessing users: %j',
+    async (invalid) => {
+      const response = await register({ ...dto, ...invalid });
+      expect(response.status).toBe(400);
+      expect(findByEmail).not.toHaveBeenCalled();
+      expect(create).not.toHaveBeenCalled();
+    },
+  );
 
   it('returns the application 409 error envelope for a database email conflict', async () => {
     create.mockRejectedValue(

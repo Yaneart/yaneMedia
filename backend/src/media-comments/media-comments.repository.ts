@@ -9,12 +9,13 @@ import { mediaComments, type MediaComment } from './entities/media-comment.entit
 
 export type MediaCommentAuthor = Pick<
   User,
-  'avatarAssetId' | 'displayName' | 'emailVerifiedAt' | 'handle' | 'id'
+  'avatarAssetId' | 'displayName' | 'emailVerifiedAt' | 'handle' | 'id' | 'role'
 >;
 
 export interface PublicMediaCommentRow extends MediaComment {
   authorHandle: string | null;
   authorDisplayName: string | null;
+  authorRole: User['role'] | null;
   authorAvatarAssetId: string | null;
 }
 
@@ -37,6 +38,7 @@ export class MediaCommentsRepository {
         id: users.id,
         handle: users.handle,
         displayName: users.displayName,
+        role: users.role,
         avatarAssetId: users.avatarAssetId,
         emailVerifiedAt: users.emailVerifiedAt,
       })
@@ -164,6 +166,7 @@ export class MediaCommentsRepository {
         updatedAt: mediaComments.updatedAt,
         authorHandle: users.handle,
         authorDisplayName: users.displayName,
+        authorRole: users.role,
         authorAvatarAssetId: users.avatarAssetId,
       })
       .from(mediaComments)

@@ -100,6 +100,7 @@ describe('ProfileService', () => {
     findPublicByHandle.mockReset().mockResolvedValue({
       handle: user.handle,
       displayName: user.displayName,
+      role: user.role,
       bio: user.bio,
       avatarAssetId: user.avatarAssetId,
       ratingsPublic: user.ratingsPublic,
@@ -148,6 +149,7 @@ describe('ProfileService', () => {
     await expect(service.getProfile(user.id)).resolves.toEqual({
       handle: 'yaneart',
       displayName: 'Артём',
+      isAdmin: false,
       avatarUrl: null,
       bio: 'Смотрю кино.',
       joinedAt: '2026-09-04T08:00:00.000Z',
@@ -163,6 +165,7 @@ describe('ProfileService', () => {
     findPublicByHandle.mockResolvedValue({
       handle: user.handle,
       displayName: user.displayName,
+      role: 'admin',
       bio: user.bio,
       avatarAssetId: '28b47aca-2c26-482e-bcb8-2f438bb53072',
       ratingsPublic: false,
@@ -177,6 +180,7 @@ describe('ProfileService', () => {
     await expect(service.getPublicProfile('  YANEART  ')).resolves.toEqual({
       handle: 'yaneart',
       displayName: user.displayName,
+      isAdmin: true,
       avatarUrl: '/api/v1/profile-assets/avatar_28b47aca-2c26-482e-bcb8-2f438bb53072.webp',
       bio: user.bio,
       joinedAt: '2026-09-04T08:00:00.000Z',

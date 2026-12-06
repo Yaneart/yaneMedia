@@ -1,3 +1,8 @@
+import {
+  DISPLAY_NAME_EMOJI_ERROR,
+  DISPLAY_NAME_WITHOUT_EMOJI_PATTERN,
+} from '@/shared/lib/displayName';
+
 const EMAIL_MAX_LENGTH = 254;
 export const DISPLAY_NAME_MIN_LENGTH = 2;
 export const DISPLAY_NAME_MAX_LENGTH = 50;
@@ -77,6 +82,8 @@ export function validateRegisterForm(fields: RegisterFormFields): RegisterFormEr
     errors.displayName = `Имя должно содержать минимум ${DISPLAY_NAME_MIN_LENGTH} символа`;
   } else if (displayNameLength > DISPLAY_NAME_MAX_LENGTH) {
     errors.displayName = `Имя не должно быть длиннее ${DISPLAY_NAME_MAX_LENGTH} символов`;
+  } else if (!DISPLAY_NAME_WITHOUT_EMOJI_PATTERN.test(displayName)) {
+    errors.displayName = DISPLAY_NAME_EMOJI_ERROR;
   }
 
   if (emailError) {

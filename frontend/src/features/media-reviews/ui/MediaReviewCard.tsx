@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 
 import { createPublicProfilePath, createReviewPath } from '@/app/router/routes';
+import { AdminHeart } from '@/entities/profile';
 import type { ReviewSummary } from '@/entities/review';
 import { ReviewSpoiler } from '@/features/review-spoiler';
 import { CommentIcon, ProfileIcon, StarIcon } from '@/shared';
@@ -45,7 +46,10 @@ function ReviewAuthor({ review }: { review: ReviewSummary }) {
             '?'}
         </span>
       )}
-      <span className="truncate">{author.user.displayName}</span>
+      <span className="flex min-w-0 items-baseline">
+        <span className="truncate">{author.user.displayName}</span>
+        <AdminHeart isAdmin={author.user.isAdmin} />
+      </span>
     </Link>
   );
 }

@@ -16,6 +16,7 @@ export type ProfileCounts = {
 export type PublicProfile = {
   handle: string;
   displayName: string;
+  isAdmin?: boolean;
   avatarUrl: string | null;
   bio: string;
   joinedAt: string;

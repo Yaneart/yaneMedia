@@ -4,6 +4,10 @@ import type {
   UpdateProfilePayload,
   UpdateProfileSettingsPayload,
 } from '@/entities/profile';
+import {
+  DISPLAY_NAME_EMOJI_ERROR,
+  DISPLAY_NAME_WITHOUT_EMOJI_PATTERN,
+} from '@/shared/lib/displayName';
 
 export const PROFILE_DISPLAY_NAME_MIN_LENGTH = 2;
 export const PROFILE_DISPLAY_NAME_MAX_LENGTH = 50;
@@ -80,6 +84,8 @@ export function validateProfileForm(fields: ProfileFormFields): ProfileFormError
     errors.displayName = `Имя не должно быть длиннее ${PROFILE_DISPLAY_NAME_MAX_LENGTH} символов`;
   } else if (!PLAIN_TEXT_PATTERN.test(displayName)) {
     errors.displayName = 'Используйте обычный текст без угловых скобок';
+  } else if (!DISPLAY_NAME_WITHOUT_EMOJI_PATTERN.test(displayName)) {
+    errors.displayName = DISPLAY_NAME_EMOJI_ERROR;
   }
 
   if (!HANDLE_PATTERN.test(handle)) {

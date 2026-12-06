@@ -452,7 +452,12 @@ describePostgres('reports and moderation with PostgreSQL', () => {
         .where(eq(users.id, userId))
         .returning();
       expect(await profiles.searchPublicProfiles(`@${user.handle.slice(0, -2)}`)).toEqual([
-        { handle: user.handle, displayName: user.displayName, avatarAssetId: assetId },
+        {
+          handle: user.handle,
+          displayName: user.displayName,
+          avatarAssetId: assetId,
+          role: user.role,
+        },
       ]);
       const receipt = await reports.createReport({
         reporterUserId: userIds[1],

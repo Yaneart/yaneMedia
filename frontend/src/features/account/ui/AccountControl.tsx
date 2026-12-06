@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 
 import { logout, useAuth } from '@/entities/auth';
+import { AdminHeart } from '@/entities/profile';
 import {
   stopTorrentSession,
   torrentSessionQueryKeys,
@@ -161,8 +162,9 @@ export function AccountControl({ profilePath, placement = 'bottom' }: AccountCon
                   )}
                 </span>
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-text-primary">
-                    {state.user.displayName}
+                  <p className="flex items-baseline text-sm font-semibold text-text-primary">
+                    <span className="truncate">{state.user.displayName}</span>
+                    <AdminHeart isAdmin={profileQuery.data?.isAdmin} />
                   </p>
                 </div>
               </div>

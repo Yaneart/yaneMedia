@@ -100,6 +100,7 @@ export class ActiveAuthorDto {
   user!: {
     handle: string;
     displayName: string;
+    isAdmin: boolean;
     avatarUrl: string | null;
   };
 }
