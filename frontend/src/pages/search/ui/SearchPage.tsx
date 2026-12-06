@@ -1,14 +1,14 @@
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 
 import {
-  maximumMediaSearchQueryLength,
   MediaCard,
   normalizeMediaSearchQuery,
   useMediaSearch,
   useMediaSearchDraft,
 } from '@/entities/media';
 import { PeopleSearch } from './PeopleSearch';
+import { SearchHeader } from './SearchHeader';
 import { useFavorites } from '@/features/favorite';
 import {
   Feedback,
@@ -17,13 +17,10 @@ import {
   ErrorState,
   InfiniteScroll,
   MediaGrid,
-  SearchInput,
+  MoviesIcon,
+  ProfileIcon,
   LoadingState,
-  YaneMark,
-  YaneMarkField,
 } from '@/shared';
-
-const searchSuggestions = ['Дюна', 'Игра престолов', 'Фрирен'] as const;
 
 function createSearchParams(query: string) {
   return new URLSearchParams(query ? { q: query } : undefined);
@@ -31,35 +28,69 @@ function createSearchParams(query: string) {
 
 export function SearchPage() {
   const [params] = useSearchParams();
+  const pageRef = useRef<HTMLDivElement>(null);
+  const restoreTabFocus = useRef(false);
   const query = params.get('q') ?? '';
   const showPeople = params.get('tab') === 'people' || query.trimStart().startsWith('@');
   const navClass =
-    'inline-flex min-h-11 items-center rounded-control px-4 text-sm font-semibold hover:bg-watermark/15 aria-[current=page]:bg-watermark/20 aria-[current=page]:text-accent-text';
+    'inline-flex flex-1 items-center justify-center gap-2 rounded-full text-sm font-semibold whitespace-nowrap text-text-secondary transition-colors hover:bg-watermark/10 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-action motion-reduce:transition-none aria-[current=page]:bg-action aria-[current=page]:text-action-text sm:flex-none';
 
-  return (
-    <div className="space-y-4">
-      <nav aria-label="Разделы поиска" className="flex flex-wrap gap-1">
+  useLayoutEffect(() => {
+    if (!restoreTabFocus.current) return;
+    restoreTabFocus.current = false;
+    pageRef.current
+      ?.querySelector<HTMLElement>('header nav a[aria-current="page"]')
+      ?.focus({ preventScroll: true });
+  }, [showPeople]);
+
+  const renderTabs = (desktop: boolean) => {
+    const linkClass = `${navClass} ${desktop ? 'min-h-8 px-3' : 'min-h-10 px-4'}`;
+    return (
+      <nav
+        aria-label="Разделы поиска"
+        className={`gap-1 rounded-full border border-context-border bg-surface-elevated ${
+          desktop
+            ? 'visible relative z-20 ml-auto hidden shrink-0 p-px lg:flex'
+            : 'flex p-1 sm:w-fit lg:hidden'
+        }`}
+      >
         <Link
           to={showPeople ? '/search' : { search: query ? `?${createSearchParams(query)}` : '' }}
           aria-current={showPeople ? undefined : 'page'}
-          className={navClass}
+          className={linkClass}
+          onClick={(event) => {
+            if (desktop && showPeople && event.detail === 0) restoreTabFocus.current = true;
+          }}
         >
+          <MoviesIcon aria-hidden="true" className="size-4" />
           Каталог
         </Link>
         <Link
           to={showPeople ? { search: `?${params}` } : '?tab=people'}
           aria-current={showPeople ? 'page' : undefined}
-          className={navClass}
+          className={linkClass}
+          onClick={(event) => {
+            if (desktop && !showPeople && event.detail === 0) restoreTabFocus.current = true;
+          }}
         >
+          <ProfileIcon aria-hidden="true" className="size-4" />
           Люди
         </Link>
       </nav>
-      {showPeople ? <PeopleSearch /> : <MediaSearch />}
+    );
+  };
+
+  const tabs = renderTabs(true);
+
+  return (
+    <div ref={pageRef} className="space-y-4">
+      {renderTabs(false)}
+      {showPeople ? <PeopleSearch tabs={tabs} /> : <MediaSearch tabs={tabs} />}
     </div>
   );
 }
 
-function MediaSearch() {
+function MediaSearch({ tabs }: { tabs: ReactNode }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { isFavorite, isFavoriteUpdating, toggleFavorite, canUpdateFavorites } = useFavorites();
 
@@ -126,74 +157,18 @@ function MediaSearch() {
         {searchResultsAnnouncement}
       </p>
 
-      <header
-        className={[
-          '@container/search-header relative isolate overflow-hidden rounded-card border border-context-border',
-          'bg-linear-to-br from-watermark/38 via-watermark/26 to-watermark/32 p-1.5 shadow-surface sm:p-3',
-        ].join(' ')}
-      >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
-        >
-          <YaneMarkField />
-          <YaneMark className="absolute -top-20 -right-12 hidden size-80 rotate-12 text-watermark opacity-watermark sm:block" />
-        </div>
-
-        <div className="search-page-header-layout relative z-10 rounded-card border border-context-border/80 bg-surface/35">
-          <div className="relative">
-            <p className="text-xs font-semibold tracking-[0.14em] text-accent-text uppercase sm:text-caption">
-              Поиск по каталогу
-            </p>
-
-            <h1
-              data-page-heading
-              tabIndex={-1}
-              className="mt-1 text-2xl font-semibold tracking-tight text-text-primary sm:mt-2 sm:text-3xl"
-            >
-              Что будем смотреть?
-            </h1>
-
-            <p className="mt-1 max-w-md text-sm text-text-secondary sm:mt-2 sm:text-body">
-              Фильмы, сериалы и аниме — в одном поиске.
-            </p>
-          </div>
-
-          <div className="min-w-0">
-            <SearchInput
-              data-page-search
-              aria-label="Название произведения"
-              value={searchValue}
-              maxLength={maximumMediaSearchQueryLength}
-              placeholder="Введите название"
-              className="max-sm:text-base wide:min-h-12"
-              onQueryChange={(value) => {
-                if (value.trimStart().startsWith('@')) {
-                  setSearchParams({ tab: 'people', q: value }, { replace: true });
-                } else setSearchValue(value);
-              }}
-            />
-
-            <div className="mt-2 flex flex-wrap items-center gap-1 sm:mt-3 sm:gap-2">
-              <span className="text-xs text-text-secondary sm:text-caption">Попробуйте:</span>
-
-              <div className="flex flex-wrap items-center gap-1 sm:gap-2">
-                {searchSuggestions.map((suggestion) => (
-                  <Button
-                    key={suggestion}
-                    variant="ghost"
-                    size="small"
-                    className="rounded-full bg-watermark/10 whitespace-nowrap text-text-primary hover:bg-watermark/20 max-sm:px-1.5 max-sm:text-xs"
-                    onClick={() => startSearch(suggestion)}
-                  >
-                    {suggestion}
-                  </Button>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      </header>
+      <SearchHeader
+        tabs={tabs}
+        catalog={{
+          value: searchValue,
+          onSuggestion: startSearch,
+          onQueryChange: (value) => {
+            if (value.trimStart().startsWith('@')) {
+              setSearchParams({ tab: 'people', q: value }, { replace: true });
+            } else setSearchValue(value);
+          },
+        }}
+      />
 
       {status === 'loading' && <LoadingState label={`Поиск: ${normalizedSearchValue}`} />}
 

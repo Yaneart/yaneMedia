@@ -35,6 +35,7 @@ export function Input({
   reserveMessageSpace = false,
   className = '',
   'aria-describedby': ariaDescribedBy,
+  'aria-invalid': ariaInvalid,
   ...props
 }: InputProps) {
   const generatedId = useId();
@@ -65,7 +66,7 @@ export function Input({
           focusRingClasses[variant],
           className,
         ].join(' ')}
-        aria-invalid={error ? true : undefined}
+        aria-invalid={error ? true : ariaInvalid}
         aria-describedby={describedBy}
       />
 

@@ -9,7 +9,14 @@ export function ProfileSearchField({
   isSearchDraftPending,
   term,
   valid,
-}: ReturnType<typeof useProfileSearchDraft>) {
+  inputClassName,
+  placeholder = '',
+  hintClassName = '',
+}: ReturnType<typeof useProfileSearchDraft> & {
+  inputClassName?: string;
+  placeholder?: string;
+  hintClassName?: string;
+}) {
   const hintId = useId();
   const invalid = !isSearchDraftPending && !!term && !valid;
   return (
@@ -23,10 +30,11 @@ export function ProfileSearchField({
         spellCheck={false}
         maxLength={maximumProfileSearchInputLength}
         value={searchValue}
-        placeholder=""
+        placeholder={placeholder}
+        className={inputClassName}
         onQueryChange={setSearchValue}
       />
-      <p id={hintId} className="text-sm text-text-secondary">
+      <p id={hintId} className={`text-sm text-text-secondary ${hintClassName}`}>
         {invalid
           ? term.startsWith('@')
             ? 'После @ введите 3–30 латинских букв, цифр или подчёркиваний.'
