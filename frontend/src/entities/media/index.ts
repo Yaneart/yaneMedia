@@ -48,9 +48,6 @@ export type { MediaCardProps } from './ui/MediaCard';
 export { MediaLink } from './ui/MediaLink';
 export type { MediaLinkProps } from './ui/MediaLink';
 
-export { LandscapeMediaCard } from './ui/LandscapeMediaCard';
-export type { LandscapeMediaCardProps } from './ui/LandscapeMediaCard';
-
 export { MediaPosterFallback } from './ui/MediaPosterFallback';
 export type { MediaPosterFallbackProps } from './ui/MediaPosterFallback';
 export { ResponsiveMediaPoster } from './ui/ResponsiveMediaPoster';

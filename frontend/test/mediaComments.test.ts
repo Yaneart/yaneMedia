@@ -2,12 +2,14 @@ import { describe, expect, test } from 'bun:test';
 
 import type { MediaComment } from '../src/entities/media-comment';
 import {
+  normalizeCommentBody,
+  validateCommentBody,
+} from '../src/features/commenting/model/commentBody';
+import {
   appendMediaComment,
   mergeMediaComments,
-  normalizeMediaCommentBody,
   removeMediaComment,
   replaceMediaComment,
-  validateMediaCommentBody,
 } from '../src/features/media-comments/model/mediaComments';
 
 function comment(commentId: string, createdAt: string): MediaComment {
@@ -31,10 +33,10 @@ function comment(commentId: string, createdAt: string): MediaComment {
 
 describe('media comments model', () => {
   test('normalizes and validates like the server', () => {
-    expect(normalizeMediaCommentBody('  Первая  \r\n\r\n\r\n Вторая  ')).toBe('Первая\n\nВторая');
-    expect(validateMediaCommentBody('   ')).toBe('Напишите комментарий.');
-    expect(validateMediaCommentBody('<b>нет</b>')).toContain('угловых скобок');
-    expect(validateMediaCommentBody('текст')).toBeNull();
+    expect(normalizeCommentBody('  Первая  \r\n\r\n\r\n Вторая  ')).toBe('Первая\n\nВторая');
+    expect(validateCommentBody('   ')).toBe('Напишите комментарий.');
+    expect(validateCommentBody('<b>нет</b>')).toContain('угловых скобок');
+    expect(validateCommentBody('текст')).toBeNull();
   });
 
   test('merges pages chronologically and patches cached items', () => {

@@ -35,6 +35,7 @@ mock.module('@/features/torrent-launch', () => ({
   ...episodeModel,
   TorrentFilePicker: () => null,
   TorrentPreparation: () => null,
+  TorrentResumePrompt: () => null,
   TorrentLaunch: launch,
 }));
 const { PlaybackSessionProvider } =

@@ -391,11 +391,6 @@
   --playback-source-light: #bd456e;
 }
 
-.playback-source-amber {
-  --playback-source-dark: #e5b46f;
-  --playback-source-light: #ad752d;
-}
-
 .playback-source-violet {
   --playback-source-dark: #c1a3e8;
   --playback-source-light: #8855b5;
@@ -424,11 +419,6 @@
 .playback-source-slate {
   --playback-source-dark: #b6becd;
   --playback-source-light: #64748b;
-}
-
-.playback-source-yellow {
-  --playback-source-dark: #d8ce80;
-  --playback-source-light: #91801d;
 }
 
 .playback-source-lime {

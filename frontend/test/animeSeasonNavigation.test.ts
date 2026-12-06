@@ -1,9 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
-  createCanonicalAnimeEpisodeOptions,
   createAnimeSeasonSelectorState,
-  getAnimeEpisodeNavigationTarget,
   getAnimeSeasonNavigationTarget,
 } from '../src/pages/media/model/animeSeasonNavigation';
 
@@ -81,10 +79,5 @@ describe('anime season navigation', () => {
     expect(getAnimeSeasonNavigationTarget(splitChain, 3, 'shikimori:59978')).toBe(
       'shikimori:60000',
     );
-    expect(createCanonicalAnimeEpisodeOptions(splitChain, 'shikimori:59978')).toHaveLength(22);
-    expect(getAnimeEpisodeNavigationTarget(splitChain, 2, 11, 'shikimori:59978')).toBe(
-      'shikimori:60000',
-    );
-    expect(getAnimeEpisodeNavigationTarget(splitChain, 2, 10, 'shikimori:59978')).toBeNull();
   });
 });

@@ -1,8 +1,6 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-
-const CURSOR_TTL_MS = 60 * 60_000;
+import { CURSOR_TTL_MS, SignedCursor } from '../platform/http/signed-cursor';
 const COMMENT_ID_PATTERN =
   /^media_comment_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -25,12 +23,10 @@ interface SerializedBoundary {
 
 @Injectable()
 export class MediaCommentCursorService {
-  private readonly secret: Buffer;
+  private readonly cursor: SignedCursor;
 
   constructor(config: ConfigService) {
-    this.secret = Buffer.from(
-      config.get<string>('CURSOR_SECRET') ?? randomBytes(32).toString('hex'),
-    );
+    this.cursor = new SignedCursor(config);
   }
 
   encode(mediaRef: string, after: MediaCommentBoundary): string {
@@ -40,46 +36,18 @@ export class MediaCommentCursorService {
       after: serialize(after),
       expiresAt: Date.now() + CURSOR_TTL_MS,
     };
-    const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
-    return `${encoded}.${this.sign(encoded)}`;
+    return this.cursor.encode(payload);
   }
 
   decode(cursor: string, mediaRef: string): MediaCommentBoundary {
-    try {
-      const parts = cursor.split('.');
-      if (parts.length !== 2) throw new Error('Malformed cursor');
-      const [encoded, signature] = parts;
-      if (!encoded || !signature || !this.hasValidSignature(encoded, signature)) {
-        throw new Error('Invalid cursor signature');
-      }
-
-      const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as unknown;
-      if (!isCursorPayload(payload, this.mediaKey(mediaRef)) || payload.expiresAt <= Date.now()) {
-        throw new Error('Invalid cursor payload');
-      }
-      return deserialize(payload.after);
-    } catch {
-      throw new BadRequestException({
-        code: 'CURSOR_INVALID',
-        message: 'Курсор недействителен или истёк',
-      });
-    }
+    const payload = this.cursor.decode(cursor, (value): value is CursorPayload =>
+      isCursorPayload(value, this.mediaKey(mediaRef)),
+    );
+    return deserialize(payload.after);
   }
 
   private mediaKey(mediaRef: string): string {
-    return createHmac('sha256', this.secret)
-      .update(`media-comments:${mediaRef}`)
-      .digest('base64url');
-  }
-
-  private sign(encoded: string): string {
-    return createHmac('sha256', this.secret).update(encoded).digest('base64url');
-  }
-
-  private hasValidSignature(encoded: string, signature: string): boolean {
-    const expected = Buffer.from(this.sign(encoded));
-    const received = Buffer.from(signature);
-    return expected.length === received.length && timingSafeEqual(expected, received);
+    return this.cursor.digest('media-comments:' + mediaRef);
   }
 }
 
@@ -94,13 +62,7 @@ function deserialize(boundary: SerializedBoundary): MediaCommentBoundary {
 function isCursorPayload(value: unknown, mediaKey: string): value is CursorPayload {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const payload = value as Record<string, unknown>;
-  return (
-    payload.version === 1 &&
-    payload.mediaKey === mediaKey &&
-    isBoundary(payload.after) &&
-    typeof payload.expiresAt === 'number' &&
-    Number.isSafeInteger(payload.expiresAt)
-  );
+  return payload.version === 1 && payload.mediaKey === mediaKey && isBoundary(payload.after);
 }
 
 function isBoundary(value: unknown): value is SerializedBoundary {

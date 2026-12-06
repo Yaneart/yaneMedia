@@ -14,12 +14,9 @@ import {
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
-import { Link } from 'react-router';
 
-import { createPublicProfilePath } from '@/app/router/routes';
 import { useAuth } from '@/entities/auth';
-import { AdminHeart } from '@/entities/profile';
-import type { ReviewAuthor, ReviewDetail } from '@/entities/review';
+import type { ReviewDetail } from '@/entities/review';
 import {
   createReviewComment,
   deleteReviewComment,
@@ -27,6 +24,14 @@ import {
   type ReviewComment,
   type ReviewCommentPage,
 } from '@/entities/review-comment';
+import {
+  commentBodyLimit,
+  normalizeCommentBody,
+  validateCommentBody,
+} from '@/features/commenting/model/commentBody';
+import { formatCommentDate } from '@/features/commenting/model/commentDate';
+import { CommentAuthor } from '@/features/commenting/ui/CommentAuthor';
+import { CommentForm } from '@/features/commenting/ui/CommentForm';
 import { ContentReportForm } from '@/features/content-report';
 import { ContentModerationForm } from '@/features/content-moderation';
 import {
@@ -47,35 +52,18 @@ import {
   DeleteIcon,
   InfiniteScroll,
   MoreIcon,
-  ProfileIcon,
   ShieldIcon,
 } from '@/shared';
 import { ApiClientError } from '@/shared/api';
 import {
   appendReviewComment,
-  commentBodyLimit,
   mergeReviewComments,
-  normalizeCommentBody,
   removeReviewComment,
   replaceReviewComment,
-  validateCommentBody,
   wasCommentEdited,
 } from '../model/reviewDiscussion';
 
-const dateFormatter = new Intl.DateTimeFormat('ru-RU', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-});
-
 type DiscussionProps = { review: ReviewDetail };
-
-function formatDate(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Дата не указана' : dateFormatter.format(date);
-}
 
 function mutationMessage(error: unknown, action: 'create' | 'update' | 'delete'): string {
   if (error instanceof ApiClientError && error.code === 'EDIT_CONFLICT') {
@@ -94,123 +82,6 @@ function mutationMessage(error: unknown, action: 'create' | 'update' | 'delete')
         ? 'Не удалось сохранить изменения. Текст сохранён — попробуйте снова.'
         : 'Не удалось удалить комментарий. Попробуйте снова.';
   return describeSocialAccessError(error, fallback).message;
-}
-
-function Author({ author }: { author: ReviewAuthor }) {
-  const [avatarFailed, setAvatarFailed] = useState(false);
-  const avatarUrl = author.state === 'active' ? author.user.avatarUrl : null;
-  useEffect(() => setAvatarFailed(false), [avatarUrl]);
-
-  const avatar =
-    avatarUrl && !avatarFailed ? (
-      <img
-        src={avatarUrl}
-        alt=""
-        className="size-9 rounded-full bg-control object-cover"
-        onError={() => setAvatarFailed(true)}
-      />
-    ) : (
-      <span className="grid size-9 shrink-0 place-items-center rounded-full bg-watermark/10 text-xs font-semibold text-accent-text">
-        {author.state === 'active' ? (
-          (Array.from(author.user.displayName.trim() || author.user.handle)[0]?.toUpperCase() ??
-          '?')
-        ) : (
-          <ProfileIcon className="size-4 text-text-secondary" aria-hidden="true" />
-        )}
-      </span>
-    );
-
-  if (author.state === 'deleted') {
-    return (
-      <span className="inline-flex min-w-0 items-center gap-2.5">
-        {avatar}
-        <span className="truncate text-sm font-semibold text-text-primary">{author.label}</span>
-      </span>
-    );
-  }
-
-  return (
-    <Link
-      to={createPublicProfilePath(author.user.handle)}
-      className="inline-flex min-w-0 items-center gap-2.5 rounded-control outline-none hover:text-accent-text focus-visible:ring-2 focus-visible:ring-action/20"
-    >
-      {avatar}
-      <span className="min-w-0">
-        <span className="flex items-baseline text-sm font-semibold text-text-primary hover:underline">
-          <span className="truncate">{author.user.displayName}</span>
-          <AdminHeart isAdmin={author.user.isAdmin} />
-        </span>
-        <span className="block truncate text-caption text-text-secondary">
-          @{author.user.handle}
-        </span>
-      </span>
-    </Link>
-  );
-}
-
-function CommentEditor({
-  initialBody,
-  isPending,
-  error,
-  onCancel,
-  onSubmit,
-}: {
-  initialBody: string;
-  isPending: boolean;
-  error: unknown;
-  onCancel: () => void;
-  onSubmit: (body: string) => void;
-}) {
-  const fieldId = useId();
-  const [body, setBody] = useState(initialBody);
-  const [validationError, setValidationError] = useState<string | null>(null);
-  const hasError = validationError !== null || Boolean(error);
-
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const nextError = validateCommentBody(body);
-    setValidationError(nextError);
-    if (!nextError) onSubmit(normalizeCommentBody(body));
-  };
-
-  return (
-    <form onSubmit={submit} className="mt-4">
-      <label htmlFor={fieldId} className="sr-only">
-        Текст комментария
-      </label>
-      <textarea
-        id={fieldId}
-        autoFocus
-        rows={5}
-        value={body}
-        aria-invalid={Boolean(validationError)}
-        aria-describedby={hasError ? `${fieldId}-error` : undefined}
-        onChange={(event) => {
-          setBody(event.target.value);
-          setValidationError(null);
-        }}
-        className="block w-full resize-y rounded-control border border-border bg-elevated px-3 py-2 text-sm leading-relaxed text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/20"
-      />
-      {hasError && (
-        <Feedback id={`${fieldId}-error`} tone="error" className="mt-2">
-          {validationError ?? mutationMessage(error, 'update')}
-        </Feedback>
-      )}
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-        <span className="text-caption text-text-secondary">
-          {Array.from(body).length}/{commentBodyLimit}
-        </span>
-        <div className="flex gap-2">
-          <Button type="submit" size="small" disabled={isPending}>
-            {isPending ? 'Сохраняем…' : 'Сохранить'}
-          </Button>
-          <Button variant="ghost" size="small" disabled={isPending} onClick={onCancel}>
-            Отмена
-          </Button>
-        </div>
-      </div>
-    </form>
-  );
 }
 
 function CommentItem({
@@ -303,7 +174,7 @@ function CommentItem({
       className="rounded-card border border-border bg-surface p-4 outline-none focus-visible:ring-2 focus-visible:ring-action/20 sm:p-5"
     >
       <div className="flex items-start justify-between gap-3">
-        <Author author={comment.author} />
+        <CommentAuthor author={comment.author} />
         {(comment.viewerActions.canEdit ||
           comment.viewerActions.canDelete ||
           comment.viewerActions.canReport ||
@@ -389,10 +260,14 @@ function CommentItem({
       </div>
 
       {editing ? (
-        <CommentEditor
+        <CommentForm
+          mode="review-edit"
+          label="Текст комментария"
           initialBody={comment.body}
-          isPending={updateMutation.isPending}
-          error={updateMutation.error}
+          pending={updateMutation.isPending}
+          errorMessage={
+            updateMutation.error ? mutationMessage(updateMutation.error, 'update') : undefined
+          }
           onCancel={() => setEditing(false)}
           onSubmit={(body) => updateMutation.mutate(body)}
         />
@@ -403,9 +278,9 @@ function CommentItem({
       )}
 
       <p className="mt-3 text-caption text-text-secondary">
-        <time dateTime={comment.createdAt}>{formatDate(comment.createdAt)}</time>
+        <time dateTime={comment.createdAt}>{formatCommentDate(comment.createdAt)}</time>
         {wasCommentEdited(comment) && (
-          <span title={`Изменено ${formatDate(comment.updatedAt)}`}> · изменено</span>
+          <span title={`Изменено ${formatCommentDate(comment.updatedAt)}`}> · изменено</span>
         )}
       </p>
 

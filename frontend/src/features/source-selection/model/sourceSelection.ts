@@ -188,15 +188,6 @@ export function getAvailableDirectSourceForPlaybackPreference(
   return getDirectQualityOptions(trackSources)[0]?.source;
 }
 
-export function getDirectSourceForTrackPreference(
-  sources: readonly MediaSourceOption[],
-  preferredTrackKey: string | null,
-) {
-  return (
-    getAvailableDirectSourceForTrack(sources, preferredTrackKey) ?? getPreferredSource(sources)
-  );
-}
-
 export function findDirectEpisodeBySourceRef(
   episodes: readonly DirectEpisodeOption[],
   sourceRef: string | undefined,
@@ -327,18 +318,6 @@ function compareDirectEpisodes(first: DirectEpisodeOption, second: DirectEpisode
 
 function orderDirectEpisodes(episodes: readonly DirectEpisodeOption[]) {
   return [...episodes].sort(compareDirectEpisodes);
-}
-
-export function getNextDirectEpisode(
-  episodes: readonly DirectEpisodeOption[],
-  currentEpisode: DirectEpisodeOption | undefined,
-) {
-  if (!currentEpisode) return undefined;
-
-  const orderedEpisodes = orderDirectEpisodes(episodes);
-  const currentIndex = orderedEpisodes.findIndex((episode) => episode.key === currentEpisode.key);
-
-  return currentIndex < 0 ? undefined : orderedEpisodes[currentIndex + 1];
 }
 
 export function getAdjacentDirectEpisodes(

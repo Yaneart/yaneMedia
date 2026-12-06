@@ -1,4 +1,11 @@
 import { isLocalPlaybackSourceRef, type PlaybackSession } from '@/entities/playback';
+import {
+  isRecord,
+  isNonEmptyString,
+  isNonNegativeFiniteNumber,
+  isMediaSnapshot,
+  isEpisodeSelection,
+} from './playbackStorageValidation';
 import { progressSourceRef } from './progressSource';
 
 const PLAYBACK_SESSION_STORAGE_KEY = 'yanemedia-playback-session';
@@ -40,76 +47,6 @@ export function reconcilePlaybackSessionOwner(
     (previousOwnerId === undefined || previousOwnerId === null)
     ? { ...storedSession, ownerId }
     : null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0;
-}
-
-function isNonNegativeFiniteNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
-}
-
-function isPositiveFiniteNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0;
-}
-
-function isNonNegativeInteger(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
-}
-
-function isOptionalPositiveNumber(value: unknown): value is number | undefined {
-  return value === undefined || isPositiveFiniteNumber(value);
-}
-
-function isOptionalNonNegativeInteger(value: unknown): value is number | undefined {
-  return value === undefined || isNonNegativeInteger(value);
-}
-
-function isArtworkSnapshot(value: unknown): boolean {
-  if (value === undefined) {
-    return true;
-  }
-
-  if (!isRecord(value)) {
-    return false;
-  }
-
-  return (
-    isNonEmptyString(value.url) &&
-    isOptionalPositiveNumber(value.width) &&
-    isOptionalPositiveNumber(value.height) &&
-    (value.accentColor === undefined || typeof value.accentColor === 'string')
-  );
-}
-
-function isMediaSnapshot(value: unknown): boolean {
-  return (
-    isRecord(value) &&
-    isNonEmptyString(value.title) &&
-    (value.slug === undefined || isNonEmptyString(value.slug)) &&
-    isArtworkSnapshot(value.artwork)
-  );
-}
-
-function isEpisodeSelection(value: unknown): boolean {
-  if (value === null) {
-    return true;
-  }
-
-  if (!isRecord(value)) {
-    return false;
-  }
-
-  return (
-    isNonNegativeInteger(value.episodeNumber) &&
-    isOptionalNonNegativeInteger(value.seasonNumber) &&
-    isOptionalNonNegativeInteger(value.absoluteEpisodeNumber)
-  );
 }
 
 function isPlaybackState(value: unknown): boolean {

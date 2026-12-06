@@ -9,6 +9,7 @@ import { DrizzleQueryError } from 'drizzle-orm';
 import { DatabaseError } from 'pg';
 import { MediaCatalogService } from '../media/catalog/media-catalog.service';
 import type { MediaSummaryDto } from '../media/dto/media-summary.dto';
+import { throwCursorInvalid } from '../platform/http/signed-cursor';
 import type { PublicProfileCollectionQueryDto } from '../profile/dto/public-profile-collection-query.dto';
 import { isHandleAllowed, normalizeHandle } from '../users/handle';
 import type {
@@ -32,11 +33,7 @@ import {
   type ReviewChanges,
 } from './reviews.repository';
 import { ProfileReviewCursorService } from './profile-review-cursor.service';
-import {
-  REVIEW_LIST_SNAPSHOT_TTL_MS,
-  ReviewListCursorService,
-  throwCursorInvalid,
-} from './review-list-cursor.service';
+import { REVIEW_LIST_SNAPSHOT_TTL_MS, ReviewListCursorService } from './review-list-cursor.service';
 
 @Injectable()
 export class ReviewsService {

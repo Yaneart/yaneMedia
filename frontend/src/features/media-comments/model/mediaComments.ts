@@ -1,26 +1,5 @@
 import type { MediaComment, MediaCommentPage } from '@/entities/media-comment';
 
-export const mediaCommentBodyLimit = 2000;
-
-export function normalizeMediaCommentBody(value: string): string {
-  return value
-    .replace(/\r\n?/g, '\n')
-    .replace(/[^\S\n]+/gu, ' ')
-    .replace(/ *\n */g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
-
-export function validateMediaCommentBody(value: string): string | null {
-  const body = normalizeMediaCommentBody(value);
-  if (!body) return 'Напишите комментарий.';
-  if (Array.from(body).length > mediaCommentBodyLimit) {
-    return `Комментарий не может быть длиннее ${mediaCommentBodyLimit} символов.`;
-  }
-  if (/[<>]/u.test(body)) return 'Используйте обычный текст без угловых скобок.';
-  return null;
-}
-
 export function mergeMediaComments(pages: readonly MediaCommentPage[]): MediaComment[] {
   const comments = new Map<string, MediaComment>();
   for (const page of pages) {

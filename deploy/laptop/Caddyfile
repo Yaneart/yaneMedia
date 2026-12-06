@@ -23,7 +23,7 @@
 		file_server
 	}
 
-	@static path /assets/* /mascot/* /favicon.png /favicon1.png /manifest.webmanifest
+	@static path /assets/* /favicon.png /manifest.webmanifest
 	handle @static {
 		file_server
 	}

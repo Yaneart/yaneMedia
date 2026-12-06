@@ -5,10 +5,8 @@ import {
   useQueryClient,
   type InfiniteData,
 } from '@tanstack/react-query';
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Link } from 'react-router';
+import { useId, useMemo, useRef, useState, type FormEvent } from 'react';
 
-import { createPublicProfilePath } from '@/app/router/routes';
 import { useAuth } from '@/entities/auth';
 import {
   createMediaComment,
@@ -17,9 +15,15 @@ import {
   type MediaComment,
   type MediaCommentPage,
 } from '@/entities/media-comment';
-import { AdminHeart } from '@/entities/profile';
 import type { MediaSummary } from '@/entities/media';
-import type { ReviewAuthor } from '@/entities/review';
+import {
+  commentBodyLimit,
+  normalizeCommentBody,
+  validateCommentBody,
+} from '@/features/commenting/model/commentBody';
+import { formatCommentDate } from '@/features/commenting/model/commentDate';
+import { CommentAuthor } from '@/features/commenting/ui/CommentAuthor';
+import { CommentForm } from '@/features/commenting/ui/CommentForm';
 import { ContentModerationForm } from '@/features/content-moderation';
 import { ContentReportForm } from '@/features/content-report';
 import {
@@ -39,7 +43,6 @@ import {
   ShieldIcon,
   Button,
   InfiniteScroll,
-  ProfileIcon,
   Skeleton,
   YaneMark,
   YaneMarkField,
@@ -47,27 +50,11 @@ import {
 import { ApiClientError } from '@/shared/api';
 import {
   appendMediaComment,
-  mediaCommentBodyLimit,
   mergeMediaComments,
-  normalizeMediaCommentBody,
   removeMediaComment,
   replaceMediaComment,
-  validateMediaCommentBody,
   wasMediaCommentEdited,
 } from '../model/mediaComments';
-
-const dateFormatter = new Intl.DateTimeFormat('ru-RU', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-});
-
-function formatDate(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Дата не указана' : dateFormatter.format(date);
-}
 
 function mutationMessage(error: unknown, action: 'create' | 'update' | 'delete'): string {
   if (error instanceof ApiClientError && error.code === 'EDIT_CONFLICT') {
@@ -83,129 +70,6 @@ function mutationMessage(error: unknown, action: 'create' | 'update' | 'delete')
         ? 'Не удалось сохранить изменения.'
         : 'Не удалось удалить комментарий.';
   return describeSocialAccessError(error, fallback).message;
-}
-
-function Author({ author }: { author: ReviewAuthor }) {
-  const [avatarFailed, setAvatarFailed] = useState(false);
-  const avatarUrl = author.state === 'active' ? author.user.avatarUrl : null;
-  useEffect(() => setAvatarFailed(false), [avatarUrl]);
-
-  const avatar =
-    avatarUrl && !avatarFailed ? (
-      <img
-        src={avatarUrl}
-        alt=""
-        className="size-9 rounded-full bg-control object-cover"
-        onError={() => setAvatarFailed(true)}
-      />
-    ) : (
-      <span className="grid size-9 shrink-0 place-items-center rounded-full bg-watermark/10 text-xs font-semibold text-accent-text">
-        {author.state === 'active' ? (
-          (Array.from(author.user.displayName.trim() || author.user.handle)[0]?.toUpperCase() ??
-          '?')
-        ) : (
-          <ProfileIcon className="size-4 text-text-secondary" aria-hidden="true" />
-        )}
-      </span>
-    );
-
-  if (author.state === 'deleted') {
-    return (
-      <span className="inline-flex min-w-0 items-center gap-2.5">
-        {avatar}
-        <span className="truncate text-sm font-semibold text-text-primary">{author.label}</span>
-      </span>
-    );
-  }
-
-  return (
-    <Link
-      to={createPublicProfilePath(author.user.handle)}
-      className="inline-flex min-w-0 items-center gap-2.5 rounded-control outline-none hover:text-accent-text focus-visible:ring-2 focus-visible:ring-action/20"
-    >
-      {avatar}
-      <span className="min-w-0">
-        <span className="flex items-baseline text-sm font-semibold text-text-primary hover:underline">
-          <span className="truncate">{author.user.displayName}</span>
-          <AdminHeart isAdmin={author.user.isAdmin} />
-        </span>
-        <span className="block truncate text-caption text-text-secondary">
-          @{author.user.handle}
-        </span>
-      </span>
-    </Link>
-  );
-}
-
-function CommentForm({
-  label,
-  initialBody = '',
-  pending,
-  error,
-  compact = false,
-  onCancel,
-  onSubmit,
-}: {
-  label: string;
-  initialBody?: string;
-  pending: boolean;
-  error: unknown;
-  compact?: boolean;
-  onCancel?: () => void;
-  onSubmit: (body: string) => void;
-}) {
-  const fieldId = useId();
-  const [body, setBody] = useState(initialBody);
-  const [validationError, setValidationError] = useState<string | null>(null);
-  const hasError = validationError !== null || Boolean(error);
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const nextError = validateMediaCommentBody(body);
-    setValidationError(nextError);
-    if (!nextError && !pending) onSubmit(normalizeMediaCommentBody(body));
-  };
-
-  return (
-    <form onSubmit={submit} className="mt-4">
-      <label htmlFor={fieldId} className="text-sm font-semibold text-text-primary">
-        {label}
-      </label>
-      <textarea
-        id={fieldId}
-        autoFocus={compact}
-        rows={compact ? 3 : 4}
-        value={body}
-        aria-invalid={Boolean(validationError)}
-        aria-describedby={hasError ? `${fieldId}-error` : undefined}
-        placeholder="Поделитесь мнением…"
-        onChange={(event) => {
-          setBody(event.target.value);
-          setValidationError(null);
-        }}
-        className="mt-2 block w-full resize-y rounded-control border border-border bg-surface/70 px-3 py-2 text-sm leading-relaxed text-text-primary placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/20"
-      />
-      {hasError && (
-        <Feedback id={`${fieldId}-error`} tone="error" className="mt-2">
-          {validationError ?? mutationMessage(error, initialBody ? 'update' : 'create')}
-        </Feedback>
-      )}
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-        <span className="text-caption text-text-secondary">
-          {Array.from(body).length}/{mediaCommentBodyLimit}
-        </span>
-        <div className="flex gap-2">
-          <Button type="submit" size="small" disabled={pending}>
-            {pending ? 'Отправляем…' : compact ? 'Отправить' : 'Опубликовать'}
-          </Button>
-          {onCancel && (
-            <Button variant="ghost" size="small" disabled={pending} onClick={onCancel}>
-              Отмена
-            </Button>
-          )}
-        </div>
-      </div>
-    </form>
-  );
 }
 
 function CommentCard({
@@ -274,7 +138,7 @@ function CommentCard({
       }
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <Author author={comment.author} />
+        <CommentAuthor author={comment.author} />
         <div className="flex flex-wrap justify-end gap-1">
           {comment.viewerActions.canReply && (
             <Button variant="ghost" size="small" onClick={() => setReplying((value) => !value)}>
@@ -326,10 +190,15 @@ function CommentCard({
         </p>
       ) : editing ? (
         <CommentForm
+          mode="media-edit"
           label="Текст комментария"
           initialBody={comment.body}
           pending={updateMutation.isPending}
-          error={updateMutation.error}
+          errorMessage={
+            updateMutation.error
+              ? mutationMessage(updateMutation.error, comment.body ? 'update' : 'create')
+              : undefined
+          }
           onCancel={() => setEditing(false)}
           onSubmit={(body) => updateMutation.mutate(body)}
         />
@@ -340,16 +209,18 @@ function CommentCard({
       )}
 
       <p className="mt-3 text-caption text-text-secondary">
-        <time dateTime={comment.createdAt}>{formatDate(comment.createdAt)}</time>
+        <time dateTime={comment.createdAt}>{formatCommentDate(comment.createdAt)}</time>
         {wasMediaCommentEdited(comment) && <span> · изменено</span>}
       </p>
 
       {replying && (
         <CommentForm
           label={`Ответ для ${comment.author.state === 'active' ? comment.author.user.displayName : 'участника'}`}
-          compact
+          mode="media-reply"
           pending={replyMutation.isPending}
-          error={replyMutation.error}
+          errorMessage={
+            replyMutation.error ? mutationMessage(replyMutation.error, 'create') : undefined
+          }
           onCancel={() => setReplying(false)}
           onSubmit={(body) => replyMutation.mutate(body)}
         />
@@ -514,10 +385,10 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
   });
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const nextError = validateMediaCommentBody(body);
+    const nextError = validateCommentBody(body);
     setValidationError(nextError);
     if (!nextError && !createMutation.isPending) {
-      createMutation.mutate(normalizeMediaCommentBody(body));
+      createMutation.mutate(normalizeCommentBody(body));
     }
   };
 
@@ -571,7 +442,7 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
               )}
               <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
                 <span className="text-caption text-text-secondary">
-                  {Array.from(body).length}/{mediaCommentBodyLimit}
+                  {Array.from(body).length}/{commentBodyLimit}
                 </span>
                 <Button type="submit" size="small" disabled={createMutation.isPending}>
                   {createMutation.isPending ? 'Отправляем…' : 'Опубликовать'}

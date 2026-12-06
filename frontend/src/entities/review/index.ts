@@ -18,10 +18,8 @@ export type {
   OwnReviewResponseDto,
   OwnReviewSummaryDto,
   ReviewAuthorDto,
-  ReviewContentDto,
   ReviewDetailDto,
   ReviewPageDto,
-  ReviewSort as ReviewSortDto,
   ReviewSummaryDto,
   ReviewViewerActionsDto,
 } from './api/reviewDto';

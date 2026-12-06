@@ -58,5 +58,3 @@ export type OwnReviewResponseDto = { review: OwnReviewDetailDto | null };
 
 export type ReviewPageDto = CursorPageDto<ReviewSummaryDto>;
 export type OwnReviewPageDto = CursorPageDto<OwnReviewSummaryDto>;
-export type ReviewContentDto = { body: string };
-export type ReviewSort = 'new' | 'updated' | 'rating-high' | 'rating-low';

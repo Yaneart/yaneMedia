@@ -2,12 +2,14 @@ import { describe, expect, test } from 'bun:test';
 
 import type { ReviewComment } from '../src/entities/review-comment';
 import {
+  normalizeCommentBody,
+  validateCommentBody,
+} from '../src/features/commenting/model/commentBody';
+import {
   appendReviewComment,
   mergeReviewComments,
-  normalizeCommentBody,
   removeReviewComment,
   replaceReviewComment,
-  validateCommentBody,
   wasCommentEdited,
 } from '../src/features/review-discussion/model/reviewDiscussion';
 

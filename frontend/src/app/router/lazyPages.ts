@@ -59,9 +59,6 @@ export const VerifyEmailPage = lazy(() =>
 export const preloadAnimePage = loadAnimePage;
 export const preloadMoviesPage = loadMoviesPage;
 export const preloadSeriesPage = loadSeriesPage;
-export const preloadProfilePage = loadProfilePage;
-export const preloadPublicProfilePage = loadPublicProfilePage;
-export const preloadReviewPage = loadReviewPage;
 
 export const AdminPage = lazy(() =>
   import('@/pages/admin/ui/AdminPage').then(({ AdminPage }) => ({ default: AdminPage })),

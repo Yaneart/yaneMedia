@@ -1,9 +1,9 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { CURSOR_TTL_MS, SignedCursor } from '../platform/http/signed-cursor';
 import type { ReviewSort } from './dto/review.dto';
 
-export const REVIEW_LIST_SNAPSHOT_TTL_MS = 60 * 60_000;
+export const REVIEW_LIST_SNAPSHOT_TTL_MS = CURSOR_TTL_MS;
 
 export interface ReviewListCursor {
   snapshotId: string;
@@ -19,12 +19,10 @@ interface CursorPayload extends ReviewListCursor {
 
 @Injectable()
 export class ReviewListCursorService {
-  private readonly secret: Buffer;
+  private readonly cursor: SignedCursor;
 
   constructor(config: ConfigService) {
-    this.secret = Buffer.from(
-      config.get<string>('CURSOR_SECRET') ?? randomBytes(32).toString('hex'),
-    );
+    this.cursor = new SignedCursor(config);
   }
 
   encode(mediaRef: string, sort: ReviewSort, cursor: ReviewListCursor, expiresAt: Date): string {
@@ -36,37 +34,14 @@ export class ReviewListCursorService {
       position: cursor.position,
       expiresAt: expiresAt.getTime(),
     };
-    const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
-    return `${encoded}.${this.sign(encoded)}`;
+    return this.cursor.encode(payload);
   }
 
   decode(cursor: string, mediaRef: string, sort: ReviewSort): ReviewListCursor {
-    try {
-      const parts = cursor.split('.');
-      if (parts.length !== 2) throw new Error('Malformed cursor');
-      const [encoded, signature] = parts;
-      if (!encoded || !signature || !this.hasValidSignature(encoded, signature)) {
-        throw new Error('Invalid cursor signature');
-      }
-
-      const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as unknown;
-      if (!isCursorPayload(payload, mediaRef, sort) || payload.expiresAt <= Date.now()) {
-        throw new Error('Invalid cursor payload');
-      }
-      return { snapshotId: payload.snapshotId, position: payload.position };
-    } catch {
-      throwCursorInvalid();
-    }
-  }
-
-  private sign(encoded: string): string {
-    return createHmac('sha256', this.secret).update(encoded).digest('base64url');
-  }
-
-  private hasValidSignature(encoded: string, signature: string): boolean {
-    const expected = Buffer.from(this.sign(encoded));
-    const received = Buffer.from(signature);
-    return expected.length === received.length && timingSafeEqual(expected, received);
+    const payload = this.cursor.decode(cursor, (value): value is CursorPayload =>
+      isCursorPayload(value, mediaRef, sort),
+    );
+    return { snapshotId: payload.snapshotId, position: payload.position };
   }
 }
 
@@ -87,15 +62,6 @@ function isCursorPayload(
     ) &&
     typeof payload.position === 'number' &&
     Number.isSafeInteger(payload.position) &&
-    payload.position >= 0 &&
-    typeof payload.expiresAt === 'number' &&
-    Number.isSafeInteger(payload.expiresAt)
+    payload.position >= 0
   );
-}
-
-export function throwCursorInvalid(): never {
-  throw new BadRequestException({
-    code: 'CURSOR_INVALID',
-    message: 'Курсор недействителен или истёк',
-  });
 }

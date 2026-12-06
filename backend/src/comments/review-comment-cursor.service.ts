@@ -1,8 +1,6 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-
-const CURSOR_TTL_MS = 60 * 60_000;
+import { CURSOR_TTL_MS, SignedCursor, throwCursorInvalid } from '../platform/http/signed-cursor';
 const COMMENT_ID_PATTERN =
   /^comment_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -32,12 +30,10 @@ interface SerializedBoundary {
 
 @Injectable()
 export class ReviewCommentCursorService {
-  private readonly secret: Buffer;
+  private readonly cursor: SignedCursor;
 
   constructor(config: ConfigService) {
-    this.secret = Buffer.from(
-      config.get<string>('CURSOR_SECRET') ?? randomBytes(32).toString('hex'),
-    );
+    this.cursor = new SignedCursor(config);
   }
 
   encodePage(
@@ -45,7 +41,7 @@ export class ReviewCommentCursorService {
     after: ReviewCommentBoundary,
     ceiling: ReviewCommentBoundary,
   ): string {
-    return this.encode({
+    return this.cursor.encode<CursorPayload>({
       version: 1,
       kind: 'page',
       reviewKey: this.reviewKey(reviewId),
@@ -62,7 +58,7 @@ export class ReviewCommentCursorService {
   }
 
   encodeNewer(reviewId: string, boundary: ReviewCommentBoundary | null): string {
-    return this.encode({
+    return this.cursor.encode<CursorPayload>({
       version: 1,
       kind: 'newer',
       reviewKey: this.reviewKey(reviewId),
@@ -76,47 +72,14 @@ export class ReviewCommentCursorService {
     return payload.after ? deserialize(payload.after) : null;
   }
 
-  private encode(payload: CursorPayload): string {
-    const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
-    return `${encoded}.${this.sign(encoded)}`;
-  }
-
   private decode(cursor: string, reviewId: string, kind: CursorPayload['kind']): CursorPayload {
-    try {
-      const parts = cursor.split('.');
-      if (parts.length !== 2) throw new Error('Malformed cursor');
-      const [encoded, signature] = parts;
-      if (!encoded || !signature || !this.hasValidSignature(encoded, signature)) {
-        throw new Error('Invalid cursor signature');
-      }
-
-      const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as unknown;
-      if (
-        !isCursorPayload(payload, kind, this.reviewKey(reviewId)) ||
-        payload.expiresAt <= Date.now()
-      ) {
-        throw new Error('Invalid cursor payload');
-      }
-      return payload;
-    } catch {
-      return throwCursorInvalid();
-    }
+    return this.cursor.decode(cursor, (value): value is CursorPayload =>
+      isCursorPayload(value, kind, this.reviewKey(reviewId)),
+    );
   }
 
   private reviewKey(reviewId: string): string {
-    return createHmac('sha256', this.secret)
-      .update(`review-comments:${reviewId}`)
-      .digest('base64url');
-  }
-
-  private sign(encoded: string): string {
-    return createHmac('sha256', this.secret).update(encoded).digest('base64url');
-  }
-
-  private hasValidSignature(encoded: string, signature: string): boolean {
-    const expected = Buffer.from(this.sign(encoded));
-    const received = Buffer.from(signature);
-    return expected.length === received.length && timingSafeEqual(expected, received);
+    return this.cursor.digest('review-comments:' + reviewId);
   }
 }
 
@@ -140,9 +103,7 @@ function isCursorPayload(
     payload.kind === kind &&
     payload.reviewKey === reviewKey &&
     isBoundary(payload.after, true) &&
-    (kind === 'newer' || isBoundary(payload.ceiling, false)) &&
-    typeof payload.expiresAt === 'number' &&
-    Number.isSafeInteger(payload.expiresAt)
+    (kind === 'newer' || isBoundary(payload.ceiling, false))
   );
 }
 
@@ -158,11 +119,4 @@ function isBoundary(value: unknown, nullable: boolean): value is SerializedBound
     typeof boundary.commentId === 'string' &&
     COMMENT_ID_PATTERN.test(boundary.commentId)
   );
-}
-
-function throwCursorInvalid(): never {
-  throw new BadRequestException({
-    code: 'CURSOR_INVALID',
-    message: 'Курсор недействителен или истёк',
-  });
 }
