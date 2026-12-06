@@ -10,8 +10,11 @@ import { SessionGuard } from '../../src/auth/guards/session.guard';
 import { SESSION_COOKIE_NAME } from '../../src/auth/session-cookie';
 import {
   AdminModerationController,
+  AdminWorkspaceController,
+  ModerationInboxController,
   ReportsController,
 } from '../../src/moderation/moderation.controller';
+import { ModerationWorkspaceRepository } from '../../src/moderation/moderation-workspace.repository';
 import { ModerationService } from '../../src/moderation/moderation.service';
 import { StrictReportTargetGuard } from '../../src/moderation/strict-report-target.guard';
 import { ApiExceptionFilter } from '../../src/platform/http/api-error/api-exception/api-exception.filter';
@@ -41,13 +44,22 @@ describe('moderation HTTP contract', () => {
   const setReviewVisibility = jest.fn();
   const setCommentVisibility = jest.fn();
   const decideReport = jest.fn();
+  const hideAndResolve = jest.fn();
+  const setPostingRestriction = jest.fn();
+  const searchUsers = jest.fn().mockResolvedValue([]);
+  const getInbox = jest.fn().mockResolvedValue({ events: [], reports: [] });
   const findUserBySessionHash = jest.fn();
   const deleteExpiredByTokenHash = jest.fn();
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       imports: [ThrottlerModule.forRoot({ throttlers: [{ limit: 100, ttl: 60_000 }] })],
-      controllers: [ReportsController, AdminModerationController],
+      controllers: [
+        ReportsController,
+        AdminModerationController,
+        AdminWorkspaceController,
+        ModerationInboxController,
+      ],
       providers: [
         SessionGuard,
         CsrfGuard,
@@ -64,7 +76,12 @@ describe('moderation HTTP contract', () => {
             setReviewVisibility,
             setCommentVisibility,
             decideReport,
+            hideAndResolve,
           },
+        },
+        {
+          provide: ModerationWorkspaceRepository,
+          useValue: { setPostingRestriction, searchUsers, getInbox },
         },
         {
           provide: AuthRepository,
@@ -245,5 +262,67 @@ describe('moderation HTTP contract', () => {
         }),
       ).toMatchObject({ status: 400 });
     }
+  });
+
+  it('accepts a profile complaint with a valid field and rejects unknown fields', async () => {
+    const target = { type: 'profile', handle: 'YaNeArt', field: 'avatar' };
+    expect(
+      await fetch(`${baseUrl}/reports`, {
+        method: 'POST',
+        headers: headers(),
+        body: JSON.stringify({ reason: 'spam', target }),
+      }),
+    ).toMatchObject({ status: 201 });
+    expect(createReport).toHaveBeenCalledWith(
+      user.id,
+      expect.objectContaining({
+        target: { ...target, handle: 'yaneart' },
+      }),
+    );
+    expect(
+      await fetch(`${baseUrl}/reports`, {
+        method: 'POST',
+        headers: headers(),
+        body: JSON.stringify({ reason: 'spam', target: { ...target, field: 'email' } }),
+      }),
+    ).toMatchObject({ status: 400 });
+  });
+
+  it('requires admin access for workspace data and CSRF for workspace actions', async () => {
+    expect(await fetch(`${baseUrl}/admin/users?q=art`)).toMatchObject({ status: 401 });
+    expect(await fetch(`${baseUrl}/admin/users?q=art`, { headers: headers() })).toMatchObject({
+      status: 403,
+    });
+    expect(await fetch(`${baseUrl}/moderation/inbox`, { headers: headers() })).toMatchObject({
+      status: 200,
+    });
+    expect(getInbox).toHaveBeenCalledWith(user.id);
+    findUserBySessionHash.mockResolvedValue({ ...user, role: 'admin' });
+    expect(await fetch(`${baseUrl}/admin/users?q=art`, { headers: headers() })).toMatchObject({
+      status: 200,
+    });
+    expect(searchUsers).toHaveBeenCalledWith('art');
+    const endpoint = `${baseUrl}/admin/users/${user.id}/posting-restriction`;
+    const body = JSON.stringify({ days: 7, decision: 'Причина' });
+    const withoutCsrf = headers();
+    const { 'X-YaneMedia-CSRF': _removed, ...sessionOnly } = withoutCsrf;
+    expect(await fetch(endpoint, { method: 'POST', headers: sessionOnly, body })).toMatchObject({
+      status: 403,
+    });
+    expect(await fetch(endpoint, { method: 'POST', headers: headers(), body })).toMatchObject({
+      status: 204,
+    });
+    expect(setPostingRestriction).toHaveBeenCalledWith(user.id, user.id, {
+      days: 7,
+      decision: 'Причина',
+    });
+    expect(
+      await fetch(`${baseUrl}/admin/reports/${reportId}/hide-and-resolve`, {
+        method: 'POST',
+        headers: headers(),
+        body: JSON.stringify({ decision: 'Причина' }),
+      }),
+    ).toMatchObject({ status: 204 });
+    expect(hideAndResolve).toHaveBeenCalledWith(user.id, reportId, { decision: 'Причина' });
   });
 });

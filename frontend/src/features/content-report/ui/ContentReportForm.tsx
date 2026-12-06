@@ -2,6 +2,8 @@ import { useMutation } from '@tanstack/react-query';
 import { useId, useState, type FormEvent } from 'react';
 
 import { createReport, type ReportReason, type ReportTarget } from '@/entities/moderation';
+import type { ProfileModerationField } from '@/entities/moderation/model/moderation';
+import { profileFieldLabels } from '@/entities/moderation/model/moderationPresentation';
 import { describeSocialAccessError } from '@/features/social-access';
 import { Feedback, Button } from '@/shared';
 import { ApiClientError } from '@/shared/api';
@@ -17,9 +19,15 @@ export function ContentReportForm({ target, onCancel, onUnauthorized }: ContentR
   const id = useId();
   const [reason, setReason] = useState<ReportReason>('spam');
   const [note, setNote] = useState('');
+  const [profileField, setProfileField] = useState<ProfileModerationField | ''>('');
   const [validationError, setValidationError] = useState<string | null>(null);
   const mutation = useMutation({
-    mutationFn: () => createReport(target, reason, normalizeReportNote(note) || undefined),
+    mutationFn: () =>
+      createReport(
+        target.type === 'profile' && profileField ? { ...target, field: profileField } : target,
+        reason,
+        normalizeReportNote(note) || undefined,
+      ),
     onError: (error) => {
       if (error instanceof ApiClientError && error.status === 401) onUnauthorized();
     },
@@ -47,6 +55,27 @@ export function ContentReportForm({ target, onCancel, onUnauthorized }: ContentR
 
   return (
     <form onSubmit={submit} className="w-full rounded-control border border-border bg-control p-4">
+      {target.type === 'profile' && (
+        <label className="mb-4 block text-sm font-semibold text-text-primary">
+          Что нарушает правила
+          <select
+            value={profileField}
+            disabled={mutation.isPending}
+            onChange={(event) => {
+              setProfileField(event.target.value as ProfileModerationField | '');
+              mutation.reset();
+            }}
+            className="mt-2 min-h-11 w-full rounded-control border border-border bg-surface px-3 text-sm text-text-primary"
+          >
+            <option value="">Профиль целиком</option>
+            {Object.entries(profileFieldLabels).map(([field, label]) => (
+              <option key={field} value={field}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label htmlFor={`${id}-reason`} className="text-sm font-semibold text-text-primary">
         Причина жалобы
       </label>

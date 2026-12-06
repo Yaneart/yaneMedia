@@ -75,7 +75,9 @@ export function PublicProfileActivity({
   ownerAccountKey,
 }: PublicProfileActivityProps) {
   const tabs = getPublicProfileTabs(profile);
-  const [activeTab, setActiveTab] = useState<PublicProfileTabId>('ratings');
+  const [activeTab, setActiveTab] = useState<PublicProfileTabId>(
+    profile.visibility.ratings ? 'ratings' : 'reviews',
+  );
   const tabIdPrefix = useId();
   const activeTabData = tabs.find((tab) => tab.id === activeTab) ?? tabs[0]!;
   const { isFavorite, isFavoriteUpdating, toggleFavorite, canUpdateFavorites } = useFavorites();

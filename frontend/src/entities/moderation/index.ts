@@ -11,5 +11,6 @@ export type {
   ReportReason,
   ReportReceipt,
   ReportTarget,
+  PublicationTarget,
 } from './model/moderation';
 export { createReport, moderateContent } from './api/moderationApi';

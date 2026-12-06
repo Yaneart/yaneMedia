@@ -24,6 +24,7 @@ const utilityTitles = new Map([
   ['/favorites', 'Избранное'],
   ['/history', 'История'],
   ['/profile', 'Профиль'],
+  ['/admin', 'Админка'],
   ['/login', 'Вход'],
   ['/register', 'Регистрация'],
   ['/verify-email', 'Подтверждение почты'],

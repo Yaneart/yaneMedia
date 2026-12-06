@@ -18,7 +18,7 @@ describe('moderation schema', () => {
       notNull: true,
       hasDefault: true,
     });
-    expect(moderationTargetType.enumValues).toEqual(['review', 'comment']);
+    expect(moderationTargetType.enumValues).toEqual(['review', 'comment', 'profile']);
     expect(reportStatus.enumValues).toEqual(['open', 'resolved', 'rejected']);
     expect(reportReason.enumValues).toContain('other');
 
@@ -46,10 +46,15 @@ describe('moderation schema', () => {
       'comment_restore',
       'report_resolve',
       'report_reject',
+      'posting_restrict',
+      'posting_restore',
+      'profile_field_remove',
     ]);
     expect(getTableConfig(moderationEvents).columns.map(({ name }) => name)).toEqual([
       'id',
       'administrator_user_id',
+      'subject_user_id',
+      'detail',
       'action',
       'entity_id',
       'decision',

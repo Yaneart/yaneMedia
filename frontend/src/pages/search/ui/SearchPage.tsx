@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 
 import {
   maximumMediaSearchQueryLength,
@@ -8,6 +8,7 @@ import {
   useMediaSearch,
   useMediaSearchDraft,
 } from '@/entities/media';
+import { PeopleSearch } from './PeopleSearch';
 import { useFavorites } from '@/features/favorite';
 import {
   Feedback,
@@ -29,6 +30,36 @@ function createSearchParams(query: string) {
 }
 
 export function SearchPage() {
+  const [params] = useSearchParams();
+  const query = params.get('q') ?? '';
+  const showPeople = params.get('tab') === 'people' || query.trimStart().startsWith('@');
+  const navClass =
+    'inline-flex min-h-11 items-center rounded-control px-4 text-sm font-semibold hover:bg-watermark/15 aria-[current=page]:bg-watermark/20 aria-[current=page]:text-accent-text';
+
+  return (
+    <div className="space-y-4">
+      <nav aria-label="Разделы поиска" className="flex flex-wrap gap-1">
+        <Link
+          to={showPeople ? '/search' : { search: query ? `?${createSearchParams(query)}` : '' }}
+          aria-current={showPeople ? undefined : 'page'}
+          className={navClass}
+        >
+          Каталог
+        </Link>
+        <Link
+          to={showPeople ? { search: `?${params}` } : '?tab=people'}
+          aria-current={showPeople ? 'page' : undefined}
+          className={navClass}
+        >
+          Люди
+        </Link>
+      </nav>
+      {showPeople ? <PeopleSearch /> : <MediaSearch />}
+    </div>
+  );
+}
+
+function MediaSearch() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { isFavorite, isFavoriteUpdating, toggleFavorite, canUpdateFavorites } = useFavorites();
 
@@ -136,7 +167,11 @@ export function SearchPage() {
               maxLength={maximumMediaSearchQueryLength}
               placeholder="Введите название"
               className="max-sm:text-base wide:min-h-12"
-              onQueryChange={setSearchValue}
+              onQueryChange={(value) => {
+                if (value.trimStart().startsWith('@')) {
+                  setSearchParams({ tab: 'people', q: value }, { replace: true });
+                } else setSearchValue(value);
+              }}
             />
 
             <div className="mt-2 flex flex-wrap items-center gap-1 sm:mt-3 sm:gap-2">

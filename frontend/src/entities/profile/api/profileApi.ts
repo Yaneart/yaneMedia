@@ -98,6 +98,16 @@ export function updateProfileSettings(
   });
 }
 
+export type ProfileSearchResult = Pick<PublicProfile, 'handle' | 'displayName' | 'avatarUrl'>;
+
+export async function searchPublicProfiles(query: string, signal?: AbortSignal) {
+  const items = await apiRequest<ProfileSearchResult[]>(
+    `/profiles?${new URLSearchParams({ q: query })}`,
+    { signal },
+  );
+  return items.map((item) => ({ ...item, avatarUrl: mapAvatarUrl(item.avatarUrl) }));
+}
+
 export async function getPublicProfile(
   handle: string,
   signal?: AbortSignal,

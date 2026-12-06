@@ -10,7 +10,16 @@ import {
   uploadPlaybackAdVideo,
   type PlaybackAdSettings,
 } from '@/entities/playback-ads';
-import { Button, ConfirmDialog, Feedback, Input } from '@/shared';
+import {
+  Button,
+  ConfirmDialog,
+  DeleteIcon,
+  DownIcon,
+  Feedback,
+  HistoryIcon,
+  Input,
+  MoviesIcon,
+} from '@/shared';
 import { ApiClientError } from '@/shared/api';
 
 function AdSwitch({
@@ -51,9 +60,9 @@ function PlaybackAdStatistics({ accountKey }: { accountKey: string }) {
     },
   });
   return (
-    <div className="space-y-2 border-t border-border pt-3">
+    <div className="space-y-3 rounded-control border border-context-border/80 bg-surface/55 p-3 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">Статистика роликов</h3>
+        <h3 className="text-base font-semibold text-text-primary">Статистика роликов</h3>
         <Button
           size="small"
           variant="secondary"
@@ -64,6 +73,7 @@ function PlaybackAdStatistics({ accountKey }: { accountKey: string }) {
             void report.refetch();
           }}
         >
+          <HistoryIcon aria-hidden="true" className="size-4" />
           Обновить
         </Button>
       </div>
@@ -95,14 +105,19 @@ function PlaybackAdStatistics({ accountKey }: { accountKey: string }) {
         <p className="text-caption text-text-secondary">Событий по роликам пока нет.</p>
       )}
       {!!report.data?.length && (
-        <div className="overflow-x-auto">
+        <div
+          role="region"
+          aria-label="Таблица статистики роликов"
+          tabIndex={0}
+          className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-action"
+        >
           <table aria-label="Статистика роликов" className="w-full table-auto text-left text-sm">
             <thead>
               <tr>
                 <th scope="col" className="min-w-32 p-2 sm:w-[35%]">
                   Ролик
                 </th>
-                {['Показ', 'Старты', 'Пропуски', 'Досмотры', 'Ошибки'].map((label) => (
+                {['Позиция', 'Старты', 'Пропуски', 'Досмотры', 'Ошибки'].map((label) => (
                   <th key={label} scope="col" className="p-2 text-center">
                     {label}
                   </th>
@@ -238,16 +253,17 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
   return (
     <section
       aria-labelledby="playback-ads-heading"
-      className="min-w-0 space-y-3 rounded-card border border-border bg-surface/40 p-3 sm:p-4"
+      className="min-w-0 space-y-4 rounded-card border border-context-border/80 bg-surface p-3 sm:p-5 wide:p-6"
     >
       <h2 id="playback-ads-heading" className="text-heading text-text-primary">
         Реклама в плеере
       </h2>
       {settings ? (
-        <form className="space-y-3" onSubmit={submit} onChange={() => save.reset()}>
+        <form className="space-y-4" onSubmit={submit} onChange={() => save.reset()}>
           <fieldset className="min-w-0 space-y-3" disabled={save.isPending}>
-            <div className="space-y-2 rounded-control border border-border p-3">
-              <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
+            <div className="space-y-3 rounded-control border border-context-border/80 bg-surface/55 p-3 sm:p-4">
+              <h3 className="text-base font-semibold text-text-primary">Настройки показа</h3>
+              <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
                 <div className="pb-1 font-semibold">
                   <AdSwitch
                     name="enabled"
@@ -285,9 +301,9 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
                 </div>
               </div>
             </div>
-            <div className="space-y-2">
+            <div className="space-y-3 rounded-control border border-context-border/80 bg-surface/55 p-3 sm:p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold">Очередь роликов</h3>
+                <h3 className="text-base font-semibold text-text-primary">Ролики</h3>
                 <div className="flex flex-wrap gap-2">
                   <Button
                     size="small"
@@ -304,6 +320,7 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
                     variant="secondary"
                     onClick={() => fileInput.current?.click()}
                   >
+                    <MoviesIcon aria-hidden="true" className="size-4" />
                     Выбрать MP4
                   </Button>
                   <input
@@ -331,11 +348,15 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
                 </div>
               </div>
               {fileError && <Feedback tone="error">{fileError}</Feedback>}
-              {clips.length === 0 && <p className="text-sm text-text-secondary">Очередь пуста.</p>}
+              {clips.length === 0 && (
+                <p className="rounded-control border border-dashed border-context-border px-3 py-3 text-sm text-text-secondary">
+                  Ролики ещё не добавлены.
+                </p>
+              )}
               {clips.map((clip, index) => (
                 <div
                   key={index}
-                  className="grid items-end gap-2 rounded-control border border-border p-2 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+                  className="grid items-end gap-2 rounded-control border border-context-border/80 bg-surface-elevated/55 p-2 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
                 >
                   <Input
                     type={clip.file || uploadedAdVideoName(clip.videoUrl) ? 'text' : 'url'}
@@ -365,31 +386,37 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
                     <Button
                       size="small"
                       variant="secondary"
+                      iconOnly
                       aria-label={`Поднять ролик ${index + 1}`}
+                      title={`Поднять ролик ${index + 1}`}
                       disabled={index === 0}
                       onClick={() => moveVideo(index, -1)}
                     >
-                      Выше
+                      <DownIcon aria-hidden="true" className="size-5 rotate-180" />
                     </Button>
                     <Button
                       size="small"
                       variant="secondary"
+                      iconOnly
                       aria-label={`Опустить ролик ${index + 1}`}
+                      title={`Опустить ролик ${index + 1}`}
                       disabled={index === clips.length - 1}
                       onClick={() => moveVideo(index, 1)}
                     >
-                      Ниже
+                      <DownIcon aria-hidden="true" className="size-5" />
                     </Button>
                     <Button
                       size="small"
                       variant="ghost"
+                      iconOnly
                       aria-label={`Удалить ролик ${index + 1}`}
+                      title={`Удалить ролик ${index + 1}`}
                       onClick={() => {
                         setEditedClips(clips.filter((_, position) => position !== index));
                         save.reset();
                       }}
                     >
-                      Удалить
+                      <DeleteIcon aria-hidden="true" className="size-4" />
                     </Button>
                   </div>
                 </div>

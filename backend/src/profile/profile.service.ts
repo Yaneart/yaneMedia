@@ -52,6 +52,18 @@ export class ProfileService {
     return toPrivateProfile(user, favoritesCount, ratingsCount, reviewsCount, commentsCount);
   }
 
+  async searchPublicProfiles(query: string) {
+    const prefix = normalizeHandle(query).replace(/^@/, '');
+    if (!/^[a-z0-9_]{3,30}$/.test(prefix)) return [];
+    return (await this.profileRepository.searchByHandle(prefix)).map(
+      ({ handle, displayName, avatarAssetId }) => ({
+        handle,
+        displayName,
+        avatarUrl: avatarAssetId ? `/api/v1/profile-assets/avatar_${avatarAssetId}.webp` : null,
+      }),
+    );
+  }
+
   async getPublicProfile(rawHandle: string): Promise<PublicProfileDto> {
     const handle = normalizeHandle(rawHandle);
     const profile = isHandleAllowed(handle)

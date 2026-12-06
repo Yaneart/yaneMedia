@@ -22,6 +22,7 @@ describe('public profile HTTP contract', () => {
     counts: { reviews: 0, comments: 0, ratings: 0, favorites: null },
   };
   const getPublicProfile = jest.fn();
+  const searchPublicProfiles = jest.fn();
   const getPublicFavorites = jest.fn();
   const getPublicRatings = jest.fn();
 
@@ -32,7 +33,12 @@ describe('public profile HTTP contract', () => {
       providers: [
         {
           provide: ProfileService,
-          useValue: { getPublicProfile, getPublicFavorites, getPublicRatings },
+          useValue: {
+            getPublicProfile,
+            getPublicFavorites,
+            getPublicRatings,
+            searchPublicProfiles,
+          },
         },
         StrictQueryFieldsGuard,
         ThrottlerGuard,
@@ -63,6 +69,16 @@ describe('public profile HTTP contract', () => {
 
   afterAll(async () => {
     await app?.close();
+  });
+
+  it('lets guests search by handle while rejecting unrelated search parameters', async () => {
+    const { handle, displayName, avatarUrl } = profile;
+    searchPublicProfiles.mockResolvedValue([{ handle, displayName, avatarUrl }]);
+    const response = await fetch(`${url}?q=%40Yan`);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({ data: [{ handle, displayName, avatarUrl }] });
+    expect(searchPublicProfiles).toHaveBeenCalledWith('@Yan');
+    expect(await fetch(`${url}?email=test`)).toMatchObject({ status: 400 });
   });
 
   it('lets a guest read only the public projection at its canonical location', async () => {

@@ -14,7 +14,14 @@ export class StrictReportTargetGuard implements CanActivate {
     if (!isRecord(target)) throwInvalidTarget();
 
     const fields = Object.keys(target).sort();
-    const expected = target.type === 'review' ? ['reviewId', 'type'] : ['commentId', 'type'];
+    const expected =
+      target.type === 'review'
+        ? ['reviewId', 'type']
+        : target.type === 'profile'
+          ? 'field' in target
+            ? ['field', 'handle', 'type']
+            : ['handle', 'type']
+          : ['commentId', 'type'];
     if (
       fields.length !== expected.length ||
       fields.some((field, index) => field !== expected[index])

@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 
-import { createPublicProfilePath } from '@/app/router/routes';
+import { createPublicProfilePath, routePaths } from '@/app/router/routes';
 import { useAuth } from '@/entities/auth';
 import type { PublicProfile } from '@/entities/profile';
 import {
@@ -10,7 +10,9 @@ import {
   publicProfileQueryOptions,
   type SocialViewer,
 } from '@/features/social-data';
-import { ErrorState, SocialNotFoundState, SocialPageSkeleton, YaneMark } from '@/shared';
+import { ContentReportForm } from '@/features/content-report';
+import { createSocialLoginSearch, useRestoreSocialAction } from '@/features/social-access';
+import { Button, ErrorState, SocialNotFoundState, SocialPageSkeleton, YaneMark } from '@/shared';
 import { ApiClientError } from '@/shared/api';
 import { getPublicProfileDescription } from '../model/publicProfilePresentation';
 import { PublicProfileActivity } from './PublicProfileActivity';
@@ -39,6 +41,19 @@ function PublicProfileView({
   }, [navigate, profile.handle, requestedHandle]);
 
   const isOwner = ownerQuery.data?.handle === profile.handle;
+  const [reportOpen, setReportOpen] = useState(false);
+  const openLogin = () =>
+    void navigate({
+      pathname: routePaths.login,
+      search: createSocialLoginSearch(createPublicProfilePath(profile.handle), 'report'),
+    });
+  useRestoreSocialAction(
+    'report',
+    () => {
+      if (state.status === 'authenticated' && ownerQuery.isSuccess && !isOwner) setReportOpen(true);
+    },
+    state.status === 'authenticated' && ownerQuery.isSuccess,
+  );
   const description = getPublicProfileDescription(profile);
   const watermarks = [
     '-left-10 top-20 size-48 rotate-[18deg] opacity-[0.22]',
@@ -66,6 +81,27 @@ function PublicProfileView({
       </div>
       <div className="relative z-10 space-y-3 wide:space-y-5">
         <PublicProfileHeader profile={profile} isOwner={isOwner} />
+        {!isOwner && (state.status === 'guest' || ownerQuery.isSuccess) && (
+          <div className="px-1">
+            {reportOpen ? (
+              <ContentReportForm
+                target={{ type: 'profile', handle: profile.handle }}
+                onCancel={() => setReportOpen(false)}
+                onUnauthorized={openLogin}
+              />
+            ) : (
+              <Button
+                variant="ghost"
+                size="small"
+                onClick={() =>
+                  state.status === 'authenticated' ? setReportOpen(true) : openLogin()
+                }
+              >
+                Пожаловаться на профиль
+              </Button>
+            )}
+          </div>
+        )}
         <PublicProfileActivity
           profile={profile}
           viewer={viewer}

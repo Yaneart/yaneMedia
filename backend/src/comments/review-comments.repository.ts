@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, gt, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { requirePostingAllowed } from '../users/posting-restriction';
 import { DatabaseService } from '../database/database.service';
 import { reviews } from '../reviews/entities/review.entity';
 import { users, type User } from '../users/entities/user.entity';
@@ -55,6 +56,7 @@ export class ReviewCommentsRepository {
 
   async create(reviewId: string, userId: string, body: string): Promise<ReviewComment | undefined> {
     return this.databaseService.db.transaction(async (transaction) => {
+      await requirePostingAllowed(transaction, userId);
       const [review] = await transaction
         .select({ reviewId: reviews.reviewId })
         .from(reviews)
@@ -94,25 +96,28 @@ export class ReviewCommentsRepository {
     expectedUpdatedAt: Date,
     changes: CommentChanges,
   ): Promise<ReviewComment | undefined> {
-    const [comment] = await this.databaseService.db
-      .update(reviewComments)
-      .set({
-        ...changes,
-        updatedAt: sql`greatest(
-          date_trunc('milliseconds', now()),
-          ${reviewComments.updatedAt} + interval '1 millisecond'
-        )`,
-      })
-      .where(
-        and(
-          eq(reviewComments.commentId, commentId),
-          eq(reviewComments.userId, userId),
-          isNull(reviewComments.deletedAt),
-          sql`date_trunc('milliseconds', ${reviewComments.updatedAt}) = ${expectedUpdatedAt}`,
-        ),
-      )
-      .returning();
-    return comment;
+    return this.databaseService.db.transaction(async (transaction) => {
+      await requirePostingAllowed(transaction, userId);
+      const [comment] = await transaction
+        .update(reviewComments)
+        .set({
+          ...changes,
+          updatedAt: sql`greatest(
+            date_trunc('milliseconds', now()),
+            ${reviewComments.updatedAt} + interval '1 millisecond'
+          )`,
+        })
+        .where(
+          and(
+            eq(reviewComments.commentId, commentId),
+            eq(reviewComments.userId, userId),
+            isNull(reviewComments.deletedAt),
+            sql`date_trunc('milliseconds', ${reviewComments.updatedAt}) = ${expectedUpdatedAt}`,
+          ),
+        )
+        .returning();
+      return comment;
+    });
   }
 
   async softDelete(commentId: string, userId: string): Promise<void> {

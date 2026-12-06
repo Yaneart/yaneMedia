@@ -12,6 +12,7 @@ import {
   MoviesPage,
   NotFoundPage,
   ProfilePage,
+  AdminPage,
   PublicProfilePage,
   RegisterPage,
   ReviewPage,
@@ -136,6 +137,10 @@ export const router = createBrowserRouter([
           {
             path: routePaths.history,
             element: lazyRoute(<HistoryPage />, <LibraryPageSkeleton variant="history" />),
+          },
+          {
+            path: routePaths.admin,
+            element: lazyRoute(<AdminPage />),
           },
           {
             path: routePaths.profile,

@@ -20,6 +20,15 @@ const strictValidation = new ValidationPipe({
 export class PublicProfilesController {
   constructor(private readonly profileService: ProfileService) {}
 
+  @Get()
+  @NoStore()
+  @Throttle({ default: SOCIAL_RATE_LIMITS.publicProfileLookup })
+  @UseGuards(ThrottlerGuard, StrictQueryFieldsGuard)
+  @StrictQueryFields('q')
+  search(@Query('q') query: unknown) {
+    return this.profileService.searchPublicProfiles(typeof query === 'string' ? query : '');
+  }
+
   @Get(':handle')
   @NoStore()
   @Throttle({ default: SOCIAL_RATE_LIMITS.publicProfileLookup })

@@ -1,3 +1,4 @@
+export { AccountSurface } from './ui/AccountSurface';
 export { Logo } from './ui/Logo';
 
 export { YaneMark } from './ui/YaneMark';

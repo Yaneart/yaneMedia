@@ -33,7 +33,7 @@ export class ProfileAssetsController {
     if (!record || !asset) throw new NotFoundException('Profile asset not found');
 
     response.set({
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Cache-Control': 'public, no-cache',
       'Content-Type': asset.mimeType,
       'Content-Length': String(asset.byteSize),
       ETag: asset.etag,

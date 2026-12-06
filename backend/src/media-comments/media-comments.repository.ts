@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, eq, gt, isNull, or, sql } from 'drizzle-orm';
+import { requirePostingAllowed } from '../users/posting-restriction';
 import { DatabaseService } from '../database/database.service';
 import { mediaWorks } from '../media/registry/media-registry.schema';
 import { users, type User } from '../users/entities/user.entity';
@@ -52,6 +53,7 @@ export class MediaCommentsRepository {
     requestedParentId?: string,
   ): Promise<MediaComment | undefined> {
     return this.databaseService.db.transaction(async (transaction) => {
+      await requirePostingAllowed(transaction, userId);
       const [media] = await transaction
         .select({ mediaRef: mediaWorks.mediaRef })
         .from(mediaWorks)
@@ -107,25 +109,28 @@ export class MediaCommentsRepository {
     expectedUpdatedAt: Date,
     body: string,
   ): Promise<MediaComment | undefined> {
-    const [comment] = await this.databaseService.db
-      .update(mediaComments)
-      .set({
-        body,
-        updatedAt: sql`greatest(
-          date_trunc('milliseconds', now()),
-          ${mediaComments.updatedAt} + interval '1 millisecond'
-        )`,
-      })
-      .where(
-        and(
-          eq(mediaComments.commentId, commentId),
-          eq(mediaComments.userId, userId),
-          isNull(mediaComments.deletedAt),
-          sql`date_trunc('milliseconds', ${mediaComments.updatedAt}) = ${expectedUpdatedAt}`,
-        ),
-      )
-      .returning();
-    return comment;
+    return this.databaseService.db.transaction(async (transaction) => {
+      await requirePostingAllowed(transaction, userId);
+      const [comment] = await transaction
+        .update(mediaComments)
+        .set({
+          body,
+          updatedAt: sql`greatest(
+            date_trunc('milliseconds', now()),
+            ${mediaComments.updatedAt} + interval '1 millisecond'
+          )`,
+        })
+        .where(
+          and(
+            eq(mediaComments.commentId, commentId),
+            eq(mediaComments.userId, userId),
+            isNull(mediaComments.deletedAt),
+            sql`date_trunc('milliseconds', ${mediaComments.updatedAt}) = ${expectedUpdatedAt}`,
+          ),
+        )
+        .returning();
+      return comment;
+    });
   }
 
   async softDelete(commentId: string, userId: string): Promise<void> {

@@ -5,9 +5,15 @@ import { AuthModule } from '../auth/auth.module';
 import { AppConfigModule } from '../config/config.module';
 import { DatabaseModule } from '../database/database.module';
 import { StrictBodyFieldsGuard, StrictQueryFieldsGuard } from '../profile/strict-body-fields.guard';
-import { AdminModerationController, ReportsController } from './moderation.controller';
+import {
+  AdminModerationController,
+  AdminWorkspaceController,
+  ModerationInboxController,
+  ReportsController,
+} from './moderation.controller';
 import { ModerationRepository } from './moderation.repository';
 import { ModerationService } from './moderation.service';
+import { ModerationWorkspaceRepository } from './moderation-workspace.repository';
 import { ReportCursorService } from './report-cursor.service';
 import { StrictReportTargetGuard } from './strict-report-target.guard';
 
@@ -18,10 +24,16 @@ import { StrictReportTargetGuard } from './strict-report-target.guard';
     DatabaseModule,
     ThrottlerModule.forRoot({ throttlers: [{ limit: 5, ttl: 60_000 }] }),
   ],
-  controllers: [ReportsController, AdminModerationController],
+  controllers: [
+    ReportsController,
+    AdminModerationController,
+    AdminWorkspaceController,
+    ModerationInboxController,
+  ],
   providers: [
     ModerationRepository,
     ModerationService,
+    ModerationWorkspaceRepository,
     ReportCursorService,
     StrictBodyFieldsGuard,
     StrictQueryFieldsGuard,
@@ -36,6 +48,11 @@ export class ModerationModule implements NestModule {
         response.setHeader('Cache-Control', 'no-store');
         next();
       })
-      .forRoutes(ReportsController, AdminModerationController);
+      .forRoutes(
+        ReportsController,
+        AdminModerationController,
+        AdminWorkspaceController,
+        ModerationInboxController,
+      );
   }
 }

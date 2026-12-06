@@ -11,6 +11,7 @@ export const routePaths = {
   favorites: '/favorites',
   history: '/history',
   profile: '/profile',
+  admin: '/admin',
   publicProfile: '/u/:handle',
   review: '/reviews/:reviewId',
   login: '/login',

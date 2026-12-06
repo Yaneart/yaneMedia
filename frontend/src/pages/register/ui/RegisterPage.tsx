@@ -220,7 +220,7 @@ export function RegisterPage({ homePath, loginPath }: RegisterPageProps) {
       ) : (
         <form className="flex flex-col gap-2" noValidate onSubmit={handleSubmit}>
           <Input
-            label="Отображаемое имя"
+            label="Имя"
             name="displayName"
             type="text"
             autoComplete="name"

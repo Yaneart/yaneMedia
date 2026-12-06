@@ -27,6 +27,7 @@ export const users = pgTable(
     }),
     ratingsPublic: boolean('ratings_public').default(false).notNull(),
     favoritesPublic: boolean('favorites_public').default(false).notNull(),
+    postingRestrictedUntil: timestamp('posting_restricted_until', { withTimezone: true }),
     role: userRole('role').default('user').notNull(),
     email: varchar('email', { length: 254 }).notNull(),
     emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),

@@ -65,6 +65,19 @@ export class ProfileRepository {
     return user;
   }
 
+  searchByHandle(prefix: string) {
+    return this.databaseService.db
+      .select({
+        handle: users.handle,
+        displayName: users.displayName,
+        avatarAssetId: users.avatarAssetId,
+      })
+      .from(users)
+      .where(sql`starts_with(${users.handle}, ${prefix})`)
+      .orderBy(users.handle)
+      .limit(20);
+  }
+
   async findPublicByHandle(handle: string): Promise<PublicProfileRecord | undefined> {
     const [profile] = await this.databaseService.db
       .select({
@@ -315,7 +328,12 @@ export class ProfileRepository {
     const [asset] = await this.databaseService.db
       .select()
       .from(profileAssets)
-      .where(eq(profileAssets.objectKey, objectKey))
+      .where(
+        and(
+          eq(profileAssets.objectKey, objectKey),
+          sql`exists (select 1 from ${users} where ${users.avatarAssetId} = ${profileAssets.id})`,
+        ),
+      )
       .limit(1);
     return asset;
   }

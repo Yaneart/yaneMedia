@@ -18,6 +18,7 @@ import type {
 import type { ContentReport } from './entities/moderation.entity';
 import { ModerationRepository } from './moderation.repository';
 import { ReportCursorService } from './report-cursor.service';
+import type { TargetPreview } from './moderation-targets';
 
 @Injectable()
 export class ModerationService {
@@ -50,6 +51,9 @@ export class ModerationService {
         targetId: target.id,
         reason: dto.reason,
         note: dto.note,
+        ...(target.type === 'profile' && dto.target.field
+          ? { profileField: dto.target.field }
+          : {}),
       });
       if (result.state === 'missing') throwTargetNotFound(target.type);
       if (result.state === 'own') {
@@ -135,6 +139,15 @@ export class ModerationService {
     }
   }
 
+  async hideAndResolve(administratorUserId: string, reportId: string, dto: ModerationDecisionDto) {
+    if (!(await this.repository.hideAndResolve(reportId, administratorUserId, dto.decision))) {
+      throw new NotFoundException({
+        code: 'REPORT_NOT_FOUND',
+        message: 'Жалоба на публикацию не найдена',
+      });
+    }
+  }
+
   async decideReport(
     administratorUserId: string,
     reportId: string,
@@ -149,7 +162,15 @@ export class ModerationService {
   }
 }
 
-function parseTarget(dto: CreateReportDto): { type: 'review' | 'comment'; id: string } {
+function parseTarget(dto: CreateReportDto): { type: 'review' | 'comment' | 'profile'; id: string } {
+  if (
+    dto.target.type === 'profile' &&
+    dto.target.handle &&
+    !dto.target.reviewId &&
+    !dto.target.commentId
+  ) {
+    return { type: 'profile', id: dto.target.handle };
+  }
   if (dto.target.type === 'review' && dto.target.reviewId && !dto.target.commentId) {
     return { type: 'review', id: dto.target.reviewId };
   }
@@ -162,14 +183,22 @@ function parseTarget(dto: CreateReportDto): { type: 'review' | 'comment'; id: st
   });
 }
 
-function toAdminReport(report: ContentReport): AdminReportDto {
+function toAdminReport(report: ContentReport & { preview?: TargetPreview }): AdminReportDto {
   return {
     reportId: report.reportId,
     reporterUserId: report.reporterUserId,
     target:
       report.targetType === 'review'
         ? { type: 'review', reviewId: report.targetId }
-        : { type: 'comment', commentId: report.targetId },
+        : report.targetType === 'profile'
+          ? {
+              type: 'profile',
+              userId: report.targetId,
+              ...(report.profileField ? { field: report.profileField } : {}),
+            }
+          : { type: 'comment', commentId: report.targetId },
+    ...(report.preview ? { preview: report.preview } : {}),
+    ...(report.snapshot ? { snapshot: report.snapshot } : {}),
     reason: report.reason,
     note: report.note,
     status: report.status,
@@ -181,7 +210,13 @@ function toAdminReport(report: ContentReport): AdminReportDto {
   };
 }
 
-function throwTargetNotFound(type: 'review' | 'comment'): never {
+function throwTargetNotFound(type: 'review' | 'comment' | 'profile'): never {
+  if (type === 'profile') {
+    throw new NotFoundException({
+      code: 'PROFILE_NOT_FOUND',
+      message: 'Публичный профиль не найден',
+    });
+  }
   if (type === 'review') {
     throw new NotFoundException({ code: 'REVIEW_NOT_FOUND', message: 'Рецензия не найдена' });
   }

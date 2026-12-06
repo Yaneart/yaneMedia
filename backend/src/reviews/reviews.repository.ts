@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, gte, isNull, lt, or, sql } from 'drizzle-orm';
+import { requirePostingAllowed } from '../users/posting-restriction';
 import { DatabaseService } from '../database/database.service';
 import { reviewComments } from '../comments/entities/review-comment.entity';
 import { ratings } from '../ratings/entities/rating.entity';
@@ -52,13 +53,15 @@ export class ReviewsRepository {
   }
 
   async create(data: Pick<NewReview, 'body' | 'isSpoiler' | 'mediaRef' | 'title' | 'userId'>) {
-    const now = new Date();
-    const [review] = await this.databaseService.db
-      .insert(reviews)
-      .values({ ...data, createdAt: now, updatedAt: now })
-      .returning();
-    if (!review) throw new Error('Review was not returned after creation');
-    return review;
+    return this.databaseService.db.transaction(async (transaction) => {
+      if (data.userId) await requirePostingAllowed(transaction, data.userId);
+      const now = new Date();
+      const [review] = await transaction
+        .insert(reviews)
+        .values({ ...data, createdAt: now, updatedAt: now })
+        .returning();
+      return review;
+    });
   }
 
   async findById(reviewId: string): Promise<Review | undefined> {
@@ -302,25 +305,28 @@ export class ReviewsRepository {
     expectedUpdatedAt: Date,
     changes: ReviewChanges,
   ): Promise<Review | undefined> {
-    const [review] = await this.databaseService.db
-      .update(reviews)
-      .set({
-        ...changes,
-        updatedAt: sql`greatest(
-          date_trunc('milliseconds', now()),
-          ${reviews.updatedAt} + interval '1 millisecond'
-        )`,
-      })
-      .where(
-        and(
-          eq(reviews.reviewId, reviewId),
-          eq(reviews.userId, userId),
-          isNull(reviews.deletedAt),
-          sql`date_trunc('milliseconds', ${reviews.updatedAt}) = ${expectedUpdatedAt}`,
-        ),
-      )
-      .returning();
-    return review;
+    return this.databaseService.db.transaction(async (transaction) => {
+      await requirePostingAllowed(transaction, userId);
+      const [review] = await transaction
+        .update(reviews)
+        .set({
+          ...changes,
+          updatedAt: sql`greatest(
+            date_trunc('milliseconds', now()),
+            ${reviews.updatedAt} + interval '1 millisecond'
+          )`,
+        })
+        .where(
+          and(
+            eq(reviews.reviewId, reviewId),
+            eq(reviews.userId, userId),
+            isNull(reviews.deletedAt),
+            sql`date_trunc('milliseconds', ${reviews.updatedAt}) = ${expectedUpdatedAt}`,
+          ),
+        )
+        .returning();
+      return review;
+    });
   }
 
   async softDelete(reviewId: string, userId: string): Promise<void> {

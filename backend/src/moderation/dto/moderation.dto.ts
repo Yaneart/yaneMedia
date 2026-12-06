@@ -1,6 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import {
   IsIn,
+  IsUUID,
   IsInt,
   IsOptional,
   IsString,
@@ -13,6 +14,12 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { HANDLE_PATTERN, normalizeHandle } from '../../users/handle';
+import {
+  PROFILE_MODERATION_FIELDS,
+  type ProfileModerationField,
+  type ModerationPreview,
+} from '../entities/moderation.entity';
 
 export const REPORT_REASONS = [
   'spam',
@@ -36,8 +43,8 @@ const REPORT_ID_PATTERN =
 const PLAIN_TEXT_PATTERN = /^[^<>]*$/u;
 
 export class ReportTargetDto {
-  @IsIn(['review', 'comment'])
-  type!: 'review' | 'comment';
+  @IsIn(['review', 'comment', 'profile'])
+  type!: 'review' | 'comment' | 'profile';
 
   @IsOptional()
   @IsString()
@@ -48,6 +55,16 @@ export class ReportTargetDto {
   @IsString()
   @Matches(COMMENT_ID_PATTERN)
   commentId?: string;
+
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? normalizeHandle(value) : value))
+  @IsString()
+  @Matches(HANDLE_PATTERN)
+  handle?: string;
+
+  @IsOptional()
+  @IsIn(PROFILE_MODERATION_FIELDS)
+  field?: ProfileModerationField;
 }
 
 export class CreateReportDto {
@@ -107,7 +124,12 @@ export class ReportReceiptDto {
 export interface AdminReportDto {
   reportId: string;
   reporterUserId: string | null;
-  target: { type: 'review'; reviewId: string } | { type: 'comment'; commentId: string };
+  target:
+    | { type: 'review'; reviewId: string }
+    | { type: 'comment'; commentId: string }
+    | { type: 'profile'; userId: string; field?: ProfileModerationField };
+  preview?: ModerationPreview | null;
+  snapshot?: ModerationPreview | null;
   reason: ReportReason;
   note: string | null;
   status: 'open' | 'resolved' | 'rejected';
@@ -121,6 +143,32 @@ export interface AdminReportDto {
 export interface AdminReportCursorPageDto {
   items: AdminReportDto[];
   nextCursor: string | null;
+}
+
+export class AdminPageQueryDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(100000)
+  offset = 0;
+}
+
+export class AdminUserIdDto {
+  @IsUUID()
+  userId!: string;
+}
+
+export class PostingRestrictionDto extends ModerationDecisionDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(90)
+  days!: number;
+}
+
+export class ProfileFieldModerationDto extends ModerationDecisionDto {
+  @IsIn(PROFILE_MODERATION_FIELDS)
+  field!: ProfileModerationField;
 }
 
 function normalizePlainText(value: unknown): unknown {

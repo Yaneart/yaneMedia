@@ -2,10 +2,14 @@ export type ReportReason =
   'spam' | 'abuse' | 'hate' | 'sexual_content' | 'violence' | 'spoiler' | 'other';
 
 export type ReportTarget =
-  { type: 'review'; reviewId: string } | { type: 'comment'; commentId: string };
+  | { type: 'review'; reviewId: string }
+  | { type: 'comment'; commentId: string }
+  | { type: 'profile'; handle: string; field?: ProfileModerationField };
+
+export type PublicationTarget = Exclude<ReportTarget, { type: 'profile' }>;
 
 export type ModerationAction = {
-  target: ReportTarget;
+  target: PublicationTarget;
   action: 'hide' | 'restore';
   decision: string;
 };
@@ -19,7 +23,9 @@ export type ReportReceipt = {
 export type AdminReport = {
   reportId: string;
   reporterUserId: string | null;
-  target: ReportTarget;
+  target: PublicationTarget | { type: 'profile'; userId: string; field?: ProfileModerationField };
+  preview?: ModerationPreview;
+  snapshot?: ModerationPreview;
   reason: ReportReason;
   note: string | null;
   status: 'open' | 'resolved' | 'rejected';
@@ -29,3 +35,52 @@ export type AdminReport = {
   createdAt: string;
   updatedAt: string;
 };
+
+export interface ModerationPreview {
+  id: string;
+  kind: 'review' | 'comment' | 'profile';
+  authorUserId: string | null;
+  handle: string | null;
+  title: string | null;
+  body: string;
+  mediaRef: string | null;
+  reviewId: string | null;
+  avatarUrl: string | null;
+  visibility: 'published' | 'moderation_hidden' | 'deleted';
+}
+
+export type ProfileModerationField = 'avatar' | 'bio' | 'handle' | 'displayName';
+
+export interface AdminUser {
+  id: string;
+  handle: string;
+  displayName: string;
+  bio: string;
+  avatarUrl: string | null;
+  role: 'user' | 'admin';
+  postingRestrictedUntil: string | null;
+}
+
+export interface ModerationEvent {
+  id: string;
+  action: string;
+  entityId: string;
+  decision: string;
+  detail: string | null;
+  createdAt: string;
+  administrator?: string | null;
+  subject?: string | null;
+}
+
+export interface ModerationInboxData {
+  events: ModerationEvent[];
+  reports: (Pick<AdminReport, 'reportId' | 'reason' | 'status' | 'createdAt'> & {
+    type: ReportTarget['type'];
+    title: string | null;
+  })[];
+}
+
+export interface ModerationPage<T> {
+  items: T[];
+  nextOffset: number | null;
+}

@@ -37,7 +37,7 @@ describe('profile assets HTTP contract', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it('serves only a published immutable WebP with nosniff and ETag support', async () => {
+  it('serves only a published revalidated WebP with nosniff and ETag support', async () => {
     const input = await sharp({
       create: { width: 32, height: 48, channels: 3, background: '#2763eb' },
     })
@@ -49,7 +49,7 @@ describe('profile assets HTTP contract', () => {
     const response = await fetch(`${baseUrl}/${asset.objectKey}`);
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('image/webp');
-    expect(response.headers.get('cache-control')).toContain('immutable');
+    expect(response.headers.get('cache-control')).toBe('public, no-cache');
     expect(response.headers.get('x-content-type-options')).toBe('nosniff');
     expect(response.headers.get('content-security-policy')).toContain("default-src 'none'");
     expect(Buffer.from(await response.arrayBuffer()).length).toBe(asset.byteSize);

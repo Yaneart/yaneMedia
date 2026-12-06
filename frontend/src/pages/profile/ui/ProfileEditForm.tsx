@@ -225,7 +225,7 @@ export function ProfileEditForm({ accountKey, profile, settings }: ProfileEditFo
       <form className="mt-4 grid gap-3 wide:mt-5 wide:gap-4" noValidate onSubmit={handleSubmit}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Input
-            label="Отображаемое имя"
+            label="Имя"
             name="displayName"
             type="text"
             autoComplete="name"

@@ -5,6 +5,7 @@ export {
   getProfileSettings,
   getPublicFavorites,
   getPublicProfile,
+  searchPublicProfiles,
   updateProfile,
   updateProfileAvatar,
   updateProfileSettings,

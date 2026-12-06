@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { and, desc, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
 import { reviewComments } from '../comments/entities/review-comment.entity';
@@ -6,8 +6,20 @@ import { mediaComments } from '../media-comments/entities/media-comment.entity';
 import { reviews } from '../reviews/entities/review.entity';
 import { users } from '../users/entities/user.entity';
 import type { AdminReportStatus, ReportReason } from './dto/moderation.dto';
-import { contentReports, moderationEvents, type ContentReport } from './entities/moderation.entity';
+import {
+  contentReports,
+  moderationEvents,
+  type ContentReport,
+  type ProfileModerationField,
+} from './entities/moderation.entity';
 import type { ReportBoundary } from './report-cursor.service';
+import {
+  publicationTable,
+  readTarget,
+  readTargets,
+  type ModerationTransaction,
+  type TargetPreview,
+} from './moderation-targets';
 
 export type ReportCreationResult =
   { state: 'created'; report: ContentReport } | { state: 'missing' } | { state: 'own' };
@@ -27,15 +39,26 @@ export class ModerationRepository {
 
   async createReport(input: {
     reporterUserId: string;
-    targetType: 'review' | 'comment';
+    targetType: 'review' | 'comment' | 'profile';
     targetId: string;
     reason: ReportReason;
     note?: string;
+    profileField?: ProfileModerationField;
   }): Promise<ReportCreationResult> {
     return this.databaseService.db.transaction(async (transaction) => {
       let authorUserId: string | null;
+      let targetId = input.targetId;
 
-      if (input.targetType === 'review') {
+      if (input.targetType === 'profile') {
+        const [profile] = await transaction
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.handle, input.targetId))
+          .for('update');
+        if (!profile) return { state: 'missing' };
+        targetId = profile.id;
+        authorUserId = profile.id;
+      } else if (input.targetType === 'review') {
         const [review] = await transaction
           .select({ userId: reviews.userId })
           .from(reviews)
@@ -115,9 +138,10 @@ export class ModerationRepository {
       if (authorUserId === input.reporterUserId) return { state: 'own' };
 
       const now = new Date();
+      const snapshot = await readTarget(transaction, targetId);
       const [report] = await transaction
         .insert(contentReports)
-        .values({ ...input, createdAt: now, updatedAt: now })
+        .values({ ...input, targetId, snapshot, createdAt: now, updatedAt: now })
         .returning();
       if (!report) throw new Error('Report was not returned after creation');
       return { state: 'created', report };
@@ -128,8 +152,8 @@ export class ModerationRepository {
     status: AdminReportStatus,
     boundary: ReportBoundary | undefined,
     limit: number,
-  ): Promise<ContentReport[]> {
-    return this.databaseService.db
+  ): Promise<(ContentReport & { preview?: TargetPreview })[]> {
+    const reports = await this.databaseService.db
       .select()
       .from(contentReports)
       .where(
@@ -148,97 +172,117 @@ export class ModerationRepository {
       )
       .orderBy(desc(contentReports.createdAt), desc(contentReports.reportId))
       .limit(limit);
+    if (!reports.length) return [];
+    const ids = [...new Set(reports.map((report) => report.targetId))];
+    const previews = await readTargets(
+      this.databaseService.db,
+      sql`t.id in (${sql.join(
+        ids.map((id) => sql`${id}`),
+        sql`, `,
+      )})`,
+    );
+    const byId = new Map(previews.map((preview) => [preview.id, preview]));
+    return reports.map((report) => ({ ...report, preview: byId.get(report.targetId) }));
   }
 
-  async setReviewVisibility(
+  setReviewVisibility(
     reviewId: string,
     administratorUserId: string,
     state: 'published' | 'moderation_hidden',
     decision: string,
   ): Promise<boolean> {
-    return this.databaseService.db.transaction(async (transaction) => {
-      const [review] = await transaction
-        .select({ publicationState: reviews.publicationState })
-        .from(reviews)
-        .where(and(eq(reviews.reviewId, reviewId), isNull(reviews.deletedAt)))
-        .limit(1)
-        .for('update');
-      if (!review) return false;
-      if (review.publicationState === state) return true;
-
-      await transaction
-        .update(reviews)
-        .set({ publicationState: state })
-        .where(eq(reviews.reviewId, reviewId));
-      await transaction.insert(moderationEvents).values({
-        administratorUserId,
-        action: state === 'published' ? 'review_restore' : 'review_hide',
-        entityId: reviewId,
-        decision,
-      });
-      return true;
-    });
+    return this.databaseService.db.transaction((tx) =>
+      this.changeVisibility(tx, reviewId, administratorUserId, state, decision),
+    );
   }
 
-  async setCommentVisibility(
+  setCommentVisibility(
     commentId: string,
     administratorUserId: string,
     state: 'published' | 'moderation_hidden',
     decision: string,
   ): Promise<boolean> {
-    if (commentId.startsWith('media_comment_')) {
-      return this.setMediaCommentVisibility(commentId, administratorUserId, state, decision);
-    }
-    return this.databaseService.db.transaction(async (transaction) => {
-      const [comment] = await transaction
-        .select({ publicationState: reviewComments.publicationState })
-        .from(reviewComments)
-        .where(and(eq(reviewComments.commentId, commentId), isNull(reviewComments.deletedAt)))
-        .limit(1)
-        .for('update');
-      if (!comment) return false;
-      if (comment.publicationState === state) return true;
-
-      await transaction
-        .update(reviewComments)
-        .set({ publicationState: state })
-        .where(eq(reviewComments.commentId, commentId));
-      await transaction.insert(moderationEvents).values({
-        administratorUserId,
-        action: state === 'published' ? 'comment_restore' : 'comment_hide',
-        entityId: commentId,
-        decision,
-      });
-      return true;
-    });
+    return this.databaseService.db.transaction((tx) =>
+      this.changeVisibility(tx, commentId, administratorUserId, state, decision),
+    );
   }
 
-  private async setMediaCommentVisibility(
-    commentId: string,
+  private async changeVisibility(
+    tx: ModerationTransaction,
+    id: string,
     administratorUserId: string,
     state: 'published' | 'moderation_hidden',
     decision: string,
   ): Promise<boolean> {
-    return this.databaseService.db.transaction(async (transaction) => {
-      const [comment] = await transaction
-        .select({ publicationState: mediaComments.publicationState })
-        .from(mediaComments)
-        .where(and(eq(mediaComments.commentId, commentId), isNull(mediaComments.deletedAt)))
-        .limit(1)
-        .for('update');
-      if (!comment) return false;
-      if (comment.publicationState === state) return true;
+    const { table, key, kind } = publicationTable(id);
+    const {
+      rows: [item],
+    } = await tx.execute<{ state: string; userId: string | null }>(sql`
+      select publication_state::text as state, user_id as "userId"
+      from ${table} where ${key} = ${id} and deleted_at is null for update
+    `);
+    if (!item) return false;
+    if (item.state === state) return true;
 
-      await transaction
-        .update(mediaComments)
-        .set({ publicationState: state })
-        .where(eq(mediaComments.commentId, commentId));
-      await transaction.insert(moderationEvents).values({
-        administratorUserId,
-        action: state === 'published' ? 'comment_restore' : 'comment_hide',
-        entityId: commentId,
-        decision,
-      });
+    await tx.execute(sql`update ${table} set publication_state = ${state} where ${key} = ${id}`);
+    await tx.insert(moderationEvents).values({
+      administratorUserId,
+      subjectUserId: item.userId,
+      action: state === 'published' ? `${kind}_restore` : `${kind}_hide`,
+      entityId: id,
+      decision,
+    });
+    return true;
+  }
+
+  async hideAndResolve(reportId: string, administratorUserId: string, decision: string) {
+    return this.databaseService.db.transaction(async (tx) => {
+      const [report] = await tx
+        .select()
+        .from(contentReports)
+        .where(eq(contentReports.reportId, reportId));
+      if (!report || report.targetType === 'profile') return false;
+      if (
+        !(await this.changeVisibility(
+          tx,
+          report.targetId,
+          administratorUserId,
+          'moderation_hidden',
+          decision,
+        ))
+      ) {
+        throw new ConflictException('Публикация уже удалена. Закройте жалобу без скрытия.');
+      }
+      const now = new Date();
+      const closed = await tx
+        .update(contentReports)
+        .set({
+          status: 'resolved',
+          decision,
+          decidedByUserId: administratorUserId,
+          decidedAt: now,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(contentReports.targetType, report.targetType),
+            eq(contentReports.targetId, report.targetId),
+            eq(contentReports.status, 'open'),
+          ),
+        )
+        .returning({ reportId: contentReports.reportId });
+      if (!closed.some((item) => item.reportId === reportId)) {
+        throw new ConflictException('Эта жалоба уже рассмотрена. Обновите очередь.');
+      }
+      await tx.insert(moderationEvents).values(
+        closed.map((item) => ({
+          administratorUserId,
+          action: 'report_resolve' as const,
+          entityId: item.reportId,
+          decision,
+          createdAt: now,
+        })),
+      );
       return true;
     });
   }

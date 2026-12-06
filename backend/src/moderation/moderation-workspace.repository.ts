@@ -1,0 +1,206 @@
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { alias } from 'drizzle-orm/pg-core';
+import { DatabaseService } from '../database/database.service';
+import { createInitialHandle, normalizeHandle } from '../users/handle';
+import { users } from '../users/entities/user.entity';
+import type { ProfileFieldModerationDto, PostingRestrictionDto } from './dto/moderation.dto';
+import { contentReports, moderationEvents } from './entities/moderation.entity';
+import { readTargets, type ModerationTransaction } from './moderation-targets';
+
+export const MODERATION_PAGE_SIZE = 20;
+const admin = alias(users, 'administrator');
+const subject = alias(users, 'subject');
+const userSummary = {
+  id: users.id,
+  handle: users.handle,
+  displayName: users.displayName,
+  bio: users.bio,
+  avatarUrl: sql<string | null>`case when ${users.avatarAssetId} is not null
+    then '/api/v1/profile-assets/avatar_' || ${users.avatarAssetId} || '.webp' end`,
+  role: users.role,
+  postingRestrictedUntil: users.postingRestrictedUntil,
+};
+const publicActions = [
+  'review_hide',
+  'review_restore',
+  'comment_hide',
+  'comment_restore',
+  'posting_restrict',
+  'posting_restore',
+  'profile_field_remove',
+] as const;
+
+@Injectable()
+export class ModerationWorkspaceRepository {
+  constructor(private readonly database: DatabaseService) {}
+
+  listHidden(offset: number) {
+    return readTargets(
+      this.database.db,
+      sql`t.state = 'moderation_hidden' and t.deleted_at is null`,
+      sql`order by t.id limit ${MODERATION_PAGE_SIZE + 1} offset ${offset}`,
+    );
+  }
+
+  listEvents(offset: number, userId?: string) {
+    return this.database.db
+      .select({
+        id: moderationEvents.id,
+        action: moderationEvents.action,
+        entityId: moderationEvents.entityId,
+        decision: moderationEvents.decision,
+        detail: moderationEvents.detail,
+        createdAt: moderationEvents.createdAt,
+        administrator: admin.handle,
+        subject: subject.handle,
+      })
+      .from(moderationEvents)
+      .leftJoin(admin, eq(admin.id, moderationEvents.administratorUserId))
+      .leftJoin(subject, eq(subject.id, moderationEvents.subjectUserId))
+      .where(
+        userId
+          ? sql`(
+        ${moderationEvents.subjectUserId} = ${userId}
+        or (${moderationEvents.subjectUserId} is null and (
+          exists (select 1 from reviews where review_id = ${moderationEvents.entityId} and user_id = ${userId})
+          or exists (select 1 from review_comments where comment_id = ${moderationEvents.entityId} and user_id = ${userId})
+          or exists (select 1 from media_comments where comment_id = ${moderationEvents.entityId} and user_id = ${userId})
+        ))
+      )`
+          : undefined,
+      )
+      .orderBy(desc(moderationEvents.createdAt), desc(moderationEvents.id))
+      .limit(MODERATION_PAGE_SIZE + 1)
+      .offset(offset);
+  }
+
+  searchUsers(query: string) {
+    const prefix = normalizeHandle(query).replace(/^@/, '');
+    if (!/^[a-z0-9_]{3,30}$/.test(prefix)) return [];
+    return this.database.db
+      .select(userSummary)
+      .from(users)
+      .where(sql`starts_with(${users.handle}, ${prefix})`)
+      .orderBy(users.handle)
+      .limit(MODERATION_PAGE_SIZE);
+  }
+
+  async getUser(userId: string) {
+    const [user] = await this.database.db
+      .select(userSummary)
+      .from(users)
+      .where(eq(users.id, userId));
+    if (!user) throw new NotFoundException('Пользователь не найден');
+    return user;
+  }
+
+  setPostingRestriction(userId: string, administratorUserId: string, input: PostingRestrictionDto) {
+    return this.database.db.transaction(async (tx) => {
+      const user = await lockModeratedUser(tx, userId);
+      const now = new Date();
+      if (!input.days && (!user.postingRestrictedUntil || user.postingRestrictedUntil <= now))
+        return;
+      const until = input.days ? new Date(now.getTime() + input.days * 86_400_000) : null;
+      await tx.update(users).set({ postingRestrictedUntil: until }).where(eq(users.id, userId));
+      await tx.insert(moderationEvents).values({
+        administratorUserId,
+        subjectUserId: userId,
+        entityId: userId,
+        decision: input.decision,
+        action: until ? 'posting_restrict' : 'posting_restore',
+        detail: until?.toISOString(),
+      });
+    });
+  }
+
+  removeProfileField(
+    userId: string,
+    administratorUserId: string,
+    input: ProfileFieldModerationDto,
+  ) {
+    return this.database.db.transaction(async (tx) => {
+      const user = await lockModeratedUser(tx, userId);
+      const replacement = {
+        avatar: { avatarAssetId: null },
+        bio: { bio: '' },
+        handle: { handle: createInitialHandle(randomUUID()) },
+        displayName: { displayName: 'Пользователь' },
+      }[input.field];
+      if (
+        (input.field === 'avatar' && !user.avatarAssetId) ||
+        (input.field === 'bio' && !user.bio) ||
+        (input.field === 'displayName' && user.displayName === 'Пользователь')
+      )
+        return;
+      await tx
+        .update(users)
+        .set({ ...replacement, updatedAt: new Date() })
+        .where(eq(users.id, userId));
+      await tx.insert(moderationEvents).values({
+        administratorUserId,
+        subjectUserId: userId,
+        entityId: userId,
+        decision: input.decision,
+        action: 'profile_field_remove',
+        detail: input.field,
+      });
+    });
+  }
+
+  async getInbox(userId: string) {
+    const [events, reports] = await Promise.all([
+      this.database.db
+        .select({
+          id: moderationEvents.id,
+          action: moderationEvents.action,
+          entityId: moderationEvents.entityId,
+          decision: moderationEvents.decision,
+          detail: moderationEvents.detail,
+          createdAt: moderationEvents.createdAt,
+        })
+        .from(moderationEvents)
+        .where(
+          and(
+            eq(moderationEvents.subjectUserId, userId),
+            inArray(moderationEvents.action, publicActions),
+          ),
+        )
+        .orderBy(desc(moderationEvents.createdAt), desc(moderationEvents.id))
+        .limit(20),
+      this.database.db
+        .select({
+          reportId: contentReports.reportId,
+          type: contentReports.targetType,
+          reason: contentReports.reason,
+          title: sql<string | null>`${contentReports.snapshot}->>'title'`,
+          status: contentReports.status,
+          createdAt: contentReports.createdAt,
+        })
+        .from(contentReports)
+        .where(eq(contentReports.reporterUserId, userId))
+        .orderBy(desc(contentReports.createdAt), desc(contentReports.reportId))
+        .limit(20),
+    ]);
+    return { events, reports };
+  }
+}
+
+async function lockModeratedUser(tx: ModerationTransaction, id: string) {
+  const [user] = await tx
+    .select({
+      role: users.role,
+      postingRestrictedUntil: users.postingRestrictedUntil,
+      avatarAssetId: users.avatarAssetId,
+      bio: users.bio,
+      displayName: users.displayName,
+    })
+    .from(users)
+    .where(eq(users.id, id))
+    .for('update');
+  if (!user) throw new NotFoundException('Пользователь не найден');
+  if (user.role === 'admin')
+    throw new ConflictException('Это действие недоступно для администраторов.');
+  return user;
+}

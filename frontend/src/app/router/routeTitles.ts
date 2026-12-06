@@ -12,6 +12,7 @@ const documentTitles: Record<string, string> = {
   [routePaths.favorites]: 'Избранное',
   [routePaths.history]: 'История',
   [routePaths.profile]: 'Профиль',
+  [routePaths.admin]: 'Админка',
   [routePaths.login]: 'Вход',
   [routePaths.register]: 'Регистрация',
   [routePaths.verifyEmail]: 'Подтверждение почты',

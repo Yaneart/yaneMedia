@@ -80,6 +80,9 @@ export function describeSocialAccessError(
   if (error.code === 'EMAIL_VERIFICATION_REQUIRED' || error.code === 'EMAIL_NOT_VERIFIED') {
     return { kind: 'verification', message: 'Подтвердите email, чтобы выполнить это действие.' };
   }
+  if (error.code === 'POSTING_RESTRICTED') {
+    return { kind: 'forbidden', message: error.message };
+  }
   if (error.status === 403 || error.code === 'ACTION_FORBIDDEN') {
     return { kind: 'forbidden', message: 'У вас нет права на это действие.' };
   }

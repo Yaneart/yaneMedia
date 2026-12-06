@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 
-import { moderateContent, type ReportTarget } from '@/entities/moderation';
+import { moderateContent, type PublicationTarget } from '@/entities/moderation';
 import { describeSocialAccessError } from '@/features/social-access';
 import { ConfirmDialog } from '@/shared';
 import {
@@ -10,7 +10,7 @@ import {
 } from '../model/contentModeration';
 
 type ContentModerationFormProps = {
-  target: ReportTarget;
+  target: PublicationTarget;
   onCancel: () => void;
   onSuccess: () => void;
 };
@@ -86,7 +86,7 @@ export function ContentModerationForm({ target, onCancel, onSuccess }: ContentMo
         </div>
       }
     >
-      Причина сохранится в журнале модерации. Она доступна только модераторам.
+      Причина сохранится в журнале модерации и будет доступна автору.
     </ConfirmDialog>
   );
 }
