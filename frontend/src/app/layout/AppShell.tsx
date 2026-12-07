@@ -10,6 +10,7 @@ import { DesktopNavigation } from '@/widgets/desktop-navigation';
 import { MobileNavigation } from '@/widgets/mobile-navigation';
 import { MobileHeader } from '@/widgets/mobile-header';
 import { AppShellWatermarks } from './AppShellWatermarks';
+import { AnalyticsPreferences } from './AnalyticsPreferences';
 import { ScrollRestorationProvider, useAppScrollRestoration } from '@/features/scroll-restoration';
 import { mediaCatalogQueryOptions } from '@/widgets/media-catalog';
 import { useQueryClient } from '@tanstack/react-query';
@@ -145,6 +146,7 @@ export function AppShell() {
               ].join(' ')}
             >
               <Outlet />
+              <AnalyticsPreferences />
             </div>
           </ScrollRestorationProvider>
         </main>

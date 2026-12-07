@@ -3,6 +3,7 @@ import type { SelectOption } from '@/shared';
 import { createAdStatistics, playerAdEvents, type PlaybackAds } from '@/entities/playback-ads';
 import { rememberTorrentAudio, type TorrentSession } from '@/entities/torrent-session';
 import { useLayoutEffect, useRef } from 'react';
+import { reportPlaybackStart } from '@/shared/lib/yandexMetrika';
 import {
   type HostResult,
   type PlayerAdEvent,
@@ -388,6 +389,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
         propsRef.current.onReady();
       }
       if (initializingRef.current) return;
+      if (canCountPlayback(snapshot)) reportPlaybackStart();
       if (snapshot.playback === 'playing') playingAtEnd = true;
       if (
         snapshot.playback === 'paused' &&

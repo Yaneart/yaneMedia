@@ -4,6 +4,7 @@ import { Outlet, useLocation, useNavigationType } from 'react-router';
 import { getDocumentTitle } from './routeTitles';
 import { routePaths } from './routes';
 import { mainContentId } from '@/shared';
+import { AnalyticsProvider } from '../layout/AnalyticsPreferences';
 
 const searchFocusPaths = new Set<string>([
   routePaths.search,
@@ -178,7 +179,9 @@ export function RouteAccessibility() {
       >
         Перейти к основному содержимому
       </a>
-      <Outlet />
+      <AnalyticsProvider>
+        <Outlet />
+      </AnalyticsProvider>
     </>
   );
 }

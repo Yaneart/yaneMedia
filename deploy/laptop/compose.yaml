@@ -59,6 +59,7 @@ services:
         VITE_API_BASE_URL: https://yanemedia.online/api/v1
         VITE_COMPANION_DOWNLOAD_BASE_URL: ${VITE_COMPANION_DOWNLOAD_BASE_URL:-https://github.com/Yaneart/yaneCompanion/releases/download/0.3.1}
         VITE_COMPANION_DOWNLOAD_VERSION: ${VITE_COMPANION_DOWNLOAD_VERSION:-0.3.1}
+        VITE_YANDEX_METRIKA_ID: ${VITE_YANDEX_METRIKA_ID-114920881}
       dockerfile_inline: |
         FROM oven/bun:1.3.14 AS build
         WORKDIR /frontend
@@ -68,6 +69,7 @@ services:
         ARG VITE_API_BASE_URL
         ARG VITE_COMPANION_DOWNLOAD_BASE_URL
         ARG VITE_COMPANION_DOWNLOAD_VERSION
+        ARG VITE_YANDEX_METRIKA_ID
         ENV VITE_SERVER_TORRENT_ENABLED=false
         ENV VITE_COMPANION_SHORT_INSTALL=true
         RUN bun run build
