@@ -71,6 +71,7 @@ import { ReleasesController } from './releases/releases.controller';
   ],
   exports: [
     MediaService,
+    ReleasesService,
     MediaRegistryService,
     MediaCatalogService,
     EditorialCatalogRepository,

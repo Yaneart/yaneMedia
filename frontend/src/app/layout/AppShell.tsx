@@ -22,6 +22,10 @@ import { CompanionDialog, useCompanionConnection } from '@/features/companion';
 import { SupportDialog, type SupportSource } from './support/SupportDialog';
 import { SupportCard } from './support/SupportCard';
 import { shouldShowSupport } from './support/supportStorage';
+import { useAuth } from '@/entities/auth';
+import { ReleaseNotificationBell } from '@/features/release-notifications/ReleaseNotificationBell';
+import { ReleaseNotificationsPanel } from '@/features/release-notifications/ReleaseNotificationsPanel';
+import { useReleaseInbox } from '@/features/release-notifications/useReleaseInbox';
 
 const catalogTypeByPath: Partial<Record<string, MediaType>> = {
   [routePaths.movies]: 'movie',
@@ -51,6 +55,25 @@ export function AppShell() {
   const queryClient = useQueryClient();
   const prefetchedCatalogPathsRef = useRef(new Set<string>());
   const favorites = useFavorites();
+  const { state: auth } = useAuth();
+  const accountKey = auth.status === 'authenticated' ? auth.user.email : '';
+  const inbox = useReleaseInbox(accountKey);
+  const [notificationsAccount, setNotificationsAccount] = useState('');
+  if (notificationsAccount && notificationsAccount !== accountKey) setNotificationsAccount('');
+  const notificationsOpen = Boolean(accountKey && notificationsAccount === accountKey);
+  const firstInboxPage = inbox.data?.pages[0];
+  const latestDelivery = firstInboxPage?.latestDelivery;
+  const bellProps = {
+    count: firstInboxPage?.unreadCount ?? 0,
+    latestId: latestDelivery
+      ? `${latestDelivery.id}/${latestDelivery.createdAt}`
+      : firstInboxPage && null,
+    expanded: notificationsOpen,
+    onClick: () => {
+      setNotificationsAccount(accountKey);
+      if (inbox.isStale) void inbox.refetch();
+    },
+  };
   const companion = useCompanionConnection();
   const [companionOpen, setCompanionOpen] = useState(false);
   const supportCardRef = useRef<HTMLButtonElement>(null);
@@ -80,6 +103,14 @@ export function AppShell() {
 
   return (
     <div className="relative isolate flex h-dvh overflow-hidden bg-background wide:wide-screen-scale">
+      {accountKey && (
+        <ReleaseNotificationsPanel
+          key={accountKey}
+          inbox={inbox}
+          open={notificationsOpen}
+          onClose={() => setNotificationsAccount('')}
+        />
+      )}
       <SupportDialog
         source={supportSource}
         cardRef={supportCardRef}
@@ -99,6 +130,9 @@ export function AppShell() {
             primaryItems={primaryNavigationItems}
             secondaryItems={secondaryNavigationItems}
             onItemIntent={prefetchCatalog}
+            notifications={
+              accountKey && <ReleaseNotificationBell key={accountKey} desktop {...bellProps} />
+            }
             supportCard={
               <SupportCard
                 ref={supportCardRef}
@@ -120,6 +154,9 @@ export function AppShell() {
             favoritesPath={routePaths.favorites}
             historyPath={routePaths.history}
             profilePath={routePaths.profile}
+            notifications={
+              accountKey && <ReleaseNotificationBell key={accountKey} {...bellProps} />
+            }
             onSupportClick={() => setSupportSource('mobile')}
             onCompanionClick={() => setCompanionOpen(true)}
           />

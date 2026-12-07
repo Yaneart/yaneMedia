@@ -32,6 +32,7 @@ import { getProfileCountHint, isGeneratedProfileHandle } from '../model/profileP
 import { ModerationInbox } from './ModerationInbox';
 import { ProfileAvatarEditor, type AvatarFeedback } from './ProfileAvatarEditor';
 import { ProfileEditForm } from './ProfileEditForm';
+import { ReleaseNotificationSettings } from '@/features/release-notifications/ReleaseNotificationSettings';
 
 type ProfileLink = {
   title: string;
@@ -227,6 +228,7 @@ function PrivateProfileView({
         />
 
         <aside className="flex flex-col gap-3 wide:gap-5">
+          <ReleaseNotificationSettings key={accountKey} accountKey={accountKey} />
           <section
             aria-labelledby="profile-account-heading"
             className="rounded-card border border-border bg-surface/40 p-3 wide:p-5"

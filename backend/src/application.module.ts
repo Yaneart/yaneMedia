@@ -7,6 +7,7 @@ import { DatabaseModule } from './database/database.module';
 import { UsersModule } from './users/users.module';
 import { AuthModule } from './auth/auth.module';
 import { FavoritesModule } from './favorites/favorites.module';
+import { ReleaseNotificationsModule } from './release-notifications/release-notifications.module';
 import { HistoryModule } from './history/history.module';
 import { ContinueWatchingModule } from './continue-watching/continue-watching.module';
 import { ProfileModule } from './profile/profile.module';
@@ -26,6 +27,7 @@ import { PlaybackAdsModule } from './playback-ads/playback-ads.module';
     UsersModule,
     AuthModule,
     FavoritesModule,
+    ReleaseNotificationsModule,
     HistoryModule,
     ContinueWatchingModule,
     RatingsModule,

@@ -17,6 +17,7 @@ import {
 } from '@/shared';
 import { NavLink, useLocation } from 'react-router';
 import HandHeartIcon from '@mingcute/react/core-regular/hand-heart';
+import type { ReactNode } from 'react';
 
 type MobileHeaderProps = {
   homePath: string;
@@ -24,6 +25,7 @@ type MobileHeaderProps = {
   favoritesPath: string;
   historyPath: string;
   profilePath: string;
+  notifications?: ReactNode;
   onSupportClick?: () => void;
   onCompanionClick?: () => void;
 };
@@ -47,6 +49,7 @@ export function MobileHeader({
   favoritesPath,
   historyPath,
   profilePath,
+  notifications,
   onSupportClick,
   onCompanionClick,
 }: MobileHeaderProps) {
@@ -56,7 +59,7 @@ export function MobileHeader({
 
   return (
     <header className="bg-[var(--theme-home-background)] pt-[env(safe-area-inset-top)]">
-      <div className="flex min-h-16 items-center justify-between gap-4 px-page">
+      <div className="flex min-h-16 items-center justify-between gap-2 px-page">
         <NavLink
           to={homePath}
           aria-label="Перейти на главную"
@@ -69,7 +72,7 @@ export function MobileHeader({
           <Logo compact />
         </NavLink>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 min-[360px]:gap-2">
           <NavLink
             to={searchPath}
             aria-label="Поиск"
@@ -185,6 +188,7 @@ export function MobileHeader({
             )}
           </Popover>
 
+          {notifications}
           <AccountControl profilePath={profilePath} />
         </div>
       </div>

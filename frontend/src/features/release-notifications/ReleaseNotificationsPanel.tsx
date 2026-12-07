@@ -1,0 +1,409 @@
+import { useMutation } from '@tanstack/react-query';
+import BellIcon from '@mingcute/react/core-regular/notification';
+import { type MouseEvent, useEffect, useId, useRef, useState } from 'react';
+import { createPath, useLocation, useNavigate } from 'react-router';
+import { MediaLink } from '@/entities/media';
+import { mapMediaArtwork } from '@/entities/media/api/mapMediaSummary';
+import { Button, DeleteIcon, Feedback, Skeleton, YaneMark } from '@/shared';
+import { CheckIcon } from '@/shared/ui/Icons';
+import {
+  clearReleaseNotifications,
+  markReleaseNotificationRead,
+  undoReleaseNotificationClear,
+  type ReleaseNotification,
+} from './api';
+import { useReleaseInbox } from './useReleaseInbox';
+import './release-notifications.css';
+
+const fullDate = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long' });
+const time = new Intl.DateTimeFormat('ru-RU', { timeStyle: 'short' });
+const dateOfRelease = new Intl.DateTimeFormat('ru-RU', {
+  day: 'numeric',
+  month: 'long',
+  timeZone: 'UTC',
+});
+
+const watermarkPositions = [
+  'left-[39%] top-[6%] size-11 rotate-[34deg]',
+  'left-[88%] top-[8%] size-13 rotate-[14deg]',
+  'left-[11%] top-[10%] size-13 -rotate-[35deg]',
+  'left-[36%] top-[17%] size-10 rotate-[14deg]',
+  'left-[61%] top-[19%] size-11 -rotate-[35deg]',
+  'left-[84%] top-[22%] size-10 -rotate-[16deg]',
+  'left-[26%] top-[27%] size-10 rotate-[14deg]',
+  'left-[89%] top-[30%] size-10 rotate-[143deg]',
+  'left-[62%] top-[33%] size-10 -rotate-[16deg]',
+  'left-[12%] top-[36%] size-10 rotate-[127deg]',
+  'left-[83%] top-[39%] size-11 rotate-[34deg]',
+  'left-[22%] top-[44%] size-12 rotate-[14deg]',
+  'left-[54%] top-[45%] size-11 -rotate-[35deg]',
+  'left-[85%] top-[48%] size-10 -rotate-[35deg]',
+  'left-[42%] top-[53%] size-13 rotate-[14deg]',
+  'left-[17%] top-[55%] size-13 -rotate-[35deg]',
+  'left-[78%] top-[60%] size-13 rotate-[14deg]',
+  'left-[15%] top-[65%] size-12 -rotate-[35deg]',
+  'left-[55%] top-[67%] size-12 rotate-[14deg]',
+  'left-[78%] top-[72%] size-12 rotate-[127deg]',
+  'left-[24%] top-[76%] size-12 rotate-[154deg]',
+  'left-[42%] top-[84%] size-11 rotate-[143deg]',
+  'left-[66%] top-[84%] size-10 rotate-[23deg]',
+  'left-[17%] top-[87%] size-12 -rotate-[35deg]',
+  'left-[87%] top-[88%] size-13 -rotate-[24deg]',
+  'left-[59%] top-[94%] size-12 -rotate-[35deg]',
+];
+
+function groupNotifications(items: ReleaseNotification[]) {
+  const now = new Date();
+  const today = now.toDateString();
+  now.setDate(now.getDate() - 1);
+  const yesterday = now.toDateString();
+  const groups = new Map<string, { label: string; items: ReleaseNotification[] }>();
+  for (const item of items) {
+    const date = new Date(item.createdAt);
+    const day = date.toDateString();
+    const group = groups.get(day);
+    if (group) group.items.push(item);
+    else
+      groups.set(day, {
+        label: day === today ? 'Сегодня' : day === yesterday ? 'Вчера' : fullDate.format(date),
+        items: [item],
+      });
+  }
+  return [...groups.entries()];
+}
+
+function NotificationRow({
+  item,
+  onClick,
+}: {
+  item: ReleaseNotification;
+  onClick: (event: MouseEvent<HTMLAnchorElement>) => void;
+}) {
+  const [failedPoster, setFailedPoster] = useState<string | null>(null);
+  const message =
+    item.event === 'movie-soon'
+      ? 'Премьера через 3 дня'
+      : item.event === 'movie-today'
+        ? 'Сегодня премьера'
+        : `Завтра выйдет ${item.episode}-я серия${item.season ? ` ${item.season}-го сезона` : ''}`;
+  const received = new Date(item.createdAt);
+  return (
+    <li>
+      <MediaLink
+        mediaRef={item.slug || item.mediaRef}
+        onClick={onClick}
+        className={`grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 rounded-control border p-2.5 hover:bg-interactive-hover focus-visible:outline-2 focus-visible:outline-action ${item.readAt ? 'border-border bg-background/50' : 'border-context-border bg-watermark/15'}`}
+      >
+        <span className="grid aspect-2/3 w-20 place-items-center overflow-hidden rounded-md bg-surface-elevated text-accent-text">
+          {item.posterUrl && failedPoster !== item.posterUrl ? (
+            <img
+              alt=""
+              src={mapMediaArtwork({ url: item.posterUrl }).url}
+              loading="lazy"
+              className="size-full object-cover"
+              onError={() => setFailedPoster(item.posterUrl)}
+            />
+          ) : (
+            <BellIcon aria-hidden="true" className="size-5" />
+          )}
+        </span>
+        <span className="min-w-0 self-center">
+          <span className="block break-words text-sm font-semibold text-text-primary">
+            {item.title}
+          </span>
+          <span className="mt-0.5 block text-caption text-text-secondary">{message}</span>
+          <time dateTime={item.releaseDate} className="mt-1 block text-caption text-accent-text">
+            {dateOfRelease.format(new Date(item.releaseDate))}
+          </time>
+        </span>
+        <span className="flex items-center gap-1.5 whitespace-nowrap pt-0.5 text-caption text-text-secondary">
+          {!item.readAt && (
+            <span
+              className="size-1.5 rounded-full bg-action"
+              role="img"
+              aria-label="Непрочитанное"
+            />
+          )}
+          <time
+            dateTime={item.createdAt}
+            title={`${fullDate.format(received)}, ${time.format(received)}`}
+          >
+            {time.format(received)}
+          </time>
+        </span>
+      </MediaLink>
+    </li>
+  );
+}
+
+export function ReleaseNotificationsPanel({
+  inbox,
+  open,
+  onClose,
+}: {
+  inbox: ReturnType<typeof useReleaseInbox>;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const titleId = useId();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const backdropPressed = useRef(false);
+  const destination = useRef<string | null>(null);
+  const [undoToken, setUndoToken] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const { refetch } = inbox;
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    if (open) {
+      if (!element.open) {
+        element.showModal();
+        heading.current?.focus();
+      }
+      return;
+    }
+    if (!element.open) return;
+
+    const animations = element.getAnimations();
+    if (!animations.length) {
+      element.close();
+      return;
+    }
+
+    // Keep the dialog in the top layer until the exit transition finishes.
+    let cancelled = false;
+    void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
+      if (!cancelled && element.open) element.close();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!undoToken) return;
+    const timer = window.setTimeout(() => setUndoToken(null), 25_000);
+    return () => window.clearTimeout(timer);
+  }, [undoToken]);
+
+  const read = useMutation({
+    mutationFn: markReleaseNotificationRead,
+    onSuccess: () => refetch(),
+    onError: () => setError('Не удалось отметить уведомления прочитанными.'),
+  });
+  const clear = useMutation({
+    mutationFn: clearReleaseNotifications,
+    onSuccess: async ({ token }) => {
+      setUndoToken(token);
+      await refetch();
+    },
+    onError: () => setError('Не удалось очистить уведомления.'),
+  });
+  const undo = useMutation({
+    mutationFn: undoReleaseNotificationClear,
+    onSuccess: async () => {
+      setUndoToken(null);
+      await refetch();
+    },
+    onError: () => setError('Не удалось восстановить уведомления.'),
+  });
+
+  const pages = inbox.data?.pages ?? [];
+  const groups = groupNotifications(pages.flatMap((page) => page.items));
+  const unread = pages[0]?.unreadCount ?? 0;
+  const busy = read.isPending || clear.isPending || undo.isPending;
+  const runAction = (action: () => void) => {
+    setError('');
+    heading.current?.focus();
+    action();
+  };
+
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby={titleId}
+      data-closing={!open || undefined}
+      onClose={() => {
+        const path = destination.current;
+        destination.current = null;
+        if (path) void navigate(path, { replace: path === createPath(location) });
+      }}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onPointerDown={(event) => {
+        backdropPressed.current = event.target === event.currentTarget;
+      }}
+      onClick={(event) => {
+        if (backdropPressed.current && event.target === event.currentTarget) onClose();
+        backdropPressed.current = false;
+      }}
+      className="release-notifications-panel fixed inset-auto right-0 bottom-0 m-0 h-[min(85dvh,48rem)] max-h-none w-full max-w-none overflow-hidden rounded-t-overlay border border-border bg-popover text-text-primary shadow-overlay lg:top-0 lg:h-dvh lg:w-112 lg:rounded-none lg:rounded-l-overlay"
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 min-h-[calc(var(--spacing)*216)] opacity-watermark"
+      >
+        {watermarkPositions.map((position) => (
+          <YaneMark
+            key={position}
+            className={`absolute -translate-1/2 text-watermark ${position}`}
+          />
+        ))}
+      </div>
+      <div className="relative flex h-full flex-col" inert={!open}>
+        <header className="flex shrink-0 items-center gap-2 border-b border-border bg-popover/75 px-3 py-3 min-[360px]:px-4 sm:gap-3 sm:px-5">
+          <span className="hidden size-9 shrink-0 place-items-center rounded-control bg-watermark/15 text-accent-text min-[360px]:grid sm:size-10">
+            <BellIcon className="size-5" aria-hidden="true" />
+          </span>
+          <h2
+            ref={heading}
+            id={titleId}
+            tabIndex={-1}
+            className="min-w-0 flex-1 truncate text-base font-semibold outline-none sm:text-lg"
+          >
+            Уведомления
+          </h2>
+          <div
+            className="flex shrink-0 items-center rounded-control border border-border bg-popover"
+            role="group"
+            aria-label="Действия с уведомлениями"
+          >
+            <Button
+              iconOnly
+              variant="ghost"
+              aria-label="Отметить все прочитанными"
+              title="Отметить все прочитанными"
+              disabled={!unread || busy}
+              onClick={() => runAction(() => read.mutate(undefined))}
+            >
+              <CheckIcon aria-hidden="true" className="size-5" />
+            </Button>
+            <Button
+              iconOnly
+              variant="ghost"
+              aria-label="Очистить все"
+              title="Очистить все"
+              disabled={!groups.length || busy || Boolean(undoToken)}
+              onClick={() => runAction(() => clear.mutate())}
+            >
+              <DeleteIcon aria-hidden="true" className="size-5" />
+            </Button>
+          </div>
+          {unread > 0 && (
+            <span
+              className="grid h-9 min-w-9 shrink-0 place-items-center rounded-pill bg-watermark/15 px-2 text-xl leading-none font-bold text-accent-text tabular-nums"
+              aria-label={`Непрочитанных: ${unread}`}
+            >
+              {unread}
+            </span>
+          )}
+        </header>
+
+        <Button
+          variant="secondary"
+          className="sr-only focus:not-sr-only focus:absolute focus:bottom-4 focus:left-4 focus:z-10"
+          onClick={onClose}
+        >
+          Закрыть уведомления
+        </Button>
+
+        <div className="yane-content-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5">
+          {inbox.isPending && (
+            <div aria-busy="true" aria-label="Загружаем уведомления" className="space-y-2">
+              {[1, 2, 3].map((key) => (
+                <Skeleton key={key} className="h-20" />
+              ))}
+            </div>
+          )}
+          {inbox.isError && (
+            <Feedback
+              tone="error"
+              actions={
+                <Button size="small" variant="secondary" onClick={() => void refetch()}>
+                  Повторить
+                </Button>
+              }
+            >
+              Не удалось загрузить уведомления.
+            </Feedback>
+          )}
+          {!inbox.isPending && !inbox.isError && !groups.length && (
+            <p className="rounded-control border border-border p-4 text-sm text-text-secondary">
+              Пока нет уведомлений.
+            </p>
+          )}
+          {groups.map(([day, group]) => (
+            <section key={day}>
+              <h3 className="mb-2 text-caption font-semibold text-text-secondary">{group.label}</h3>
+              <ul className="space-y-2">
+                {group.items.map((item) => (
+                  <NotificationRow
+                    key={item.id}
+                    item={item}
+                    onClick={(event) => {
+                      // Navigate after the dialog releases focus so the destination can receive it.
+                      if (
+                        event.button === 0 &&
+                        !event.altKey &&
+                        !event.ctrlKey &&
+                        !event.metaKey &&
+                        !event.shiftKey
+                      ) {
+                        event.preventDefault();
+                        destination.current = event.currentTarget.pathname;
+                      }
+                      if (!item.readAt) read.mutate(item.id);
+                      onClose();
+                    }}
+                  />
+                ))}
+              </ul>
+            </section>
+          ))}
+          {inbox.hasNextPage && (
+            <Button
+              className="w-full"
+              variant="secondary"
+              disabled={inbox.isFetching}
+              onClick={() => void inbox.fetchNextPage()}
+            >
+              {inbox.isFetchingNextPage ? 'Загрузка…' : 'Показать ещё'}
+            </Button>
+          )}
+        </div>
+
+        {(error || undoToken) && (
+          <footer className="shrink-0 space-y-2 border-t border-border px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">
+            {error && (
+              <Feedback tone="error" compact>
+                {error}
+              </Feedback>
+            )}
+            {undoToken && (
+              <div className="flex items-center justify-between gap-2" role="status">
+                <span className="text-sm text-text-secondary">Уведомления очищены</span>
+                <Button
+                  size="small"
+                  variant="secondary"
+                  disabled={undo.isPending}
+                  onClick={() => {
+                    setError('');
+                    undo.mutate(undoToken);
+                  }}
+                >
+                  Отменить
+                </Button>
+              </div>
+            )}
+          </footer>
+        )}
+      </div>
+    </dialog>
+  );
+}

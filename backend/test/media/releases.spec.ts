@@ -37,6 +37,68 @@ describe('releases', () => {
     expect(animeReleaseDate(undefined)).toBeUndefined();
   });
 
+  it('looks up favorite series by IMDb and uses the upcoming episode identity', async () => {
+    const { service, fetchMock } = setup(null);
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ tv_results: [{ id: 123 }] }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          name: 'Сериал',
+          next_episode_to_air: {
+            air_date: '2026-12-08',
+            season_number: 2,
+            episode_number: 5,
+          },
+        }),
+      );
+    await expect(
+      service.favoriteTmdbRelease('series', null, 'tt1234567', AbortSignal.timeout(1000)),
+    ).resolves.toMatchObject({ date: '2026-12-08', type: 'episode', season: 2, episode: 5 });
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/find/tt1234567?external_source=imdb_id');
+    expect(String(fetchMock.mock.calls[1][0])).toContain('/tv/123?');
+  });
+
+  it('can remind about the first episode of a dated season without a next episode pointer', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-07T12:00:00Z') });
+    const { service } = setup({
+      name: 'Сериал',
+      first_air_date: '2020-03-08',
+      next_episode_to_air: null,
+      seasons: [{ season_number: 2, air_date: '2026-12-08' }],
+    });
+    await expect(
+      service.favoriteTmdbRelease('series', '123', null, AbortSignal.timeout(1000)),
+    ).resolves.toMatchObject({ date: '2026-12-08', type: 'episode', season: 2, episode: 1 });
+  });
+
+  it('queries favorite anime by ID and uses the Moscow date and next episode number', async () => {
+    const { service, fetchMock } = setup({
+      data: {
+        animes: [
+          {
+            id: '123',
+            name: 'Anime',
+            status: 'ongoing',
+            kind: 'tv',
+            episodesAired: 4,
+            nextEpisodeAt: '2026-12-07T22:00:00Z',
+          },
+          {
+            id: '456',
+            name: 'Film',
+            status: 'anons',
+            kind: 'movie',
+            airedOn: { year: 2026, month: 12 },
+          },
+        ],
+      },
+    });
+    const result = await service.favoriteAnimeReleases(['123', '456'], AbortSignal.timeout(1000));
+    expect(result.get('123')).toMatchObject({ type: 'episode', date: '2026-12-08', episode: 5 });
+    expect(result.get('456')).toMatchObject({ type: 'movie', date: '2026-12' });
+    expect(String(fetchMock.mock.calls[0][1]?.body)).toContain('123,456');
+  });
+
   it('validates categories, periods and bounded pagination', async () => {
     expect(await validate(plainToInstance(ReleasesQueryDto, {}))).toHaveLength(0);
     expect(

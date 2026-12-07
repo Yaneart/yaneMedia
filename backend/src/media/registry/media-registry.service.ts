@@ -1,7 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { IdentityIds, IdentityNamespace, MediaType } from '@media-engine/core';
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
 import { DatabaseService } from '../../database/database.service';
 import { createMediaSlug } from './media-slug';
 import { mediaWorkAliases, mediaWorks } from './media-registry.schema';
@@ -191,6 +191,12 @@ export class MediaRegistryService {
             first.mediaRef.localeCompare(second.mediaRef),
         )[0];
         const redirectedRefs = matchedRefs.filter((mediaRef) => mediaRef !== work.mediaRef);
+        await transaction
+          .select({ mediaRef: mediaWorks.mediaRef })
+          .from(mediaWorks)
+          .where(inArray(mediaWorks.mediaRef, matchedRefs))
+          .orderBy(asc(mediaWorks.mediaRef))
+          .for('no key update');
         await canonicalizeUserMediaInTransaction(
           transaction,
           redirectedRefs.map((sourceMediaRef) => ({

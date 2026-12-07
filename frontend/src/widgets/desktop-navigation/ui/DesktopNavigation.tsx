@@ -18,6 +18,7 @@ type DesktopNavigationProps = {
   secondaryItems: readonly DesktopNavigationItem[];
   onItemIntent?: (path: string) => void;
   supportCard?: ReactNode;
+  notifications?: ReactNode;
   onCompanionClick?: () => void;
   companionOpen?: boolean;
 };
@@ -41,6 +42,7 @@ export function DesktopNavigation({
   profilePath,
   onItemIntent,
   supportCard,
+  notifications,
   onCompanionClick,
   companionOpen = false,
 }: DesktopNavigationProps) {
@@ -138,7 +140,10 @@ export function DesktopNavigation({
       <div className="flex items-center justify-between px-2 pt-5">
         <ThemeToggle />
 
-        <AccountControl profilePath={profilePath} placement="top" />
+        <div className="relative">
+          <AccountControl profilePath={profilePath} placement="top" />
+          {notifications}
+        </div>
       </div>
     </aside>
   );

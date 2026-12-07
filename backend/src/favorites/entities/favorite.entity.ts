@@ -16,6 +16,7 @@ export const favorites = pgTable(
   (table) => [
     primaryKey({ columns: [table.userId, table.mediaRef] }),
     index('favorites_user_id_added_at_index').on(table.userId, table.addedAt, table.mediaRef),
+    index('favorites_media_ref_index').on(table.mediaRef),
   ],
 );
 

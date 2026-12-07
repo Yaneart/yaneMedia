@@ -17,6 +17,7 @@ import {
 } from './releases-pagination';
 import { ExternalArtworkService } from '../assets/external-artwork.service';
 import { MediaEgress } from '../media-egress';
+import type { FavoriteRelease } from './favorite-release';
 
 export interface ReleaseItem extends MediaSummaryDto {
   releaseDate?: string;
@@ -68,6 +69,7 @@ interface AnimeItem {
   airedOn?: { year?: number; month?: number; day?: number };
   poster?: { main2xUrl?: string; mainUrl?: string };
   nextEpisodeAt?: string;
+  episodesAired?: number;
 }
 type RankedRelease = ReleaseItem & { popularity?: number };
 type Candidate = RankedRelease & { providerId: string; imdb?: string };
@@ -475,6 +477,134 @@ export class ReleasesService implements OnModuleDestroy {
     params.set('api_key', key);
     params.set('language', 'ru-RU');
     return this.json<T>(`https://api.themoviedb.org/3/${path}?${params}`, { signal });
+  }
+
+  async favoriteTmdbRelease(
+    type: 'movie' | 'series',
+    tmdbId: string | null,
+    imdbId: string | null,
+    signal: AbortSignal,
+  ): Promise<FavoriteRelease | undefined> {
+    if (!this.config.get<string>('TMDB_API_KEY')) return;
+    const path = type === 'movie' ? 'movie' : 'tv';
+    if (!tmdbId && imdbId) {
+      const matches = await this.tmdb<{ movie_results?: TmdbItem[]; tv_results?: TmdbItem[] }>(
+        `find/${encodeURIComponent(imdbId)}`,
+        new URLSearchParams({ external_source: 'imdb_id' }),
+        signal,
+      );
+      const items = type === 'movie' ? matches.movie_results : matches.tv_results;
+      if (items?.length === 1 && Number.isSafeInteger(items[0].id)) tmdbId = String(items[0].id);
+    }
+    if (!tmdbId || !/^[1-9]\d*$/.test(tmdbId)) return;
+
+    const item = await this.tmdb<TmdbItem & TmdbDetails>(`${path}/${tmdbId}`, undefined, signal);
+    const title = item.title || item.name || item.original_title || item.original_name;
+    if (!title) return;
+    const posterUrl =
+      item.poster_path && /^\/[\w.-]+$/.test(item.poster_path)
+        ? this.poster(`https://image.tmdb.org/t/p/w500${item.poster_path}`).url
+        : undefined;
+    if (type === 'movie') return { type: 'movie', date: item.release_date, title, posterUrl };
+    const next = item.next_episode_to_air;
+    const episode = next?.episode_number;
+    if (next && tmdbDate(next.air_date) && next.season_number > 0 && episode && episode > 0) {
+      return {
+        type: 'episode',
+        date: next.air_date,
+        title,
+        posterUrl,
+        season: next.season_number,
+        episode,
+      };
+    }
+    const now = new Date();
+    const premiere = seriesPremiere(
+      item.first_air_date,
+      item,
+      moscowDateAfterDays(now, 0),
+      moscowDateAfterDays(now, 365),
+      true,
+    );
+    if (premiere)
+      return {
+        type: 'episode',
+        date: premiere[1],
+        season: premiere[0],
+        episode: 1,
+        title,
+        posterUrl,
+      };
+  }
+
+  async favoriteAnimeReleases(
+    ids: string[],
+    signal: AbortSignal,
+  ): Promise<Map<string, FavoriteRelease>> {
+    const releases = new Map<string, FavoriteRelease>();
+    const numericIds = ids.filter((id) => /^[1-9]\d*$/.test(id));
+    if (!numericIds.length) return releases;
+    const result = await this.json<{ data?: { animes: AnimeItem[] }; errors?: unknown[] }>(
+      'https://shikimori.io/api/graphql',
+      {
+        method: 'POST',
+        signal,
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': this.config.get<string>('MEDIA_ENGINE_SHIKIMORI_USER_AGENT') || 'yaneMedia',
+        },
+        body: JSON.stringify({
+          query: `query {
+          animes(ids: "${numericIds.join(',')}", limit: ${numericIds.length}, censored: true) {
+            id name russian kind status airedOn { year month day }
+            episodesAired nextEpisodeAt poster { main2xUrl mainUrl }
+          }
+        }`,
+        }),
+      },
+    );
+    if (result.errors?.length || !Array.isArray(result.data?.animes))
+      throw new Error('Anime schedule unavailable');
+    for (const item of result.data.animes) {
+      const title = item.russian || item.name;
+      if (!title) continue;
+      const poster = item.poster?.main2xUrl || item.poster?.mainUrl;
+      const posterUrl = poster ? this.poster(poster).url : undefined;
+      if (item.kind === 'movie') {
+        releases.set(item.id, {
+          type: 'movie',
+          date: animeReleaseDate(item.airedOn),
+          title,
+          posterUrl,
+        });
+      } else if (item.status === 'ongoing' || item.status === 'anons') {
+        const timestamp = Date.parse(item.nextEpisodeAt ?? '');
+        const aired = item.episodesAired;
+        if (
+          Number.isFinite(timestamp) &&
+          aired !== undefined &&
+          Number.isInteger(aired) &&
+          aired >= 0
+        ) {
+          releases.set(item.id, {
+            type: 'episode',
+            date: moscowDateAfterDays(new Date(timestamp), 0),
+            title,
+            posterUrl,
+            episode: aired + 1,
+          });
+        } else if (item.status === 'anons') {
+          releases.set(item.id, {
+            type: 'episode',
+            date: animeReleaseDate(item.airedOn),
+            title,
+            posterUrl,
+            episode: 1,
+          });
+        }
+      }
+    }
+    return releases;
   }
 
   private async anime(query: ReleasesQueryDto, now: Date) {

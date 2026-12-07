@@ -5,6 +5,7 @@ import { favorites } from '../favorites/entities/favorite.entity';
 import { historyItems } from '../history/entities/history-item.entity';
 import { ratings } from '../ratings/entities/rating.entity';
 import { reviews } from '../reviews/entities/review.entity';
+import { releaseNotifications } from '../release-notifications/release-notification.entity';
 import { users } from '../users/entities/user.entity';
 
 export interface MediaRefMapping {
@@ -76,6 +77,44 @@ export async function canonicalizeUserMediaInTransaction(
         })),
       );
     }
+
+    const notifications = await transaction
+      .select({
+        id: releaseNotifications.id,
+        userId: releaseNotifications.userId,
+        mediaRef: releaseNotifications.mediaRef,
+        eventKey: releaseNotifications.eventKey,
+      })
+      .from(releaseNotifications)
+      .where(
+        and(
+          userId ? eq(releaseNotifications.userId, userId) : undefined,
+          inArray(releaseNotifications.mediaRef, mediaRefs),
+        ),
+      )
+      .orderBy(
+        sql`${releaseNotifications.mediaRef} <> ${canonicalMediaRef}`,
+        releaseNotifications.createdAt,
+        releaseNotifications.id,
+      );
+    const seen = new Set<string>();
+    const duplicates: string[] = [];
+    const moved: string[] = [];
+    for (const row of notifications) {
+      const key = `${row.userId}/${row.eventKey}`;
+      if (seen.has(key)) duplicates.push(row.id);
+      else if (row.mediaRef !== canonicalMediaRef) moved.push(row.id);
+      seen.add(key);
+    }
+    if (duplicates.length)
+      await transaction
+        .delete(releaseNotifications)
+        .where(inArray(releaseNotifications.id, duplicates));
+    if (moved.length)
+      await transaction
+        .update(releaseNotifications)
+        .set({ mediaRef: canonicalMediaRef })
+        .where(inArray(releaseNotifications.id, moved));
 
     const historyUserCondition = userId ? eq(historyItems.userId, userId) : undefined;
     const historyRows = await transaction

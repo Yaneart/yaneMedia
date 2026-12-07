@@ -28,6 +28,7 @@ export const users = pgTable(
     }),
     ratingsPublic: boolean('ratings_public').default(false).notNull(),
     favoritesPublic: boolean('favorites_public').default(false).notNull(),
+    releaseNotificationsEnabled: boolean('release_notifications_enabled').default(true).notNull(),
     postingRestrictedUntil: timestamp('posting_restricted_until', { withTimezone: true }),
     bannedAt: timestamp('banned_at', { withTimezone: true }),
     bannedUntil: timestamp('banned_until', { withTimezone: true }),
