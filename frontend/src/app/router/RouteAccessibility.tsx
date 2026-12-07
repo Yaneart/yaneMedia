@@ -1,10 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigationType } from 'react-router';
 
 import { getDocumentTitle } from './routeTitles';
 import { routePaths } from './routes';
 import { mainContentId } from '@/shared';
-import { AnalyticsProvider } from '../layout/AnalyticsPreferences';
+import {
+  campaignFrom,
+  externalReferrer,
+  metrikaConfigured,
+  syncMetrikaPage,
+} from '@/shared/lib/yandexMetrika';
+import { getAnalyticsPath } from './routeAnalytics';
 
 const searchFocusPaths = new Set<string>([
   routePaths.search,
@@ -14,13 +20,23 @@ const searchFocusPaths = new Set<string>([
 ]);
 
 export function RouteAccessibility() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const navigationType = useNavigationType();
   const previousPathnameRef = useRef(pathname);
   const documentPathnameRef = useRef(pathname);
   const keyboardNavigationRef = useRef(false);
   const skipLinkRef = useRef<HTMLAnchorElement>(null);
   const [mediaTitle, setMediaTitle] = useState<{ pathname: string; value: string } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!metrikaConfigured) return;
+    const path = getAnalyticsPath(pathname);
+    syncMetrikaPage(
+      path,
+      path ? campaignFrom(search) : '',
+      externalReferrer(document.referrer, window.location.origin),
+    );
+  }, [pathname, search]);
 
   useEffect(() => {
     const markKeyboardNavigation = (event: KeyboardEvent) => {
@@ -179,9 +195,7 @@ export function RouteAccessibility() {
       >
         Перейти к основному содержимому
       </a>
-      <AnalyticsProvider>
-        <Outlet />
-      </AnalyticsProvider>
+      <Outlet />
     </>
   );
 }
