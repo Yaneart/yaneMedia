@@ -22,8 +22,12 @@
 		header X-Robots-Tag "noindex"
 		file_server
 	}
+	handle /push-sw.js {
+		header Cache-Control "no-cache"
+		file_server
+	}
 
-	@static path /assets/* /favicon.png /manifest.webmanifest
+	@static path /assets/* /favicon.png /manifest.webmanifest /notification-icon.png /notification-badge.png
 	handle @static {
 		file_server
 	}

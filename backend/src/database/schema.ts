@@ -16,6 +16,10 @@ export {
   releaseNotificationChecks,
   releaseNotifications,
 } from '../release-notifications/release-notification.entity';
+export {
+  pushDeliveries,
+  pushSubscriptions,
+} from '../release-notifications/push-notification.entity';
 export { historyItems } from '../history/entities/history-item.entity';
 export { continueWatchingItems } from '../continue-watching/entities/continue-watching-item.entity';
 export { ratings } from '../ratings/entities/rating.entity';

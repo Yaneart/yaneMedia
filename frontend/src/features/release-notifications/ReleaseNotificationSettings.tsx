@@ -4,6 +4,7 @@ import { accountQueryKey } from '@/entities/auth';
 import { CheckIcon } from '@/shared/ui/Icons';
 import { Button, Feedback, Skeleton } from '@/shared';
 import { getReleaseNotificationSetting, setReleaseNotificationSetting } from './api';
+import { PushNotificationSettings } from './PushNotificationSettings';
 
 export function ReleaseNotificationSettings({ accountKey }: { accountKey: string }) {
   const id = useId();
@@ -70,6 +71,7 @@ export function ReleaseNotificationSettings({ accountKey }: { accountKey: string
           Не удалось сохранить настройку. Попробуйте ещё раз.
         </Feedback>
       )}
+      <PushNotificationSettings accountKey={accountKey} />
     </section>
   );
 }

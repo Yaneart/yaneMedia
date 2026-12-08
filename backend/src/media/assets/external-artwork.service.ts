@@ -38,7 +38,7 @@ const VARIANT_CACHE_SIZE = 64;
 const VARIANT_CACHE_MS = 60 * 60_000;
 const VARIANT_MAX_PENDING = 4;
 
-function artworkUrl(value: string): URL | undefined {
+export function artworkUrl(value: string): URL | undefined {
   if (value.length > 2_048) return;
   try {
     const url = new URL(value);

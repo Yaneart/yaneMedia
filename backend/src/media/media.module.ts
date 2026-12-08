@@ -79,6 +79,7 @@ import { ReleasesController } from './releases/releases.controller';
     MediaAssetDownloader,
     MediaAssetStore,
     MediaAssetCleanupService,
+    ExternalArtworkService,
   ],
 })
 export class MediaModule {}

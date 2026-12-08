@@ -3,13 +3,15 @@ import { AuthModule } from '../auth/auth.module';
 import { AppConfigModule } from '../config/config.module';
 import { DatabaseModule } from '../database/database.module';
 import { MediaModule } from '../media/media.module';
+import { PushNotificationsController } from './push-notifications.controller';
+import { PushNotificationsService } from './push-notifications.service';
 import { ReleaseNotificationsController } from './release-notifications.controller';
 import { ReleaseNotificationsScheduler } from './release-notifications.scheduler';
 import { ReleaseNotificationsService } from './release-notifications.service';
 
 @Module({
   imports: [AppConfigModule, AuthModule, DatabaseModule, MediaModule],
-  controllers: [ReleaseNotificationsController],
-  providers: [ReleaseNotificationsService, ReleaseNotificationsScheduler],
+  controllers: [ReleaseNotificationsController, PushNotificationsController],
+  providers: [ReleaseNotificationsService, ReleaseNotificationsScheduler, PushNotificationsService],
 })
 export class ReleaseNotificationsModule {}

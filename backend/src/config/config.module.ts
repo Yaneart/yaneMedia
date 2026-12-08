@@ -32,6 +32,21 @@ export const appConfigValidationSchema = Joi.object({
   SMTP_USER: Joi.string().trim().allow('').optional(),
   SMTP_PASSWORD: Joi.string().allow('').optional(),
   MAIL_FROM: Joi.string().trim().allow('').optional(),
+  WEB_PUSH_PUBLIC_KEY: Joi.string()
+    .trim()
+    .pattern(/^[\w-]{87}$/)
+    .empty('')
+    .optional(),
+  WEB_PUSH_PRIVATE_KEY: Joi.string()
+    .trim()
+    .pattern(/^[\w-]{43}$/)
+    .empty('')
+    .optional(),
+  WEB_PUSH_CONTACT: Joi.string()
+    .trim()
+    .uri({ scheme: ['mailto', 'https'] })
+    .empty('')
+    .optional(),
   MEDIA_ASSETS_ROOT: Joi.string().trim().min(1).default('./storage/media-assets'),
   MEDIA_EGRESS_SOCKET: mediaEgressSocketSchema,
   MEDIA_EGRESS_DIRECT_SOCKET: mediaEgressSocketSchema,
@@ -101,7 +116,7 @@ export const appConfigValidationSchema = Joi.object({
     })
     .optional(),
   KNABEN_BASE_URL: torrServerOriginSchema.allow('').optional(),
-});
+}).and('WEB_PUSH_PUBLIC_KEY', 'WEB_PUSH_PRIVATE_KEY', 'WEB_PUSH_CONTACT');
 
 @Module({
   imports: [

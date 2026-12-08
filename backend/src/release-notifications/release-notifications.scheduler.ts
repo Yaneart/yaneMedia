@@ -11,6 +11,7 @@ import type { FavoriteRelease } from '../media/releases/favorite-release';
 import { ReleasesService } from '../media/releases/releases.service';
 import { releaseNotificationChecks } from './release-notification.entity';
 import { getReleaseReminder } from './release-reminder';
+import { PushNotificationsService } from './push-notifications.service';
 
 type TrackedRelease = {
   mediaRef: string;
@@ -33,6 +34,7 @@ export class ReleaseNotificationsScheduler implements OnApplicationBootstrap, On
   constructor(
     private readonly database: DatabaseService,
     private readonly releases: ReleasesService,
+    private readonly push: PushNotificationsService,
   ) {}
 
   onApplicationBootstrap() {
@@ -138,6 +140,7 @@ export class ReleaseNotificationsScheduler implements OnApplicationBootstrap, On
         `);
         if (!rowCount) return;
         await tx.execute(sql`
+        with inserted as (
         insert into release_notifications (user_id, media_ref, event, event_key, title, poster_url, release_date, season, episode)
         select u.id, f.media_ref, ${reminder.event}, ${reminder.eventKey}, ${reminder.title},
           ${reminder.posterUrl}, ${reminder.date}, ${reminder.season}, ${reminder.episode}
@@ -145,11 +148,27 @@ export class ReleaseNotificationsScheduler implements OnApplicationBootstrap, On
         where f.media_ref = ${mediaRef} and u.release_notifications_enabled
           and (u.banned_at is null or u.banned_until <= now())
         order by u.id for share of u
-        on conflict (user_id, media_ref, event_key) do update
-          set release_date = excluded.release_date, title = excluded.title,
-            poster_url = excluded.poster_url, created_at = now(), read_at = null,
+        on conflict (user_id, media_ref, event_key) do nothing
+        returning id, user_id, event, release_date
+        )
+        insert into push_deliveries (notification_id, session_hash, release_date)
+        select i.id, p.session_hash, i.release_date
+        from inserted i join users u on u.id = i.user_id
+        join sessions s on s.user_id = i.user_id and s.expires_at > now()
+        join push_subscriptions p on p.session_hash = s.token_hash
+        where p.vapid_public_key = ${this.push.publicKey} and u.push_notifications_enabled
+          and i.event = 'episode-tomorrow'
+        for key share of p
+        `);
+        await tx.execute(sql`
+          update release_notifications n
+          set release_date = ${reminder.date}, title = ${reminder.title},
+            poster_url = ${reminder.posterUrl}, created_at = now(), read_at = null,
             cleared_at = null, clear_batch = null
-          where release_notifications.release_date <> excluded.release_date
+          from favorites f join users u on u.id = f.user_id
+          where f.media_ref = ${mediaRef} and n.user_id = u.id and n.media_ref = f.media_ref
+            and n.event_key = ${reminder.eventKey} and n.release_date <> ${reminder.date}::date
+            and u.release_notifications_enabled and (u.banned_at is null or u.banned_until <= now())
         `);
       });
     }
