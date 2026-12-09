@@ -50,7 +50,12 @@ http://:8080 {
 }
 
 http://89.112.10.57 {
-	redir https://yanemedia.online{uri} 308
+	handle /.well-known/acme-challenge/* {
+		reverse_proxy 172.17.0.1:8082
+	}
+	handle {
+		redir https://yanemedia.online{uri} 308
+	}
 }
 
 89.112.10.57 {
