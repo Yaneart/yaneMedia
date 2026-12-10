@@ -9,11 +9,13 @@ import type { MediaRef, MediaSummary } from '../model/media';
 export type MediaLinkProps = Omit<LinkProps, 'to'> & {
   mediaRef: MediaRef;
   summary?: MediaSummary;
+  kids?: boolean;
 };
 
 export function MediaLink({
   mediaRef,
   summary,
+  kids = false,
   onClick,
   onFocus,
   onPointerEnter,
@@ -66,7 +68,7 @@ export function MediaLink({
   return (
     <Link
       {...props}
-      to={`/media/${encodeURIComponent(locator)}`}
+      to={`${kids ? '/kids/media' : '/media'}/${encodeURIComponent(locator)}`}
       onClick={handleClick}
       onFocus={handleFocus}
       onPointerEnter={handlePointerEnter}

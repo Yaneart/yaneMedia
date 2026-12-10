@@ -1,5 +1,7 @@
 export const routePaths = {
   home: '/',
+  kids: '/kids',
+  kidsMedia: '/kids/media/:mediaRef',
   search: '/search',
   movies: '/movies',
   series: '/series',

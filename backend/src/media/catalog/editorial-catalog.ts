@@ -35,6 +35,7 @@ export interface EditorialCatalogManifest {
   featuredMediaRefs: readonly string[];
   catalogs: Record<MediaRefType, readonly MediaCatalogCollectionDefinition[]>;
   homeCollections: readonly HomeCollectionManifest[];
+  kidsCollections: readonly MediaCatalogCollectionDefinition[];
 }
 
 export interface EditorialIdentityOverride {
@@ -133,6 +134,25 @@ export function parseEditorialCatalogManifest(value: unknown): EditorialCatalogM
     catalogs[type] = collections;
   }
 
+  const rawKidsCollections = root.kidsCollections ?? [];
+  if (!Array.isArray(rawKidsCollections)) fail('$.kidsCollections', 'expected an array');
+  const kidsCollections = rawKidsCollections.map((value, index) => {
+    const path = `$.kidsCollections[${index}]`;
+    const collection = readCollection(value, path);
+    if (!collection.id.startsWith('kids-')) fail(path, 'expected a kids- identifier');
+    for (const mediaRef of collection.mediaRefs) {
+      if (!mediaRef.startsWith('imdb:')) fail(path, 'expected an IMDb movie reference');
+      if (catalogs.series.some((row) => row.mediaRefs.includes(mediaRef))) {
+        fail(path, `${mediaRef} is registered as a series`);
+      }
+      knownRefs.add(mediaRef);
+    }
+    return collection;
+  });
+  if (new Set(kidsCollections.map(({ id }) => id)).size !== kidsCollections.length) {
+    fail('$.kidsCollections', 'contains duplicate collection identifiers');
+  }
+
   const rawIdentities = readRecord(root.identities ?? {}, '$.identities');
   const claimedAliases = new Map<string, string>();
   const identities = Object.fromEntries(
@@ -202,6 +222,7 @@ export function parseEditorialCatalogManifest(value: unknown): EditorialCatalogM
     const path = `$.homeCollections[${index}]`;
     const record = readRecord(value, path);
     const collection = readCollection(record, path, knownRefs);
+    if (collection.id.startsWith('kids-')) fail(path, 'kids- identifiers are reserved');
     const fullCollectionId = record.fullCollectionId;
 
     if (
@@ -229,6 +250,7 @@ export function parseEditorialCatalogManifest(value: unknown): EditorialCatalogM
     featuredMediaRefs,
     catalogs,
     homeCollections,
+    kidsCollections,
   };
 }
 

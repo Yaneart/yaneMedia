@@ -1,6 +1,51 @@
 {
-  "version": 7,
+  "version": 9,
   "source": "yanemedia-editorial-v1",
+  "kidsCollections": [
+    {
+      "id": "kids-new-favorites",
+      "title": "Новые любимчики",
+      "mediaRefs": [
+        "imdb:tt22022452",
+        "imdb:tt26443597",
+        "imdb:tt29623480",
+        "imdb:tt4772188",
+        "imdb:tt30017619",
+        "imdb:tt15789038",
+        "imdb:tt12801262",
+        "imdb:tt6718170",
+        "imdb:tt5113044"
+      ]
+    },
+    {
+      "id": "kids-mischief",
+      "title": "План? Какой ещё план?",
+      "mediaRefs": [
+        "imdb:tt2293640",
+        "imdb:tt0126029",
+        "imdb:tt3915174",
+        "imdb:tt0298148",
+        "imdb:tt1323594",
+        "imdb:tt8115900",
+        "imdb:tt0441773",
+        "imdb:tt3470600"
+      ]
+    },
+    {
+      "id": "kids-adventures",
+      "title": "Большие приключения",
+      "mediaRefs": [
+        "imdb:tt2096673",
+        "imdb:tt2948356",
+        "imdb:tt2380307",
+        "imdb:tt0892769",
+        "imdb:tt3521164",
+        "imdb:tt0266543",
+        "imdb:tt0114709",
+        "imdb:tt0198781"
+      ]
+    }
+  ],
   "identities": {
     "anilist:154587": {
       "mediaRefs": ["anilist:154587", "shikimori:52991", "myanimelist:52991"],

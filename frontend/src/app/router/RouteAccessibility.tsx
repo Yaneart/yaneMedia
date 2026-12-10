@@ -75,7 +75,7 @@ export function RouteAccessibility() {
   }, []);
 
   useEffect(() => {
-    if (!pathname.startsWith('/media/')) return;
+    if (!pathname.startsWith('/media/') && !pathname.startsWith('/kids/media/')) return;
 
     const readMediaTitle = () => {
       const heading = document.querySelector<HTMLElement>(`#${mainContentId} [data-page-heading]`);

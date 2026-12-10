@@ -221,7 +221,10 @@ export class EditorialCatalogSyncService {
 
   private toManifestItems(manifest: EditorialCatalogManifest): ManifestItem[] {
     const items = (['movie', 'series', 'anime'] as const).flatMap((type) =>
-      manifest.catalogs[type].flatMap((collection) =>
+      (type === 'movie'
+        ? [...manifest.catalogs.movie, ...manifest.kidsCollections]
+        : manifest.catalogs[type]
+      ).flatMap((collection) =>
         collection.mediaRefs.map((mediaRef) => {
           const identity = manifest.identities[mediaRef];
           const mapped =
@@ -423,7 +426,10 @@ export class EditorialCatalogSyncService {
       },
       manifest.featuredMediaRefs.map((mediaRef, index) => ({ mediaRef, position: index + 1 })),
     );
-    for (const [index, collection] of manifest.homeCollections.entries()) {
+    for (const [index, collection] of [
+      ...manifest.homeCollections,
+      ...manifest.kidsCollections,
+    ].entries()) {
       await this.repository.upsertStagingCollection(
         revisionId,
         {
@@ -445,6 +451,7 @@ export class EditorialCatalogSyncService {
   private collectionCount(manifest: EditorialCatalogManifest): number {
     return (
       manifest.homeCollections.length +
+      manifest.kidsCollections.length +
       1 +
       (['movie', 'series', 'anime'] as const).reduce(
         (total, type) => total + manifest.catalogs[type].length,

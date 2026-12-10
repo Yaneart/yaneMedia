@@ -17,7 +17,7 @@ import type { MediaType } from '@/entities/media';
 import { Button, Feedback, mainContentId } from '@/shared';
 import { useFavorites } from '@/features/favorite';
 import { claimIntentPrefetch } from '@/shared/lib/intentPrefetch';
-import { useRef, useState } from 'react';
+import { type MouseEvent, useRef, useState } from 'react';
 import { CompanionDialog, useCompanionConnection } from '@/features/companion';
 import { SupportDialog, type SupportSource } from './support/SupportDialog';
 import { SupportCard } from './support/SupportCard';
@@ -26,6 +26,8 @@ import { useAuth } from '@/entities/auth';
 import { ReleaseNotificationBell } from '@/features/release-notifications/ReleaseNotificationBell';
 import { ReleaseNotificationsPanel } from '@/features/release-notifications/ReleaseNotificationsPanel';
 import { useReleaseInbox } from '@/features/release-notifications/useReleaseInbox';
+import { kidsFeedQuery } from '@/pages/kids/kidsApi';
+import { useKidsTransition } from '@/pages/kids/useKidsTransition';
 
 const catalogTypeByPath: Partial<Record<string, MediaType>> = {
   [routePaths.movies]: 'movie',
@@ -53,6 +55,7 @@ export function AppShell() {
   const { pathname } = useLocation();
   const isMediaListPage = mediaListPaths.has(pathname.replace(/\/+$/, '').toLowerCase());
   const queryClient = useQueryClient();
+  const transitionToKids = useKidsTransition(routePaths.kids);
   const prefetchedCatalogPathsRef = useRef(new Set<string>());
   const favorites = useFavorites();
   const { state: auth } = useAuth();
@@ -86,6 +89,11 @@ export function AppShell() {
 
   const isHomePage = pathname === routePaths.home;
   const prefetchCatalog = (path: string) => {
+    if (path === routePaths.kids) {
+      void queryClient.prefetchQuery({ ...kidsFeedQuery, retry: false });
+      return;
+    }
+
     const type = catalogTypeByPath[path];
     const preloadPage = catalogPageLoaderByPath[path];
 
@@ -99,6 +107,9 @@ export function AppShell() {
         retry: false,
       });
     }
+  };
+  const onNavigationClick = (event: MouseEvent<HTMLAnchorElement>, path: string) => {
+    if (path === routePaths.kids) transitionToKids(event);
   };
 
   return (
@@ -130,6 +141,7 @@ export function AppShell() {
             primaryItems={primaryNavigationItems}
             secondaryItems={secondaryNavigationItems}
             onItemIntent={prefetchCatalog}
+            onItemClick={onNavigationClick}
             notifications={
               accountKey && <ReleaseNotificationBell key={accountKey} desktop {...bellProps} />
             }
@@ -200,7 +212,11 @@ export function AppShell() {
           </Feedback>
         )}
         <div className="absolute inset-x-0 bottom-0 z-20 bg-transparent px-1 lg:hidden">
-          <MobileNavigation items={mobileNavigationItems} onItemIntent={prefetchCatalog} />
+          <MobileNavigation
+            items={mobileNavigationItems}
+            onItemIntent={prefetchCatalog}
+            onItemClick={onNavigationClick}
+          />
         </div>
       </div>
     </div>

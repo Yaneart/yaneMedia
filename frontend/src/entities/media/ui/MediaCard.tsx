@@ -12,6 +12,7 @@ export type MediaCardProps = {
   onFavoriteChange: () => void;
   posterOverlay?: ReactNode;
   metadataLabel?: string;
+  kids?: boolean;
 };
 
 export function MediaCard({
@@ -21,6 +22,7 @@ export function MediaCard({
   onFavoriteChange,
   posterOverlay,
   metadataLabel,
+  kids,
 }: MediaCardProps) {
   const [fallbackPosterUrl, setFallbackPosterUrl] = useState<string | null>(null);
   const [failedPosterUrl, setFailedPosterUrl] = useState<string | null>(null);
@@ -46,6 +48,7 @@ export function MediaCard({
       <MediaLink
         mediaRef={media.mediaRef}
         summary={media}
+        kids={kids}
         aria-label={`Открыть ${media.title}${metadataLabel ? `, ${metadataLabel}` : ''}`}
         className={[
           'group/card block w-full min-w-0 text-left',

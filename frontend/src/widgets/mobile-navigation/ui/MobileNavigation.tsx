@@ -1,5 +1,5 @@
 import type { IconProps } from '@/shared';
-import type { ComponentType } from 'react';
+import type { ComponentType, MouseEvent } from 'react';
 import { NavLink } from 'react-router';
 
 type MobileNavigationItem = {
@@ -7,11 +7,13 @@ type MobileNavigationItem = {
   path: string;
   icon: ComponentType<IconProps>;
   activeIcon: ComponentType<IconProps>;
+  labelClassName?: string;
 };
 
 type MobileNavigationProps = {
   items: readonly MobileNavigationItem[];
   onItemIntent?: (path: string) => void;
+  onItemClick?: (event: MouseEvent<HTMLAnchorElement>, path: string) => void;
 };
 
 function getLinkClassName({ isActive }: { isActive: boolean }) {
@@ -25,7 +27,7 @@ function getLinkClassName({ isActive }: { isActive: boolean }) {
   ].join(' ');
 }
 
-export function MobileNavigation({ items, onItemIntent }: MobileNavigationProps) {
+export function MobileNavigation({ items, onItemIntent, onItemClick }: MobileNavigationProps) {
   return (
     <nav
       aria-label="Основная навигация"
@@ -38,6 +40,7 @@ export function MobileNavigation({ items, onItemIntent }: MobileNavigationProps)
               <NavLink
                 to={item.path}
                 className={getLinkClassName}
+                onClick={(event) => onItemClick?.(event, item.path)}
                 onFocus={() => onItemIntent?.(item.path)}
                 onPointerEnter={() => onItemIntent?.(item.path)}
                 onPointerDown={(event) => {
@@ -50,7 +53,9 @@ export function MobileNavigation({ items, onItemIntent }: MobileNavigationProps)
                   return (
                     <>
                       <Icon className="size-5 shrink-0" />
-                      <span className="max-w-full truncate">{item.label}</span>
+                      <span className={item.labelClassName ?? 'max-w-full truncate'}>
+                        {item.label}
+                      </span>
                     </>
                   );
                 }}

@@ -22,6 +22,7 @@ import { MediaRecommendationsService } from './media-recommendations.service';
 import { MediaEgress } from './media-egress';
 import { ReleasesService } from './releases/releases.service';
 import { ReleasesController } from './releases/releases.controller';
+import { KidsService } from './kids/kids.service';
 
 @Module({
   imports: [AppConfigModule, DatabaseModule],
@@ -59,6 +60,7 @@ import { ReleasesController } from './releases/releases.controller';
     MediaEgress,
     ExternalArtworkService,
     ReleasesService,
+    KidsService,
     MediaRegistryService,
     MediaCatalogService,
     EditorialCatalogRepository,

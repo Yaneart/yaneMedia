@@ -148,9 +148,13 @@ export class MediaCatalogService {
     return this.toMediaSummary(row, route);
   }
 
-  async getHomeCollections(): Promise<PublishedHomeCollection[]> {
-    const rows = await this.repository.findPublishedCollectionItems({ scope: 'home', type: null });
-    this.assertPublishedCatalog(rows.length);
+  async getHomeCollections(kids = false): Promise<PublishedHomeCollection[]> {
+    const rows = await this.repository.findPublishedCollectionItems({
+      scope: 'home',
+      type: null,
+      ...(kids ? { kids } : {}),
+    });
+    if (!kids) this.assertPublishedCatalog(rows.length);
     return this.groupCollections(rows, await this.registerPublishedRows(rows));
   }
 

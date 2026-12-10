@@ -18,6 +18,7 @@ import {
   StarIcon,
   type IconProps,
 } from '@/shared';
+import { KidsNavIcon } from '@/pages/kids/KidsNavIcon';
 import type { ComponentType } from 'react';
 import { routePaths } from './routes';
 
@@ -26,6 +27,7 @@ export type NavigationItem = {
   path: string;
   icon: ComponentType<IconProps>;
   activeIcon: ComponentType<IconProps>;
+  labelClassName?: string;
 };
 
 export const primaryNavigationItems = [
@@ -58,6 +60,13 @@ export const primaryNavigationItems = [
     path: routePaths.anime,
     icon: AnimeIcon,
     activeIcon: AnimeFilledIcon,
+  },
+  {
+    label: 'Детям',
+    path: routePaths.kids,
+    icon: KidsNavIcon,
+    activeIcon: KidsNavIcon,
+    labelClassName: 'kids-nav-label',
   },
   {
     label: 'Новинки',

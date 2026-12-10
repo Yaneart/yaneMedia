@@ -12,6 +12,7 @@ import {
   Post,
   Query,
   Res,
+  ServiceUnavailableException,
   Sse,
 } from '@nestjs/common';
 import type { Response } from 'express';
@@ -36,6 +37,7 @@ import { ExternalArtworkService } from './assets/external-artwork.service';
 import { MediaSummaryResolutionRequestDto } from './summary-resolution/dto/media-summary-resolution-request.dto';
 import type { MediaSummaryResolutionResponseDto } from './summary-resolution/dto/media-summary-resolution-response.dto';
 import { NoStore, PublicMetadataCache } from '../platform/http/cache-policy';
+import { KidsService, type KidsFeedDto } from './kids/kids.service';
 
 @Controller('media')
 export class MediaController {
@@ -44,7 +46,36 @@ export class MediaController {
     private readonly mediaCatalogService: MediaCatalogService,
     private readonly homeFeedService: HomeFeedService,
     @Optional() private readonly artwork?: ExternalArtworkService,
+    @Optional() private readonly kids?: KidsService,
   ) {}
+
+  @Get('kids')
+  @PublicMetadataCache({ server: true })
+  getKids(): Promise<KidsFeedDto> {
+    if (!this.kids) throw new ServiceUnavailableException('Kids feed is unavailable');
+    return this.kids.getCollections();
+  }
+
+  @Get('kids/search')
+  @NoStore()
+  async searchKids(@Query('query') value: unknown): Promise<MediaSummaryDto[]> {
+    const title = typeof value === 'string' ? value.trim() : '';
+    if (title.length < 2 || title.length > 100) {
+      throw new BadRequestException('Search title must have 2 to 100 characters');
+    }
+    if (!this.kids) throw new ServiceUnavailableException('Kids search is unavailable');
+    const items = await this.kids.search(title);
+    const artwork = this.artwork;
+    return artwork ? items.map((item) => artwork.summary(item)) : items;
+  }
+
+  @Get('kids/details/:mediaRef')
+  @NoStore()
+  async getKidsDetails(@Param('mediaRef') mediaRef: string): Promise<MediaDetailsResponseDto> {
+    if (!this.kids) throw new ServiceUnavailableException('Kids catalog is unavailable');
+    await this.kids.assertAvailable(mediaRef);
+    return this.getDetails(mediaRef);
+  }
 
   @Get('search')
   @NoStore()

@@ -13,10 +13,15 @@ export interface MediaDetailsResult {
 export async function getMediaDetails(
   mediaRef: string,
   signal?: AbortSignal,
+  kids = false,
 ): Promise<MediaDetailsResult> {
-  const dto = await apiRequest<MediaDetailsResponseDto>(`/media/${encodeURIComponent(mediaRef)}`, {
-    signal,
-  });
+  const prefix = kids ? '/media/kids/details' : '/media';
+  const dto = await apiRequest<MediaDetailsResponseDto>(
+    `${prefix}/${encodeURIComponent(mediaRef)}`,
+    {
+      signal,
+    },
+  );
 
   return {
     details: mapMediaDetails(dto.details),

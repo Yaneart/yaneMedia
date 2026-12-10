@@ -1,7 +1,7 @@
 import { AccountControl } from '@/features/account';
 import { ThemeToggle } from '@/features/theme';
 import { Logo, DeviceIcon, type IconProps } from '@/shared';
-import type { ComponentType, ReactNode } from 'react';
+import type { ComponentType, MouseEvent, ReactNode } from 'react';
 import { NavLink } from 'react-router';
 
 type DesktopNavigationItem = {
@@ -9,6 +9,7 @@ type DesktopNavigationItem = {
   path: string;
   icon: ComponentType<IconProps>;
   activeIcon: ComponentType<IconProps>;
+  labelClassName?: string;
 };
 
 type DesktopNavigationProps = {
@@ -17,6 +18,7 @@ type DesktopNavigationProps = {
   primaryItems: readonly DesktopNavigationItem[];
   secondaryItems: readonly DesktopNavigationItem[];
   onItemIntent?: (path: string) => void;
+  onItemClick?: (event: MouseEvent<HTMLAnchorElement>, path: string) => void;
   supportCard?: ReactNode;
   notifications?: ReactNode;
   onCompanionClick?: () => void;
@@ -41,6 +43,7 @@ export function DesktopNavigation({
   secondaryItems,
   profilePath,
   onItemIntent,
+  onItemClick,
   supportCard,
   notifications,
   onCompanionClick,
@@ -69,6 +72,7 @@ export function DesktopNavigation({
                   to={item.path}
                   end={item.path === homePath}
                   className={getLinkClassName}
+                  onClick={(event) => onItemClick?.(event, item.path)}
                   onFocus={() => onItemIntent?.(item.path)}
                   onPointerEnter={() => onItemIntent?.(item.path)}
                   onPointerDown={(event) => {
@@ -81,7 +85,7 @@ export function DesktopNavigation({
                     return (
                       <>
                         <Icon className="size-5 shrink-0" />
-                        {item.label}
+                        <span className={item.labelClassName}>{item.label}</span>
                       </>
                     );
                   }}

@@ -16,7 +16,7 @@ function parseEpisodeNumber(value: string | null): number | undefined {
   return Number.isSafeInteger(episodeNumber) && episodeNumber > 0 ? episodeNumber : undefined;
 }
 
-export function MediaPage() {
+export function MediaPage({ kids = false }: { kids?: boolean }) {
   const { state: authState } = useAuth();
   const ownerKey = authState.status === 'authenticated' ? authState.user.email : authState.status;
   const { mediaRef } = useParams();
@@ -30,21 +30,23 @@ export function MediaPage() {
     hasRefreshError,
     isUpdating,
     retry: retryDetails,
-  } = useMediaDetails(mediaRef);
+  } = useMediaDetails(mediaRef, kids);
   const media = result?.details ?? null;
 
   const {
     availability,
     isPending: availabilityPending,
     status: availabilityStatus,
-  } = useMediaAvailability(mediaRef);
+  } = useMediaAvailability(kids ? media?.mediaRef : mediaRef);
   const openingMediaRef = media?.mediaRef;
 
   useEffect(() => {
     const canonicalSlug = result?.details.slug;
     if (!mediaRef || !canonicalSlug || mediaRef === canonicalSlug) return;
-    navigate(`/media/${encodeURIComponent(canonicalSlug)}`, { replace: true });
-  }, [mediaRef, navigate, result?.details.slug]);
+    navigate(`${kids ? '/kids/media' : '/media'}/${encodeURIComponent(canonicalSlug)}`, {
+      replace: true,
+    });
+  }, [kids, mediaRef, navigate, result?.details.slug]);
 
   useEffect(() => {
     if (!openingMediaRef) return;
@@ -112,6 +114,7 @@ export function MediaPage() {
       <MediaView
         key={`${media.mediaRef}:${ownerKey}`}
         media={media}
+        kids={kids}
         animeSeasonChain={result?.animeSeasonChain ?? []}
         initialAnimeEpisodeNumber={parseEpisodeNumber(searchParams.get('episode'))}
         onAnimeSeasonChange={(seasonNumber) => {

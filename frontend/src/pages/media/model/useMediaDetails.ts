@@ -5,9 +5,9 @@ import { ApiClientError } from '@/shared/api';
 
 type MediaDetailsStatus = 'loading' | 'success' | 'not-found' | 'offline' | 'error';
 
-export function useMediaDetails(mediaRef: string | undefined) {
+export function useMediaDetails(mediaRef: string | undefined, kids = false) {
   const query = useQuery({
-    ...mediaDetailsQueryOptions(mediaRef ?? ''),
+    ...mediaDetailsQueryOptions(mediaRef ?? '', kids),
     enabled: Boolean(mediaRef),
   });
 

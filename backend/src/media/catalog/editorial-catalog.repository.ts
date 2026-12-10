@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, like, lte, notLike, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { DatabaseService } from '../../database/database.service';
 import { resolveMediaRefs, type MediaExternalIds, type MediaRefType } from '../media-ref';
@@ -532,10 +532,15 @@ export class EditorialCatalogRepository {
 
   async findPublishedCollectionItems(options: {
     scope: 'home' | 'catalog';
+    kids?: boolean;
     type?: MediaRefType | null;
     offset?: number;
     limit?: number;
   }) {
+    const kidsCondition =
+      options.scope === 'home'
+        ? (options.kids ? like : notLike)(mediaCollections.stableId, 'kids-%')
+        : undefined;
     const typeCondition =
       options.type === null
         ? isNull(mediaCollections.type)
@@ -554,6 +559,7 @@ export class EditorialCatalogRepository {
             eq(catalogRevisions.status, 'published'),
             eq(mediaCollections.scope, options.scope),
             eq(mediaCollections.active, true),
+            kidsCondition,
             typeCondition,
           ),
         )
@@ -596,6 +602,7 @@ export class EditorialCatalogRepository {
           eq(catalogRevisions.status, 'published'),
           eq(mediaCollections.scope, options.scope),
           eq(mediaCollections.active, true),
+          kidsCondition,
           eq(mediaCatalogItems.active, true),
           eq(mediaCatalogItems.status, 'ready'),
           typeCondition,
@@ -646,6 +653,14 @@ export class EditorialCatalogRepository {
           eq(catalogRevisions.status, 'published'),
           eq(mediaCatalogItems.status, 'ready'),
           eq(mediaCatalogItems.active, true),
+          sql`exists (
+            select 1 from ${mediaCollectionItems} entry
+            join ${mediaCollections} collection
+              on collection.id = entry.collection_id and collection.revision_id = entry.revision_id
+            where entry.revision_id = ${mediaCatalogItems.revisionId}
+              and entry.media_ref = ${mediaCatalogItems.mediaRef}
+              and collection.scope = 'catalog' and collection.active
+          )`,
         ),
       );
 

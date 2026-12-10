@@ -38,6 +38,8 @@ import { MediaCatalogSkeleton } from '@/widgets/media-catalog';
 import { LibraryPageSkeleton } from '@/widgets/library-page';
 import { AuthFormLayoutSkeleton } from '@/widgets/auth-form-layout';
 import { SocialRouteErrorBoundary } from './SocialRouteErrorBoundary';
+import { KidsLayout } from '@/pages/kids/KidsLayout';
+import { KidsPage } from '@/pages/kids/KidsPage';
 
 function lazyRoute(page: ReactNode, fallback?: ReactNode) {
   return (
@@ -91,6 +93,16 @@ export const router = createBrowserRouter([
             requestPasswordResetPath={routePaths.forgotPassword}
           />,
         ),
+      },
+      {
+        element: <KidsLayout />,
+        children: [
+          { path: routePaths.kids, element: <KidsPage /> },
+          {
+            path: routePaths.kidsMedia,
+            element: lazyRoute(<MediaPage kids />, <MediaPageSkeleton />),
+          },
+        ],
       },
       {
         element: <AppShell />,

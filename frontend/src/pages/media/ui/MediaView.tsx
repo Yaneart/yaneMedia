@@ -93,6 +93,7 @@ import { MediaRecommendations } from './MediaRecommendations';
 
 export type MediaViewProps = {
   media: MediaDetails;
+  kids?: boolean;
   animeSeasonChain: readonly AnimeSeasonChainEntry[];
   onAnimeSeasonChange: (seasonNumber: number) => void;
   initialAnimeEpisodeNumber?: number;
@@ -292,6 +293,7 @@ function hasSameEpisode(
 
 export function MediaView({
   media,
+  kids = false,
   animeSeasonChain,
   onAnimeSeasonChange,
   initialAnimeEpisodeNumber,
@@ -1863,10 +1865,12 @@ export function MediaView({
           </section>
         )}
 
-        <div className="media-view-community min-w-0 space-y-6">
-          <MediaRecommendations mediaRef={media.mediaRef} />
-          <MediaCommunity media={media} />
-        </div>
+        {!kids && (
+          <div className="media-view-community min-w-0 space-y-6">
+            <MediaRecommendations mediaRef={media.mediaRef} />
+            <MediaCommunity media={media} />
+          </div>
+        )}
       </div>
     </div>
   );

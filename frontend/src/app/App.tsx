@@ -5,7 +5,7 @@ import { OpeningHistoryProvider } from '@/features/opening-history';
 import { ThemeProvider } from '@/features/theme';
 import { UserMediaCanonicalization } from '@/features/user-media-canonicalization';
 import { AuthProvider } from '@/app/providers/AuthProvider';
-import { RouterProvider } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { router } from './router/router';
 import { queryClient } from './providers/queryClient';
 import {

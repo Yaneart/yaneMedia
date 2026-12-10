@@ -2,6 +2,7 @@ import { routePaths } from './routes';
 
 const documentTitles: Record<string, string> = {
   [routePaths.home]: 'Главная',
+  [routePaths.kids]: 'Мультфильмы для детей',
   [routePaths.search]: 'Поиск',
   [routePaths.movies]: 'Фильмы',
   [routePaths.series]: 'Сериалы',
