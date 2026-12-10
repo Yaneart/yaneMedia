@@ -16,7 +16,7 @@ export function KidsLayout() {
         id={mainContentId}
         ref={mainRef}
         tabIndex={-1}
-        className="min-h-0 flex-1 overflow-y-auto"
+        className="yane-content-scrollbar min-h-0 flex-1 overflow-y-auto"
         onKeyDownCapture={cancelPendingRestoration}
         onPointerDownCapture={cancelPendingRestoration}
         onScroll={saveMainPosition}
