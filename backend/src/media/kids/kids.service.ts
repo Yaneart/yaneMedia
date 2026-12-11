@@ -6,12 +6,14 @@ import {
   type PublishedHomeCollection,
 } from '../catalog/media-catalog.service';
 import type { MediaSummaryDto } from '../dto/media-summary.dto';
+import { selectHourlyFeatured } from '../home/home-featured-rotation';
 import { MediaEgress } from '../media-egress';
 import { MediaRegistryService } from '../registry/media-registry.service';
 
 type TmdbKind = 'movie' | 'tv';
 export interface KidsFeedDto {
   featured: MediaSummaryDto;
+  featuredExpiresAt: string;
   collections: PublishedHomeCollection[];
 }
 type TmdbTitle = {
@@ -71,11 +73,20 @@ export class KidsService {
     private readonly egress: MediaEgress,
   ) {}
 
-  async getCollections(): Promise<KidsFeedDto> {
+  async getCollections(timestamp = Date.now()): Promise<KidsFeedDto> {
     const collections = await this.catalog.getHomeCollections(true);
-    const featured = collections.flatMap(({ items }) => items).find((item) => item.backdrop);
-    if (!featured) throw new ServiceUnavailableException('Kids collections are unavailable');
-    return { featured, collections };
+    const artworkByRow = collections.map(({ items }) => items.filter((item) => item.backdrop));
+    const candidates = [
+      ...artworkByRow.flatMap((items) => items.slice(0, 2)),
+      ...artworkByRow.flat(),
+    ];
+    const featuredMovies = [
+      ...new Map(candidates.map((item) => [item.mediaRef, item])).values(),
+    ].slice(0, 10);
+    if (featuredMovies.length === 0) {
+      throw new ServiceUnavailableException('Kids collections are unavailable');
+    }
+    return { ...selectHourlyFeatured(featuredMovies, timestamp), collections };
   }
 
   async search(title: string): Promise<MediaSummaryDto[]> {

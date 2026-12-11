@@ -49,6 +49,12 @@ describe('media asset HTTP contract', () => {
                   ? { path, mimeType: 'image/webp', byteSize: BODY.length, etag: '"player-1280"' }
                   : undefined,
               ),
+            getHeroBackdrop: (objectKey: string, width: string) =>
+              Promise.resolve(
+                objectKey === OBJECT_KEY && width === '960'
+                  ? { path, mimeType: 'image/webp', byteSize: BODY.length, etag: '"hero-960"' }
+                  : undefined,
+              ),
             getPublicAsset: (kind: string, objectKey: string) =>
               Promise.resolve(
                 kind === 'poster' && objectKey === OBJECT_KEY
@@ -130,17 +136,20 @@ describe('media asset HTTP contract', () => {
     expect((await fetch(`${url}/193`)).status).toBe(404);
   });
 
-  it('serves a player backdrop through its versioned URL', async () => {
-    const url = `${origin}/api/v1/media/assets/backdrop/${OBJECT_KEY}/player-v1`;
-    const response = await fetch(`${url}/1280`);
+  it.each([
+    ['player', 1280],
+    ['hero', 960],
+  ])('serves a %s backdrop through its versioned URL', async (profile, width) => {
+    const url = `${origin}/api/v1/media/assets/backdrop/${OBJECT_KEY}/${profile}-v1`;
+    const response = await fetch(`${url}/${width}`);
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('image/webp');
     expect(response.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
     expect(Buffer.from(await response.arrayBuffer())).toEqual(BODY);
-    const cached = await fetch(`${url}/1280`, {
+    const cached = await fetch(`${url}/${width}`, {
       headers: { 'If-None-Match': response.headers.get('etag')! },
     });
     expect(cached.status).toBe(304);
-    expect((await fetch(`${url}/1281`)).status).toBe(404);
+    expect((await fetch(`${url}/${width + 1}`)).status).toBe(404);
   });
 });

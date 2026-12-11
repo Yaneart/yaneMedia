@@ -590,7 +590,7 @@
   }
 }
 
-@container media-page (min-width: 80rem) {
+@container media-page (width >= 80rem) or ((width >= 72rem) and style(--media-page-compact-columns: true)) {
   .media-view {
     --media-info-width: clamp(calc(var(--spacing) * 72), 20cqi, calc(var(--spacing) * 80));
     grid-template-columns: var(--media-info-width) minmax(0, 1fr);
@@ -600,7 +600,8 @@
   .media-view:not(:has(.media-player-theater)) {
     /* Leave room for the frame padding and player toolbar on short viewports. */
     max-width: calc(
-      var(--media-info-width) + var(--media-view-gap) + max(18rem, 100dvh - 10rem) * 16 / 9
+      var(--media-info-width) + var(--media-view-gap) +
+        max(18rem, 100dvh - var(--media-player-viewport-inset, 10rem)) * 16 / 9
     );
     margin-inline: auto;
   }

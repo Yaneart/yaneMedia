@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
-import { MediaCard, MediaLandscapeArtwork, MediaLink, type MediaSummary } from '@/entities/media';
+import { MediaCard, type MediaSummary } from '@/entities/media';
 import { useFavorites } from '@/features/favorite';
 import { RestorableContentRow } from '@/features/scroll-restoration';
 import {
@@ -10,11 +10,11 @@ import {
   ErrorState,
   LoadingState,
   MediaGrid,
-  PlayIcon,
   SearchIcon,
   Skeleton,
 } from '@/shared';
 import { kidsFeedQuery, kidsSearchQuery } from './kidsApi';
+import { KidsHero } from './KidsHero';
 
 export function KidsPage() {
   const [params, setParams] = useSearchParams();
@@ -25,9 +25,19 @@ export function KidsPage() {
   const [settledTerm, setSettledTerm] = useState(searchTerm);
   const searchInput = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
+    if (!isSearching) return;
     const frame = window.requestAnimationFrame(() => {
-      if (document.activeElement === searchInput.current) {
-        searchInput.current?.scrollIntoView({ block: 'nearest' });
+      const input = searchInput.current;
+      if (!input || document.activeElement !== input) return;
+      const viewport = window.visualViewport;
+      const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+      if (bottom - input.getBoundingClientRect().bottom < 160) {
+        input.scrollIntoView({
+          block: 'start',
+          behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+            ? 'instant'
+            : 'smooth',
+        });
       }
     });
     return () => window.cancelAnimationFrame(frame);
@@ -58,48 +68,12 @@ export function KidsPage() {
 
   return (
     <div className="kids-page">
-      {!isSearching && featured && (
-        <section className="kids-hero home-hero-height" aria-labelledby="kids-featured">
-          <div className="kids-hero-art">
-            <MediaLandscapeArtwork
-              media={featured}
-              variant="hero"
-              backdropFit="cover"
-              backdropClassName="object-[55%_38%] sm:object-[center_40%]"
-              allowPosterFallback={false}
-            />
-          </div>
-          <div className="kids-hero-overlay home-hero-overlay" />
-          <div className="kids-frame mx-auto px-page">
-            <div className="kids-hero-copy">
-              <h1 id="kids-featured" data-page-heading tabIndex={-1} className="kids-hero-title">
-                {featured.title}
-              </h1>
-              {featured.shortDescription && (
-                <p className="kids-hero-description line-clamp-3">{featured.shortDescription}</p>
-              )}
-              <MediaLink
-                kids
-                mediaRef={featured.mediaRef}
-                summary={featured}
-                className="kids-watch"
-              >
-                <PlayIcon aria-hidden="true" className="size-5" /> Смотреть
-              </MediaLink>
-            </div>
-          </div>
-        </section>
-      )}
-      {!isSearching && !featured && feed.isPending && !feed.isPaused && (
+      {featured && <KidsHero featured={featured} />}
+      {!featured && feed.isPending && !feed.isPaused && (
         <Skeleton className="kids-hero-placeholder home-hero-height" />
       )}
       <div className="kids-catalog kids-frame mx-auto px-page">
         <div className="kids-toolbar">
-          {isSearching ? (
-            <h1 data-page-heading tabIndex={-1} className="kids-page-title">
-              Результаты поиска
-            </h1>
-          ) : null}
           <form
             role="search"
             className="kids-search"
@@ -119,7 +93,11 @@ export function KidsPage() {
               value={title}
               onChange={(event) => {
                 const value = event.currentTarget.value;
-                setParams(value ? { q: value } : {}, { replace: true, preventScrollReset: true });
+                setParams(value ? { q: value } : {}, {
+                  replace: true,
+                  preventScrollReset: true,
+                  flushSync: true,
+                });
               }}
               className="min-w-0 flex-1 bg-transparent outline-none"
             />
@@ -140,7 +118,10 @@ export function KidsPage() {
         </div>
 
         {isSearching ? (
-          <div>
+          <section className="kids-results" aria-labelledby="kids-results-title">
+            <h2 id="kids-results-title" className="kids-row-title">
+              Результаты поиска
+            </h2>
             {settledTerm !== searchTerm || (search.isPending && !search.isPaused) ? (
               <LoadingState label="Ищем мультики" />
             ) : search.isPaused ? (
@@ -148,28 +129,45 @@ export function KidsPage() {
             ) : search.isError ? (
               <ErrorState title="Не удалось найти мультики" onRetry={() => void search.refetch()} />
             ) : search.data?.length ? (
-              <MediaGrid virtualized>{search.data.map(card)}</MediaGrid>
+              <div className="kids-catalog-enter">
+                <MediaGrid virtualized>{search.data.map(card)}</MediaGrid>
+              </div>
             ) : (
               <EmptyState
                 title="Мультики не нашлись"
                 description="Попробуй поискать по другому названию."
               />
             )}
-          </div>
-        ) : featured ? (
-          feed.data?.collections.map((row) => (
-            <section key={row.id} className="kids-collection" aria-labelledby={row.id}>
+          </section>
+        ) : feed.data ? (
+          feed.data.collections.map((row) => (
+            <section
+              key={row.id}
+              className="kids-collection kids-catalog-enter"
+              aria-labelledby={row.id}
+            >
               <h2 id={row.id} className="kids-row-title">
                 {row.id === 'kids-mischief' && row.title.startsWith('План? ') ? (
                   <>
                     <span className="kids-crossed-word">План?</span>{' '}
                     <span className="kids-correction">{row.title.slice('План? '.length)}</span>
                   </>
+                ) : row.id === 'kids-animal-tales' ? (
+                  <span className="kids-paw-title">{row.title}</span>
+                ) : row.id === 'kids-magic' ? (
+                  <span className="kids-magic-title">
+                    {row.title} <span aria-hidden="true">✦</span>
+                  </span>
                 ) : (
                   <span className="kids-underlined-title">{row.title}</span>
                 )}
               </h2>
-              <RestorableContentRow scrollKey={row.id} className="kids-rail">
+              <RestorableContentRow
+                scrollKey={row.id}
+                variant="collection"
+                overscan={3}
+                className="kids-rail"
+              >
                 {row.items.map(card)}
               </RestorableContentRow>
             </section>
@@ -181,7 +179,7 @@ export function KidsPage() {
         ) : (
           <div className="kids-collection" aria-hidden="true">
             <Skeleton className="mb-4 h-9 w-48 rounded-control" />
-            <div className="kids-rail overflow-hidden">
+            <div className="kids-rail grid grid-cols-2 gap-4">
               {Array.from({ length: 6 }, (_, index) => (
                 <Skeleton key={index} className="aspect-2/3 rounded-card" />
               ))}

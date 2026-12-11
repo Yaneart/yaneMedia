@@ -8,6 +8,7 @@ export type MediaLandscapeArtworkProps = {
   allowPosterFallback?: boolean;
   backdropClassName?: string;
   backdropFit?: MediaBackdropArtworkProps['fit'];
+  backdropResponsive?: MediaBackdropArtworkProps['responsive'];
   loading?: 'eager' | 'lazy';
   media: Pick<MediaSummary, 'backdrop' | 'mediaRef' | 'poster' | 'title' | 'type'>;
   variant?: 'card' | 'hero';
@@ -82,6 +83,7 @@ export function MediaLandscapeArtwork({
   allowPosterFallback = true,
   backdropClassName,
   backdropFit,
+  backdropResponsive,
   loading,
   media,
   variant = 'card',
@@ -145,7 +147,7 @@ export function MediaLandscapeArtwork({
           imageClassName={backdropClassName}
           loading={imageLoading}
           fetchPriority={variant === 'hero' ? 'high' : 'auto'}
-          responsive={variant === 'hero' ? 'storage' : undefined}
+          responsive={backdropResponsive ?? (variant === 'hero' ? 'storage' : undefined)}
           fit={backdropFit}
           transparentBackground={canShowPoster}
           showLoadingSkeleton={!allowPosterFallback}

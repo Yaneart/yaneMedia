@@ -80,6 +80,14 @@ describe('editorial catalog', () => {
     }
   });
 
+  it('defines five kids collections of ten distinct movies', () => {
+    const collections = editorialManifest.kidsCollections;
+
+    expect(collections).toHaveLength(5);
+    for (const { mediaRefs } of collections) expect(mediaRefs).toHaveLength(10);
+    expect(new Set(collections.flatMap(({ mediaRefs }) => mediaRefs)).size).toBe(50);
+  });
+
   it('keeps editorial movies and series on shared IMDb references', () => {
     const movieAndSeriesEntries = editorialCatalog.filter(({ type }) => type !== 'anime');
 

@@ -16,7 +16,7 @@ export function KidsLayout() {
         id={mainContentId}
         ref={mainRef}
         tabIndex={-1}
-        className="yane-content-scrollbar min-h-0 flex-1 overflow-y-auto"
+        className="yane-content-scrollbar min-h-0 flex-1 overflow-y-auto bg-[var(--theme-home-background)]"
         onKeyDownCapture={cancelPendingRestoration}
         onPointerDownCapture={cancelPendingRestoration}
         onScroll={saveMainPosition}
@@ -24,7 +24,7 @@ export function KidsLayout() {
         onWheelCapture={cancelPendingRestoration}
       >
         <ScrollRestorationProvider value={rowScrollRestoration}>
-          <div ref={contentRef} className="kids-view">
+          <div ref={contentRef} className={isCatalog ? 'kids-view' : 'kids-view kids-media-view'}>
             <div className="kids-switch-position kids-frame mx-auto px-page">
               <nav className="kids-switch" aria-label="Переключение раздела">
                 <Link to="/kids" aria-label="yaneДетям" aria-current="true">

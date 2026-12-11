@@ -1,5 +1,5 @@
 {
-  "version": 9,
+  "version": 10,
   "source": "yanemedia-editorial-v1",
   "kidsCollections": [
     {
@@ -14,7 +14,8 @@
         "imdb:tt15789038",
         "imdb:tt12801262",
         "imdb:tt6718170",
-        "imdb:tt5113044"
+        "imdb:tt5113044",
+        "imdb:tt6495056"
       ]
     },
     {
@@ -28,7 +29,9 @@
         "imdb:tt1323594",
         "imdb:tt8115900",
         "imdb:tt0441773",
-        "imdb:tt3470600"
+        "imdb:tt3470600",
+        "imdb:tt1453405",
+        "imdb:tt0844471"
       ]
     },
     {
@@ -42,7 +45,41 @@
         "imdb:tt3521164",
         "imdb:tt0266543",
         "imdb:tt0114709",
-        "imdb:tt0198781"
+        "imdb:tt0198781",
+        "imdb:tt0910970",
+        "imdb:tt1049413"
+      ]
+    },
+    {
+      "id": "kids-animal-tales",
+      "title": "Хвосты, лапы и другие герои",
+      "mediaRefs": [
+        "imdb:tt0382932",
+        "imdb:tt3411444",
+        "imdb:tt2872750",
+        "imdb:tt1436562",
+        "imdb:tt0397892",
+        "imdb:tt0327084",
+        "imdb:tt0120630",
+        "imdb:tt2709768",
+        "imdb:tt8912936",
+        "imdb:tt6467266"
+      ]
+    },
+    {
+      "id": "kids-magic",
+      "title": "Там, где живёт волшебство",
+      "mediaRefs": [
+        "imdb:tt2953050",
+        "imdb:tt0398286",
+        "imdb:tt2294629",
+        "imdb:tt4520988",
+        "imdb:tt0780521",
+        "imdb:tt0103639",
+        "imdb:tt0101414",
+        "imdb:tt0097757",
+        "imdb:tt7146812",
+        "imdb:tt5109280"
       ]
     }
   ],

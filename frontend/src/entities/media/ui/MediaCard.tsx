@@ -99,16 +99,18 @@ export function MediaCard({
         variant="bare"
         size="small"
         aria-label={
-          isFavorite
-            ? `Удалить «${media.title}» из избранного`
-            : `Добавить «${media.title}» в избранное`
+          kids
+            ? `${isFavorite ? 'Убрать из любимого' : 'В любимое'}: ${media.title}`
+            : isFavorite
+              ? `Удалить «${media.title}» из избранного`
+              : `Добавить «${media.title}» в избранное`
         }
         aria-pressed={isFavorite}
         disabled={favoriteDisabled}
         className={[
           'absolute right-2 top-2 rounded-full border border-white/25',
-          'bg-black/65 text-white',
-          'hover:border-watermark/70 hover:bg-black/75 hover:text-watermark',
+          'hover:border-watermark/70 hover:bg-black/75',
+          kids ? 'bg-black/75 text-(--kids-heart)' : 'bg-black/65 text-white hover:text-watermark',
           'focus-visible:border-white/80 focus-visible:bg-black/75 focus-visible:outline-none',
           'focus-visible:ring-2 focus-visible:ring-white/70',
           'transition-[transform,background-color,border-color,color] duration-200 ease-out',
@@ -120,7 +122,8 @@ export function MediaCard({
         <FavoriteStateIcon
           className={[
             'size-5 transition-[transform,color] duration-200 ease-out motion-reduce:transform-none motion-reduce:transition-none',
-            isFavorite ? 'scale-110 text-watermark' : 'scale-100',
+            isFavorite ? 'scale-110' : 'scale-100',
+            isFavorite && !kids && 'text-watermark',
           ].join(' ')}
         />
       </IconButton>

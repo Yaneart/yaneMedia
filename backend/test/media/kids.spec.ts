@@ -6,6 +6,47 @@ import { isKidsCertification, KidsService } from '../../src/media/kids/kids.serv
 import type { MediaRegistryService } from '../../src/media/registry/media-registry.service';
 
 describe('Kids catalog', () => {
+  it('rotates through ten distinct movies with backdrops at the start of each hour', async () => {
+    const artwork = { url: 'https://example.test/backdrop.jpg' };
+    const collections = Array.from({ length: 5 }, (_, row) => ({
+      items: [
+        { mediaRef: `no-art-${row}` },
+        { mediaRef: `first-${row}`, backdrop: artwork },
+        { mediaRef: row === 0 ? 'first-0' : `second-${row}`, backdrop: artwork },
+        { mediaRef: `third-${row}`, backdrop: artwork },
+      ],
+    }));
+    const service = new KidsService(
+      { getHomeCollections: async () => collections } as unknown as MediaCatalogService,
+      {} as MediaRegistryService,
+      {} as ConfigService,
+      {} as MediaEgress,
+    );
+
+    const hourMs = 60 * 60 * 1_000;
+    const slots = await Promise.all(
+      Array.from({ length: 10 }, (_, hour) => service.getCollections(hour * hourMs)),
+    );
+    expect(slots.map(({ featured }) => featured.mediaRef)).toEqual([
+      'first-0',
+      'first-1',
+      'second-1',
+      'first-2',
+      'second-2',
+      'first-3',
+      'second-3',
+      'first-4',
+      'second-4',
+      'third-0',
+    ]);
+    await expect(service.getCollections(hourMs - 1)).resolves.toEqual(slots[0]);
+    expect(slots[0].featuredExpiresAt).toBe('1970-01-01T01:00:00.000Z');
+    expect(slots[1].featuredExpiresAt).toBe('1970-01-01T02:00:00.000Z');
+    await expect(service.getCollections(10 * hourMs)).resolves.toMatchObject({
+      featured: slots[0].featured,
+    });
+  });
+
   it.each([
     [['0+', '12+'], ['R'], true],
     [['12+', '16+'], ['PG'], false],

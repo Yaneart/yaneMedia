@@ -148,9 +148,23 @@ describe('MediaAssetStore', () => {
     ]);
     expect(player).toEqual(concurrentPlayer);
     expect(player!.etag).not.toBe(first!.etag);
-    expect(await sharp(player!.path).metadata()).toMatchObject({ width: 1920, height: 1080 });
+    expect(await sharp(await readFile(player!.path)).metadata()).toMatchObject({
+      width: 1920,
+      height: 1080,
+    });
     expect(await store.getPlayerBackdrop(original.objectKey, '1921')).toBeUndefined();
-    expect(await readdir(join(root, 'backdrops'))).toHaveLength(3);
+    const [hero, concurrentHero] = await Promise.all([
+      store.getHeroBackdrop(original.objectKey, '2880'),
+      store.getHeroBackdrop(original.objectKey, '2880'),
+    ]);
+    expect(hero).toEqual(concurrentHero);
+    expect(hero!.etag).toBe(`"${original.objectKey}-hero-v1-2880"`);
+    expect(await sharp(await readFile(hero!.path)).metadata()).toMatchObject({
+      width: 2880,
+      height: 1620,
+    });
+    expect(await store.getHeroBackdrop(original.objectKey, '2881')).toBeUndefined();
+    expect(await readdir(join(root, 'backdrops'))).toHaveLength(4);
     expect(await store.listStoredAssets()).toHaveLength(1);
 
     expect(await store.delete('backdrop', original.objectKey)).toBe(true);
@@ -162,6 +176,11 @@ describe('MediaAssetStore', () => {
     const original = await store.import('backdrop', 'https://images.example/small');
     const card = (await store.getCardBackdrop(original.objectKey))!;
     expect(await sharp(await readFile(card.path)).metadata()).toMatchObject({
+      width: 1,
+      height: 1,
+    });
+    const hero = (await store.getHeroBackdrop(original.objectKey, '960'))!;
+    expect(await sharp(await readFile(hero.path)).metadata()).toMatchObject({
       width: 1,
       height: 1,
     });
@@ -185,7 +204,10 @@ describe('MediaAssetStore', () => {
     ]);
     expect(first).toEqual(concurrent);
     expect(first!.etag).not.toBe(large!.etag);
-    expect(await sharp(first!.path).metadata()).toMatchObject({ width: 192, height: 288 });
+    expect(await sharp(await readFile(first!.path)).metadata()).toMatchObject({
+      width: 192,
+      height: 288,
+    });
     expect(await sharp(large!.path).metadata()).toMatchObject({ width: 512, height: 768 });
     expect(await store.getCardPoster(original.objectKey, '1024')).toBeUndefined();
     expect(await store.listStoredAssets()).toHaveLength(1);

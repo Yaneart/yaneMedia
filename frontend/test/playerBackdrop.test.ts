@@ -47,3 +47,13 @@ test('preserves the artwork proxy origin and selects the right endpoint for each
   );
   expect(getPlayerBackdropUrl({ url: external }, 1068)).toBe(external);
 });
+
+test('selects a dedicated hero size below the original dimensions', () => {
+  const url = `/api/v1/media/assets/backdrop/${'a'.repeat(64)}.webp`;
+  const artwork = { url, width: 3840 };
+  expect(getStoredBackdropUrl(artwork, 854, 'hero')).toBe(`${url}/hero-v1/960`);
+  expect(getStoredBackdropUrl(artwork, 1920, 'hero')).toBe(`${url}/hero-v1/1920`);
+  expect(getStoredBackdropUrl(artwork, 2667, 'hero')).toBe(`${url}/hero-v1/2880`);
+  expect(getStoredBackdropUrl(artwork, 2881, 'hero')).toBe(url);
+  expect(getStoredBackdropUrl({ ...artwork, width: 960 }, 854, 'hero')).toBe(url);
+});

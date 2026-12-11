@@ -1,17 +1,19 @@
 import { queryOptions } from '@tanstack/react-query';
 import { type MediaSummaryDto, mapMediaSummary } from '@/entities/media';
-import { apiRequest } from '@/shared/api';
+import { apiRequest, hourlyFeaturedQueryOptions } from '@/shared/api';
 
 export const kidsFeedQuery = queryOptions({
   queryKey: ['media', 'kids'] as const,
-  staleTime: 5 * 60_000,
+  ...hourlyFeaturedQueryOptions,
   queryFn: async ({ signal }) => {
     const feed = await apiRequest<{
       featured: MediaSummaryDto;
+      featuredExpiresAt?: string;
       collections: { id: string; title: string; items: MediaSummaryDto[] }[];
     }>('/media/kids', { signal });
     return {
       featured: mapMediaSummary(feed.featured),
+      featuredExpiresAt: feed.featuredExpiresAt,
       collections: feed.collections.map((row) => ({
         ...row,
         items: row.items.map(mapMediaSummary),

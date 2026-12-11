@@ -4,6 +4,7 @@ export type FavoriteButtonProps = {
   isFavorite: boolean;
   onFavoriteChange: (isFavorite: boolean) => void;
   disabled?: boolean;
+  kids?: boolean;
   mediaTitle?: string;
   className?: string;
 };
@@ -12,11 +13,18 @@ export function FavoriteButton({
   isFavorite,
   onFavoriteChange,
   disabled = false,
+  kids = false,
   mediaTitle,
   className = '',
 }: FavoriteButtonProps) {
   const FavoriteStateIcon = isFavorite ? FavoriteFilledIcon : FavoriteIcon;
-  const actionLabel = isFavorite ? 'Удалить из избранного' : 'Добавить в избранное';
+  const actionLabel = kids
+    ? isFavorite
+      ? 'Убрать из любимого'
+      : 'В любимое'
+    : isFavorite
+      ? 'Удалить из избранного'
+      : 'Добавить в избранное';
 
   return (
     <Button
@@ -50,7 +58,7 @@ export function FavoriteButton({
           ].join(' ')}
         />
       </span>
-      {isFavorite ? 'В избранном' : 'В избранное'}
+      {kids ? actionLabel : isFavorite ? 'В избранном' : 'В избранное'}
     </Button>
   );
 }

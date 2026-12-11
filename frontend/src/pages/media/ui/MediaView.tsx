@@ -1462,6 +1462,7 @@ export function MediaView({
             }
             actions={
               <FavoriteButton
+                kids={kids}
                 isFavorite={mediaIsFavorite}
                 disabled={!canUpdateFavorites || isFavoriteUpdating(media.mediaRef)}
                 onFavoriteChange={(nextIsFavorite) => {

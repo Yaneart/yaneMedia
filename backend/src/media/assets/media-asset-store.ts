@@ -12,7 +12,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import sharp from 'sharp';
+import sharp, { type WebpOptions } from 'sharp';
 import { inspectImage } from './image-metadata';
 import { MediaAssetDownloader } from './media-asset-downloader';
 
@@ -52,9 +52,11 @@ export const MEDIA_ASSET_MAX_DIMENSIONS: Record<MediaAssetKind, { width: number;
 const MEDIA_ASSET_WEBP_QUALITY = 82;
 const CARD_POSTER_WIDTHS = [192, 384, 512] as const;
 export const PLAYER_BACKDROP_WIDTHS = [640, 1280, 1920, 2560] as const;
+const HERO_BACKDROP_WIDTHS = [640, 960, 1280, 1920, 2560, 2880] as const;
 const CARD_BACKDROP_SUFFIX = 'card-v1';
 const cardPosterSuffix = (width: number) => `card-v1-${width}`;
 const playerBackdropSuffix = (width: number) => `player-v1-${width}`;
+const heroBackdropSuffix = (width: number) => `hero-v1-${width}`;
 
 @Injectable()
 export class MediaAssetStore implements OnModuleInit {
@@ -179,6 +181,22 @@ export class MediaAssetStore implements OnModuleInit {
     return this.getVariant('backdrop', objectKey, playerBackdropSuffix(width), { width });
   }
 
+  async getHeroBackdrop(objectKey: string, size: string): Promise<PublicMediaAsset | undefined> {
+    const width = HERO_BACKDROP_WIDTHS.find((candidate) => String(candidate) === size);
+    if (width === undefined) return undefined;
+    return this.getVariant(
+      'backdrop',
+      objectKey,
+      heroBackdropSuffix(width),
+      { width },
+      {
+        quality: 86,
+        effort: 4,
+        smartSubsample: true,
+      },
+    );
+  }
+
   async getCardPoster(objectKey: string, size: string): Promise<PublicMediaAsset | undefined> {
     const width = CARD_POSTER_WIDTHS.find((candidate) => String(candidate) === size);
     if (width === undefined) return undefined;
@@ -190,6 +208,9 @@ export class MediaAssetStore implements OnModuleInit {
     objectKey: string,
     suffix: string,
     dimensions: { width: number; height?: number },
+    encoding: WebpOptions = kind === 'poster'
+      ? { quality: 78, effort: 2 }
+      : { quality: 76, effort: 4 },
   ): Promise<PublicMediaAsset | undefined> {
     const source = await this.getPublicAsset(kind, objectKey);
     if (!source) return undefined;
@@ -199,8 +220,6 @@ export class MediaAssetStore implements OnModuleInit {
     if (!file?.isFile()) {
       let pending = this.pendingVariants.get(path);
       if (!pending) {
-        const encoding =
-          kind === 'poster' ? { quality: 78, effort: 2 } : { quality: 76, effort: 4 };
         pending = this.createVariant(source.path, path, dimensions, encoding).finally(() =>
           this.pendingVariants.delete(path),
         );
@@ -227,7 +246,7 @@ export class MediaAssetStore implements OnModuleInit {
     sourcePath: string,
     path: string,
     dimensions: { width: number; height?: number },
-    encoding: { quality: number; effort: number },
+    encoding: WebpOptions,
   ): Promise<void> {
     const temporary = `${path}.${randomUUID()}.tmp`;
     try {
@@ -271,7 +290,11 @@ export class MediaAssetStore implements OnModuleInit {
     }
     const variants =
       kind === 'backdrop'
-        ? [CARD_BACKDROP_SUFFIX, ...PLAYER_BACKDROP_WIDTHS.map(playerBackdropSuffix)]
+        ? [
+            CARD_BACKDROP_SUFFIX,
+            ...PLAYER_BACKDROP_WIDTHS.map(playerBackdropSuffix),
+            ...HERO_BACKDROP_WIDTHS.map(heroBackdropSuffix),
+          ]
         : CARD_POSTER_WIDTHS.map(cardPosterSuffix);
     await Promise.all(
       variants.map(async (suffix) => {

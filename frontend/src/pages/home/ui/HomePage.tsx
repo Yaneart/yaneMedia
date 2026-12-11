@@ -118,6 +118,7 @@ export function HomePage() {
               key={featured.mediaRef}
               media={featured}
               variant="hero"
+              backdropResponsive="hero"
               allowPosterFallback={false}
               backdropClassName="object-[61%_center] md:object-center"
             />

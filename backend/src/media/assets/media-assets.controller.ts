@@ -39,6 +39,16 @@ export class MediaAssetsController {
     );
   }
 
+  @Get('backdrop/:objectKey/hero-v1/:width')
+  async getHeroBackdrop(
+    @Param('objectKey') objectKey: string,
+    @Param('width') width: string,
+    @Headers('if-none-match') ifNoneMatch: string | undefined,
+    @Res() response: Response,
+  ): Promise<void> {
+    await this.sendAsset(await this.store.getHeroBackdrop(objectKey, width), ifNoneMatch, response);
+  }
+
   @Get('poster/:objectKey/card-v1/:width')
   async getCardPoster(
     @Param('objectKey') objectKey: string,

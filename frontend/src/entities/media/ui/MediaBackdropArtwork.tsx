@@ -12,7 +12,7 @@ export type MediaBackdropArtworkProps = {
   loading?: 'eager' | 'lazy';
   fetchPriority?: 'high' | 'low' | 'auto';
   fit?: 'adaptive' | 'cover';
-  responsive?: 'storage' | 'player';
+  responsive?: 'storage' | 'player' | 'hero';
   transparentBackground?: boolean;
   showLoadingSkeleton?: boolean;
   onError?: () => void;
@@ -29,6 +29,7 @@ const RETRY_DELAYS_MS = [300, 1_000, 2_500] as const;
 const selectBackdropUrl = {
   storage: getStoredBackdropUrl,
   player: getPlayerBackdropUrl,
+  hero: (artwork: MediaArtwork, width: number) => getStoredBackdropUrl(artwork, width, 'hero'),
 };
 
 export function MediaBackdropArtwork({
@@ -64,8 +65,14 @@ export function MediaBackdropArtwork({
     const container = containerRef.current;
     if (!responsive || !container) return;
 
-    const measure = () =>
-      setTargetWidth(Math.ceil(container.clientWidth * window.devicePixelRatio));
+    const measure = () => {
+      const { clientWidth, clientHeight } = container;
+      const coveredWidth =
+        responsive === 'hero' && artwork.width && artwork.height
+          ? Math.max(clientWidth, clientHeight * (artwork.width / artwork.height))
+          : clientWidth;
+      setTargetWidth(Math.ceil(coveredWidth * window.devicePixelRatio));
+    };
     measure();
     const observer =
       typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
@@ -75,7 +82,7 @@ export function MediaBackdropArtwork({
       observer?.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [responsive]);
+  }, [artwork.height, artwork.width, responsive]);
 
   useEffect(() => {
     return () => {
