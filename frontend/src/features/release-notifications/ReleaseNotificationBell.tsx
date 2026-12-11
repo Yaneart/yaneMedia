@@ -36,7 +36,7 @@ export function ReleaseNotificationBell({
       className={
         desktop
           ? 'group absolute -top-6 -right-4 z-10 grid size-10 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-action'
-          : 'relative grid size-11 shrink-0 place-items-center rounded-control border border-navigation-border bg-background text-text-primary transition-colors duration-200 ease-out hover:border-watermark/70 hover:bg-navigation-active focus-visible:outline-2 focus-visible:outline-action motion-reduce:transition-none'
+          : 'relative grid size-12 shrink-0 place-items-center rounded-control border border-navigation-border bg-background text-text-primary transition-colors duration-200 ease-out hover:border-watermark/70 hover:bg-navigation-active focus-visible:outline-2 focus-visible:outline-action motion-reduce:transition-none'
       }
     >
       <span
