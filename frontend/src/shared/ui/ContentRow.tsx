@@ -17,7 +17,7 @@ import { VirtualGrid, type VirtualGridProps } from './VirtualGrid';
 export type ContentRowVariant = 'continuation' | 'collection' | 'recommendations';
 
 export type ContentRowProps = ComponentPropsWithRef<'div'> &
-  Pick<VirtualGridProps, 'overscan'> & {
+  Pick<VirtualGridProps, 'overscan' | 'measureBeforeRendering'> & {
     variant?: ContentRowVariant;
   };
 

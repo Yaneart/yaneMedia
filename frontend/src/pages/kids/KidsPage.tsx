@@ -65,6 +65,7 @@ export function KidsPage() {
     />
   );
   const featured = feed.data?.featured;
+  const measureRowsFirst = window.matchMedia('(width < 48rem)').matches;
 
   return (
     <div className="kids-page">
@@ -165,6 +166,7 @@ export function KidsPage() {
               <RestorableContentRow
                 scrollKey={row.id}
                 variant="collection"
+                measureBeforeRendering={measureRowsFirst}
                 overscan={3}
                 className="kids-rail"
               >

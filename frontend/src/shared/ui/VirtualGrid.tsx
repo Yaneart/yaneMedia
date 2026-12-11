@@ -25,12 +25,14 @@ type Layout = {
 export type VirtualGridProps = ComponentPropsWithRef<'div'> & {
   enabled?: boolean;
   overscan?: number;
+  measureBeforeRendering?: boolean;
 };
 
 export function VirtualGrid({
   children,
   enabled = true,
   overscan = 2,
+  measureBeforeRendering = false,
   ref,
   style,
   ...props
@@ -39,9 +41,12 @@ export function VirtualGrid({
   const items = useMemo(() => Children.toArray(children), [children]);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLElement | null>(null);
-  const [layout, setLayout] = useState<Layout | null>(null);
+  // An unmeasured grid can defer its cards. A null layout renders them normally.
+  const [layout, setLayout] = useState<Layout | null | undefined>(
+    measureBeforeRendering ? undefined : null,
+  );
   const layoutRef = useRef(layout);
-  const [nearViewport, setNearViewport] = useState(true);
+  const [nearViewport, setNearViewport] = useState(!measureBeforeRendering);
   const [focusedRow, setFocusedRow] = useState<number | null>(null);
   const pendingFocus = useRef<{ index: number; backwards: boolean } | null>(null);
   const resizeAnchor = useRef<{ index: number; offset: number } | null>(null);
@@ -65,7 +70,7 @@ export function VirtualGrid({
   );
   const virtualizer = useVirtualizer({
     count,
-    enabled: enabled && layout !== null,
+    enabled: enabled && layout != null,
     getScrollElement: () => scrollRef.current,
     // The app may already have restored this shared scroll container.
     initialOffset: () => scrollRef.current?.scrollTop ?? 0,
@@ -92,7 +97,11 @@ export function VirtualGrid({
   useLayoutEffect(() => {
     const container = containerRef.current;
     const scroll = container?.closest('main');
-    if (!enabled || !container || !scroll) return;
+    if (!enabled || !container) return;
+    if (!scroll) {
+      setLayout(null);
+      return;
+    }
     scrollRef.current = scroll;
     const update = () => {
       const css = getComputedStyle(container);
@@ -206,7 +215,7 @@ export function VirtualGrid({
     virtualizer.scrollToIndex(Math.floor(index / columns), { align: 'auto' });
   };
 
-  const active = enabled && layout !== null;
+  const active = enabled && layout != null;
   return (
     <div
       {...props}
@@ -255,7 +264,9 @@ export function VirtualGrid({
               {items.slice(row.index * columns, (row.index + 1) * columns)}
             </div>
           ))
-        : children}
+        : enabled && layout === undefined
+          ? null
+          : children}
     </div>
   );
 }

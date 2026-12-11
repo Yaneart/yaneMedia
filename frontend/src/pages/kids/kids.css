@@ -109,6 +109,19 @@ html[data-kids-transition]::view-transition-new(root) {
   }
 }
 
+@media (width < 64rem) {
+  html[data-kids-transition]::view-transition-new(root) {
+    mask-image: none;
+    animation: kids-page-fade 180ms ease-out both;
+  }
+}
+
+@keyframes kids-page-fade {
+  from {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html[data-kids-transition]::view-transition-new(root) {
     mask-image: none;

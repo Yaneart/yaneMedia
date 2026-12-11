@@ -169,6 +169,32 @@ afterEach(cleanup);
 afterAll(() => GlobalRegistrator.unregister());
 
 describe('virtual card grids', () => {
+  test('can measure a vertical grid before mounting its cards', async () => {
+    const mounted = new Set<number>();
+    const view = render(
+      <main>
+        <VirtualGrid
+          measureBeforeRendering
+          style={{ display: 'grid', gridTemplateColumns: '280px 280px', gridAutoFlow: 'row' }}
+        >
+          {items.map((_, index) => (
+            <article
+              key={index}
+              ref={(node) => {
+                if (node) mounted.add(index);
+              }}
+            />
+          ))}
+        </VirtualGrid>
+      </main>,
+    );
+
+    await waitFor(() => {
+      expect(view.container.querySelector('[data-virtual-count="100"]')).not.toBeNull();
+    });
+    expect(mounted.size).toBeLessThan(30);
+  });
+
   test('preserves the main scroll position when a grid becomes virtualized', () => {
     const view = render(<Grid enabled={false} />);
     const main = view.container.querySelector('main')!;

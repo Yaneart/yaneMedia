@@ -1,5 +1,13 @@
 .release-notifications-panel::backdrop {
-  background-color: rgb(0 0 0 / 50%);
+  background-color: #000;
+  opacity: 0.5;
+}
+
+@media (width < 64rem) {
+  .release-notification-row {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 142px;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -13,7 +21,7 @@
   }
 
   .release-notifications-panel::backdrop {
-    transition: background-color 220ms ease;
+    transition: opacity 220ms ease;
   }
 
   .release-notifications-panel[data-closing] {
@@ -21,7 +29,7 @@
   }
 
   .release-notifications-panel[data-closing]::backdrop {
-    background-color: transparent;
+    opacity: 0;
   }
 
   @starting-style {
@@ -30,7 +38,7 @@
     }
 
     .release-notifications-panel[open]::backdrop {
-      background-color: transparent;
+      opacity: 0;
     }
   }
 

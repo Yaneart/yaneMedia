@@ -88,7 +88,7 @@ function NotificationRow({
         : `Завтра выйдет ${item.episode}-я серия${item.season ? ` ${item.season}-го сезона` : ''}`;
   const received = new Date(item.createdAt);
   return (
-    <li>
+    <li className="release-notification-row">
       <MediaLink
         mediaRef={item.slug || item.mediaRef}
         onClick={onClick}
