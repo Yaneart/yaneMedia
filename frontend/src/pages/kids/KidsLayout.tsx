@@ -1,11 +1,10 @@
-import { Link, Outlet, useMatch } from 'react-router';
+import { Outlet, useMatch } from 'react-router';
 import { ScrollRestorationProvider, useAppScrollRestoration } from '@/features/scroll-restoration';
-import { Logo, mainContentId } from '@/shared';
-import { useKidsTransition } from './useKidsTransition';
+import { mainContentId } from '@/shared';
+import { KidsSwitcher } from './KidsSwitcher';
 import './kids.css';
 
 export function KidsLayout() {
-  const transitionToHome = useKidsTransition('/');
   const isCatalog = useMatch('/kids') !== null;
   const { cancelPendingRestoration, contentRef, mainRef, rowScrollRestoration, saveMainPosition } =
     useAppScrollRestoration();
@@ -26,15 +25,7 @@ export function KidsLayout() {
         <ScrollRestorationProvider value={rowScrollRestoration}>
           <div ref={contentRef} className={isCatalog ? 'kids-view' : 'kids-view kids-media-view'}>
             <div className="kids-switch-position kids-frame mx-auto px-page">
-              <nav className="kids-switch" aria-label="Переключение раздела">
-                <Link to="/kids" aria-label="yaneДетям" aria-current="true">
-                  <Logo compact className="kids-switch-logo" />
-                  <span className="kids-nav-label">Детям</span>
-                </Link>
-                <Link to="/" aria-label="yaneMedia — главная" onClick={transitionToHome}>
-                  <Logo className="kids-switch-logo" />
-                </Link>
-              </nav>
+              <KidsSwitcher />
             </div>
             <div className={isCatalog ? undefined : 'mx-auto max-w-home-content p-page'}>
               <Outlet />

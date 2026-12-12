@@ -28,6 +28,7 @@ describe('ProfileRepository', () => {
     email: 'artem@example.com',
     emailVerifiedAt: null,
     passwordHash: 'unused',
+    kidsPinHash: null,
     createdAt: new Date('2026-09-04T08:00:00.000Z'),
     updatedAt: new Date('2026-09-04T08:00:00.000Z'),
   };

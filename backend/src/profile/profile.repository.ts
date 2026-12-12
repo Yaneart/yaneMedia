@@ -68,6 +68,10 @@ export class ProfileRepository {
     return user;
   }
 
+  async setKidsPin(userId: string, kidsPinHash: string | null): Promise<void> {
+    await this.databaseService.db.update(users).set({ kidsPinHash }).where(eq(users.id, userId));
+  }
+
   searchPublicProfiles(query: string) {
     const search = profileSearch(query);
     if (!search) return [];

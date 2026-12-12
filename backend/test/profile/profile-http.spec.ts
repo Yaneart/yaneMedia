@@ -7,11 +7,14 @@ import type { NextFunction, Request, Response as ExpressResponse } from 'express
 import { AuthRepository } from '../../src/auth/auth.repository';
 import { CsrfGuard } from '../../src/auth/guards/csrf.guard';
 import { SessionGuard } from '../../src/auth/guards/session.guard';
+import { hashPassword, verifyPassword } from '../../src/auth/password';
 import { SESSION_COOKIE_NAME } from '../../src/auth/session-cookie';
 import { ApiExceptionFilter } from '../../src/platform/http/api-error/api-exception/api-exception.filter';
 import { ApiResponseInterceptor } from '../../src/platform/http/api-response/api-response.interceptor';
 import type { AppLogger } from '../../src/platform/logging/app-logger';
+import { KidsPinController } from '../../src/profile/kids-pin.controller';
 import { ProfileController } from '../../src/profile/profile.controller';
+import { ProfileRepository } from '../../src/profile/profile.repository';
 import { ProfileService } from '../../src/profile/profile.service';
 import {
   StrictBodyFieldsGuard,
@@ -50,11 +53,13 @@ describe('profile HTTP contract', () => {
   const deleteAvatar = jest.fn();
   const findUserBySessionHash = jest.fn();
   const deleteExpiredByTokenHash = jest.fn();
+  const findById = jest.fn();
+  const setKidsPin = jest.fn();
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       imports: [ThrottlerModule.forRoot({ throttlers: [{ ttl: 60_000, limit: 5 }] })],
-      controllers: [ProfileController],
+      controllers: [ProfileController, KidsPinController],
       providers: [
         SessionGuard,
         CsrfGuard,
@@ -82,6 +87,7 @@ describe('profile HTTP contract', () => {
           provide: AuthRepository,
           useValue: { findUserBySessionHash, deleteExpiredByTokenHash },
         },
+        { provide: ProfileRepository, useValue: { findById, setKidsPin } },
       ],
     }).compile();
 
@@ -132,6 +138,69 @@ describe('profile HTTP contract', () => {
   const authHeaders = (csrf = false) => ({
     Cookie: `${SESSION_COOKIE_NAME}=${token}`,
     ...(csrf ? { 'X-YaneMedia-CSRF': '1' } : {}),
+  });
+
+  it('sets and removes a Kids PIN with the account password and bounds unlock attempts', async () => {
+    const endpoint = `${url}/kids-pin`;
+    const password = 'Kids test password';
+    const record = {
+      passwordHash: await hashPassword(password),
+      kidsPinHash: null as string | null,
+    };
+    findById.mockResolvedValue(record);
+    setKidsPin.mockImplementation(async (_id: string, hash: string | null) => {
+      record.kidsPinHash = hash;
+    });
+    const request = (method: string, path: string, body: object, csrf = true) =>
+      fetch(`${endpoint}${path}`, {
+        method,
+        headers: { ...authHeaders(csrf), 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+    expect((await fetch(endpoint)).status).toBe(401);
+    const initial = await fetch(endpoint, { headers: authHeaders() });
+    expect(initial.headers.get('cache-control')).toBe('private, no-store');
+    expect(await initial.json()).toEqual({ data: { configured: false, email: user.email } });
+    expect((await request('PUT', '', { pin: '0123', password }, false)).status).toBe(403);
+    expect((await request('PUT', '', { pin: 1234, password })).status).toBe(400);
+    expect((await request('PUT', '', { pin: '0123', password: 'wrong password' })).status).toBe(
+      403,
+    );
+    expect(setKidsPin).not.toHaveBeenCalled();
+
+    const saved = await request('PUT', '', { pin: '0123', password });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({ data: { configured: true, email: user.email } });
+    expect(record.kidsPinHash).not.toBe('0123');
+    expect(await verifyPassword(record.kidsPinHash!, '0123')).toBe(true);
+
+    const verify = (pin: string, email = user.email) => request('POST', '/verify', { pin, email });
+    expect((await verify('0123', 'another@example.com')).status).toBe(401);
+    const invalid = await verify('9999');
+    expect(invalid.status).toBe(403);
+    expect((await invalid.json()).error.code).toBe('KIDS_PIN_INVALID');
+    expect(await (await verify('0123')).json()).toEqual({ data: { verified: true } });
+    expect((await verify('9999')).status).toBe(403);
+
+    expect((await fetch(endpoint, { method: 'DELETE' })).status).toBe(401);
+    expect((await request('DELETE', '', { password }, false)).status).toBe(403);
+    expect((await request('DELETE', '', {})).status).toBe(400);
+    const wrongPassword = await request('DELETE', '', { password: 'wrong password' });
+    expect(wrongPassword.status).toBe(403);
+    expect((await wrongPassword.json()).error.code).toBe('KIDS_PASSWORD_INVALID');
+    expect(record.kidsPinHash).not.toBeNull();
+
+    const removed = await request('DELETE', '', { password });
+    expect(removed.status).toBe(200);
+    expect(await removed.json()).toEqual({ data: { configured: false, email: user.email } });
+    expect(setKidsPin).toHaveBeenLastCalledWith(user.id, null);
+    const status = await fetch(endpoint, { headers: authHeaders() });
+    expect(await status.json()).toEqual({ data: { configured: false, email: user.email } });
+    const deletedPin = await verify('0123');
+    expect(deletedPin.status).toBe(404);
+    expect((await deletedPin.json()).error.code).toBe('KIDS_PIN_NOT_CONFIGURED');
+    expect((await verify('0123')).status).toBe(429);
   });
 
   it('rejects a guest with the stable auth error and does not read profile data', async () => {

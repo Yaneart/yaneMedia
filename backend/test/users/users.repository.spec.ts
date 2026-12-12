@@ -16,6 +16,7 @@ describe('UsersRepository', () => {
     favoritesPublic: false,
     email: 'artem@example.com',
     passwordHash: 'test-password-hash',
+    kidsPinHash: null,
     createdAt: new Date('2026-09-04T08:00:00.000Z'),
     updatedAt: new Date('2026-09-04T08:00:00.000Z'),
   };

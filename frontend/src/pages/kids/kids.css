@@ -65,7 +65,7 @@
   }
 }
 
-.kids-switch a:focus-visible {
+.kids-switch :is(a, button):focus-visible {
   outline: 2px solid var(--kids-ink);
   outline-offset: 3px;
 }
@@ -191,7 +191,7 @@ html[data-kids-transition]::view-transition-new(root) {
   pointer-events: auto;
 }
 
-.kids-switch a {
+.kids-switch :is(a, button) {
   display: inline-flex;
   min-height: 2.75rem;
   align-items: center;
@@ -215,14 +215,35 @@ html[data-kids-transition]::view-transition-new(root) {
   font-size: 1.4rem;
 }
 
+@media (width < 24rem) {
+  .kids-switch :is(a, button) {
+    padding-inline: 0.375rem;
+  }
+}
+
+.kids-switch .kids-lock-toggle {
+  min-width: 2.75rem;
+  padding-inline: 0;
+  color: var(--theme-text-secondary);
+}
+
+.kids-switch .kids-lock-toggle[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--kids-ink) 13%, transparent);
+  color: var(--kids-ink);
+}
+
+.kids-switch button:disabled {
+  opacity: 0.55;
+}
+
 @media (hover: hover) {
-  .kids-switch a:not([aria-current]):hover {
+  .kids-switch :is(a, button):not([aria-current], [aria-pressed='true'], :disabled):hover {
     background: color-mix(in srgb, var(--theme-text-primary) 10%, transparent);
   }
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .kids-switch a {
+  .kids-switch :is(a, button) {
     transition: background-color 150ms ease-out;
   }
 }

@@ -239,6 +239,13 @@
       "when": 1796715024850,
       "tag": "0033_web_push_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797056835205,
+      "tag": "0034_kids_pin",
+      "breakpoints": true
     }
   ]
 }

@@ -42,19 +42,29 @@ export function SocialPageSkeleton({ variant }: SocialPageSkeletonProps) {
               <Skeleton className="h-10 w-48 rounded-control sm:col-span-2 sm:justify-self-start lg:col-span-1 lg:justify-self-end wide:h-13 wide:w-64" />
             </div>
           </div>
-          <div className="grid gap-3 xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.85fr)] wide:gap-5">
-            <div className="rounded-card border border-border bg-surface/40 p-3 sm:p-4 xl:p-5 wide:p-6">
-              <Skeleton className="h-7 w-56 rounded-control wide:h-9" />
-              <Skeleton className="mt-3 h-5 w-4/5 max-w-2xl rounded-pill" />
-              <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                <Skeleton className="h-20 rounded-control" />
-                <Skeleton className="h-20 rounded-control" />
+          <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,3fr)_minmax(320px,2fr)] wide:gap-5">
+            <div className="grid min-w-0 gap-3 wide:gap-5">
+              <div className="rounded-card border border-border bg-surface/40 p-3 sm:p-4 xl:p-5 wide:p-6">
+                <Skeleton className="h-7 w-56 rounded-control wide:h-9" />
+                <Skeleton className="mt-3 h-5 w-4/5 max-w-2xl rounded-pill" />
+                <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                  <Skeleton className="h-20 rounded-control" />
+                  <Skeleton className="h-20 rounded-control" />
+                </div>
+                <Skeleton className="mt-5 h-36 rounded-control" />
+                <Skeleton className="mt-5 h-28 rounded-control" />
+                <Skeleton className="mt-5 h-16 rounded-control" />
               </div>
-              <Skeleton className="mt-5 h-36 rounded-control" />
-              <Skeleton className="mt-5 h-28 rounded-control" />
-              <Skeleton className="mt-5 h-16 rounded-control" />
+              <div className="rounded-card border border-border bg-surface/40 p-3 sm:p-4 xl:p-5 wide:p-6">
+                <Skeleton className="h-6 w-40 rounded-control" />
+                <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                  <Skeleton className="h-12 rounded-control sm:h-[4.5rem]" />
+                  <Skeleton className="h-12 rounded-control sm:h-[4.5rem]" />
+                  <Skeleton className="h-12 rounded-control sm:h-[4.5rem]" />
+                </div>
+              </div>
             </div>
-            <div className="flex flex-col gap-3 wide:gap-5">
+            <div className="grid min-w-0 gap-3 wide:gap-5">
               <div className="rounded-card border border-border bg-surface/40 p-3 wide:p-5">
                 <div className="flex items-start justify-between gap-4">
                   <div>
@@ -67,14 +77,6 @@ export function SocialPageSkeleton({ variant }: SocialPageSkeletonProps) {
                 <Skeleton className="mt-4 h-10 w-36 rounded-control" />
               </div>
               <div className="rounded-card border border-border bg-surface/40 p-3 wide:p-5">
-                <Skeleton className="h-6 w-40 rounded-control" />
-                <div className="mt-3 grid grid-cols-3 gap-2">
-                  <Skeleton className="h-[4.5rem] rounded-control" />
-                  <Skeleton className="h-[4.5rem] rounded-control" />
-                  <Skeleton className="h-[4.5rem] rounded-control" />
-                </div>
-              </div>
-              <div className="flex-1 rounded-card border border-border bg-surface/40 p-3 wide:p-5">
                 <Skeleton className="h-6 w-44 rounded-control" />
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   <Skeleton className="h-12 rounded-control" />

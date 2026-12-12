@@ -32,6 +32,7 @@ import { getProfileCountHint, isGeneratedProfileHandle } from '../model/profileP
 import { ModerationInbox } from './ModerationInbox';
 import { ProfileAvatarEditor, type AvatarFeedback } from './ProfileAvatarEditor';
 import { ProfileEditForm } from './ProfileEditForm';
+import { KidsPinSettings } from './KidsPinSettings';
 import { ReleaseNotificationSettings } from '@/features/release-notifications/ReleaseNotificationSettings';
 
 type ProfileLink = {
@@ -57,10 +58,15 @@ function CountCard({
   icon: ComponentType<IconProps>;
 }) {
   return (
-    <div className="relative rounded-control border border-border bg-surface-elevated/65 p-2.5 wide:p-3">
-      <dt className="truncate pr-5 text-caption text-text-secondary">{label}</dt>
-      <Icon aria-hidden="true" className="absolute top-2.5 right-2.5 size-4 text-accent-text" />
-      <dd className="mt-1 flex items-baseline gap-1.5">
+    <div className="relative flex items-center justify-between gap-2 rounded-control border border-border bg-surface-elevated/65 p-2.5 sm:block wide:p-3">
+      <dt className="flex items-center gap-2 text-caption text-text-secondary sm:pr-5">
+        <Icon
+          aria-hidden="true"
+          className="size-4 shrink-0 text-accent-text sm:absolute sm:top-2.5 sm:right-2.5"
+        />
+        {label}
+      </dt>
+      <dd className="flex items-baseline gap-1.5 sm:mt-1">
         <span className="text-xl font-semibold tabular-nums text-text-primary">{count}</span>
         <span className="truncate text-caption text-text-secondary">
           {getProfileCountHint(count)}
@@ -219,15 +225,31 @@ function PrivateProfileView({
 
       <ModerationInbox key={accountKey} accountKey={accountKey} />
 
-      <div className="grid gap-3 xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.85fr)] wide:gap-5">
-        <ProfileEditForm
-          key={accountKey}
-          accountKey={accountKey}
-          profile={profile}
-          settings={settings}
-        />
+      <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,3fr)_minmax(320px,2fr)] wide:gap-5">
+        <div className="grid min-w-0 gap-3 wide:gap-5">
+          <ProfileEditForm
+            key={accountKey}
+            accountKey={accountKey}
+            profile={profile}
+            settings={settings}
+          />
+          <section
+            aria-labelledby="profile-activity-heading"
+            className="rounded-card border border-border bg-surface/40 p-3 sm:p-4 xl:p-5 wide:p-6"
+          >
+            <h2 id="profile-activity-heading" className="text-heading text-text-primary">
+              Ваша активность
+            </h2>
+            <dl className="mt-3 grid gap-2 sm:grid-cols-3">
+              <CountCard count={profile.counts.ratings} label="Оценки" icon={StarIcon} />
+              <CountCard count={profile.counts.reviews} label="Рецензии" icon={ProfileIcon} />
+              <CountCard count={profile.counts.comments} label="Комментарии" icon={CommentIcon} />
+            </dl>
+          </section>
+        </div>
 
-        <aside className="flex flex-col gap-3 wide:gap-5">
+        <aside className="grid min-w-0 gap-3 wide:gap-5">
+          <KidsPinSettings key={accountKey} accountKey={accountKey} />
           <ReleaseNotificationSettings key={accountKey} accountKey={accountKey} />
           <section
             aria-labelledby="profile-account-heading"
@@ -276,25 +298,8 @@ function PrivateProfileView({
           </section>
 
           <section
-            aria-labelledby="profile-activity-heading"
-            className="rounded-card border border-border bg-surface/40 p-3 wide:p-5"
-          >
-            <div className="flex items-center justify-between gap-3">
-              <h2 id="profile-activity-heading" className="text-heading text-text-primary">
-                Ваша активность
-              </h2>
-              <span className="text-caption text-text-secondary">yaneMedia</span>
-            </div>
-            <dl className="mt-3 grid grid-cols-3 gap-2">
-              <CountCard count={profile.counts.ratings} label="Оценки" icon={StarIcon} />
-              <CountCard count={profile.counts.reviews} label="Рецензии" icon={ProfileIcon} />
-              <CountCard count={profile.counts.comments} label="Комментарии" icon={CommentIcon} />
-            </dl>
-          </section>
-
-          <section
             aria-labelledby="profile-shortcuts-heading"
-            className="flex-1 rounded-card border border-border bg-surface/40 p-3 wide:p-5"
+            className="rounded-card border border-border bg-surface/40 p-3 wide:p-5"
           >
             <h2 id="profile-shortcuts-heading" className="text-heading text-text-primary">
               Быстрые переходы

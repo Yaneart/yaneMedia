@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Outlet, useLocation, useNavigationType } from 'react-router';
+import { Navigate, Outlet, useLocation, useNavigationType } from 'react-router';
 
 import { getDocumentTitle } from './routeTitles';
 import { routePaths } from './routes';
@@ -11,6 +11,7 @@ import {
   syncMetrikaPage,
 } from '@/shared/lib/yandexMetrika';
 import { getAnalyticsPath } from './routeAnalytics';
+import { isKidsPath, useKidsLock } from '@/features/kids-lock/kidsLock';
 
 const searchFocusPaths = new Set<string>([
   routePaths.search,
@@ -20,6 +21,13 @@ const searchFocusPaths = new Set<string>([
 ]);
 
 export function RouteAccessibility() {
+  const locked = useKidsLock();
+  const { pathname } = useLocation();
+  if (locked && !isKidsPath(pathname)) return <Navigate to={routePaths.kids} replace />;
+  return <AccessibleOutlet />;
+}
+
+function AccessibleOutlet() {
   const { pathname, search } = useLocation();
   const navigationType = useNavigationType();
   const previousPathnameRef = useRef(pathname);

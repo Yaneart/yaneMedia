@@ -30,6 +30,7 @@ describe('ProfileService', () => {
     email: 'artem@example.com',
     emailVerifiedAt: new Date('2026-09-05T10:00:00.000Z'),
     passwordHash: 'unused',
+    kidsPinHash: null,
     createdAt: new Date('2026-09-04T08:00:00.000Z'),
     updatedAt: new Date('2026-09-04T08:00:00.000Z'),
   };

@@ -14,6 +14,7 @@ import { AppLogger } from '../platform/logging/app-logger';
 import { PublicProfilesController } from './public-profiles.controller';
 import { MediaModule } from '../media/media.module';
 import { ProfileCollectionCursorService } from './profile-collection-cursor.service';
+import { KidsPinController } from './kids-pin.controller';
 
 @Module({
   imports: [
@@ -23,7 +24,12 @@ import { ProfileCollectionCursorService } from './profile-collection-cursor.serv
     MediaModule,
     ThrottlerModule.forRoot({ throttlers: [{ limit: 5, ttl: 60_000 }] }),
   ],
-  controllers: [ProfileController, ProfileAssetsController, PublicProfilesController],
+  controllers: [
+    ProfileController,
+    ProfileAssetsController,
+    PublicProfilesController,
+    KidsPinController,
+  ],
   providers: [
     ProfileRepository,
     ProfileService,

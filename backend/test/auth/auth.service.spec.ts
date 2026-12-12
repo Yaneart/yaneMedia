@@ -38,6 +38,7 @@ describe('AuthService', () => {
     email: dto.email,
     emailVerifiedAt: createdAt,
     passwordHash: 'encoded-test-hash',
+    kidsPinHash: null,
     createdAt,
     updatedAt: createdAt,
   };
