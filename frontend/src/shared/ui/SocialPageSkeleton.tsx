@@ -9,14 +9,19 @@ export type SocialPageSkeletonProps = {
 function ProfileHeaderSkeleton({ publicPage = false }: { publicPage?: boolean }) {
   return (
     <div className="overflow-hidden rounded-card border border-context-border bg-surface/75">
-      <Skeleton className="h-14 rounded-none sm:h-20" />
+      <Skeleton className="h-22 rounded-none sm:h-20" />
       <div className="grid gap-3 px-4 pb-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-5 sm:px-6 sm:pb-5 lg:grid-cols-[auto_minmax(0,1fr)_auto] wide:px-8">
-        <Skeleton className="relative -mt-7 size-20 rounded-full sm:-mt-9 sm:size-28 wide:size-32" />
-        <div className="min-w-0 space-y-2 sm:pt-3">
+        <Skeleton className="relative -mt-14 size-28 justify-self-center rounded-full sm:-mt-9 sm:justify-self-start wide:size-32" />
+        <div className="grid min-w-0 justify-items-center gap-2 sm:justify-items-start sm:pt-3">
           <Skeleton className="h-8 w-3/5 max-w-64 rounded-control" />
           <Skeleton className="h-4 w-32 rounded-pill" />
         </div>
-        <Skeleton className="h-11 w-44 rounded-control sm:col-start-2 lg:col-start-3 lg:mt-4" />
+        {!publicPage && (
+          <div className="grid gap-1 sm:col-start-2 sm:flex sm:gap-2 lg:col-start-3 lg:mt-4">
+            <Skeleton className="h-11 rounded-control sm:w-34" />
+            <Skeleton className="my-3 h-5 w-32 justify-self-center rounded-control sm:my-0 sm:h-11 sm:w-40" />
+          </div>
+        )}
         <div
           className={`grid gap-2 border-t border-context-border/60 pt-3 sm:col-span-full ${publicPage ? 'grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'}`}
         >
@@ -51,40 +56,18 @@ export function SocialPageSkeleton({ variant }: SocialPageSkeletonProps) {
         </div>
         <div className="relative z-10 space-y-3 wide:space-y-5">
           <ProfileHeaderSkeleton />
-          <div className="grid items-start gap-3 xl:grid-cols-2 wide:gap-5">
-            <div className="grid min-w-0 gap-3 wide:gap-5">
-              <div className="rounded-card border border-border bg-surface/40 p-3 sm:p-4 wide:p-5">
-                <Skeleton className="h-7 w-40 rounded-control" />
-                <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                  <Skeleton className="h-12 rounded-control" />
-                  <Skeleton className="h-12 rounded-control" />
-                </div>
+          <div className="grid gap-3 xl:auto-rows-fr xl:grid-cols-2 wide:gap-5">
+            {[2, 1, 2, 2].map((rows, card) => (
+              <div
+                key={card}
+                className="rounded-card border border-border bg-surface/40 p-3 sm:p-4 wide:p-5"
+              >
+                <Skeleton className="mb-3 h-7 w-40 rounded-control" />
+                {Array.from({ length: rows }, (_, index) => (
+                  <Skeleton key={index} className="mt-2 h-12 rounded-control" />
+                ))}
               </div>
-              <div className="rounded-card border border-border bg-surface/40 p-3 wide:p-5">
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <Skeleton className="h-4 w-24 rounded-pill" />
-                    <Skeleton className="mt-1 h-7 w-32 rounded-control" />
-                  </div>
-                  <Skeleton className="size-11 shrink-0 rounded-full" />
-                </div>
-                <Skeleton className="mt-3 h-[4.5rem] rounded-control" />
-                <Skeleton className="mt-4 h-10 w-36 rounded-control" />
-              </div>
-            </div>
-            <div className="grid min-w-0 gap-3 wide:gap-5">
-              {[1, 2].map((rows) => (
-                <div
-                  key={rows}
-                  className="rounded-card border border-border bg-surface/40 p-3 wide:p-5"
-                >
-                  <Skeleton className="h-6 w-44 rounded-control" />
-                  {Array.from({ length: rows }, (_, index) => (
-                    <Skeleton key={index} className="mt-2 h-11 rounded-control" />
-                  ))}
-                </div>
-              ))}
-            </div>
+            ))}
           </div>
         </div>
       </section>

@@ -55,7 +55,7 @@ export function PublicProfileHeader({ profile, isOwner }: PublicProfileHeaderPro
         isOwner && (
           <Link
             to={`${routePaths.profile}?edit=profile`}
-            className="inline-flex min-h-11 items-center gap-2 rounded-control border border-context-border bg-surface px-3 text-sm font-semibold text-text-primary hover:bg-watermark/15 focus-visible:outline-2 focus-visible:outline-action"
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-control border border-context-border bg-surface px-3 text-sm font-semibold text-text-primary hover:bg-watermark/15 focus-visible:outline-2 focus-visible:outline-action"
           >
             <ProfileIcon aria-hidden="true" className="size-4 text-accent-text" />
             Редактировать

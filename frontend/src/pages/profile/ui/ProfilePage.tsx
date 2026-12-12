@@ -100,7 +100,7 @@ function ProfileNavigation({ canManagePlaybackAds }: { canManagePlaybackAds: boo
     links.unshift({ title: 'Админка', to: routePaths.admin, icon: ShieldIcon });
 
   return (
-    <nav aria-label="Разделы аккаунта" className="grid gap-2 sm:grid-cols-2">
+    <nav aria-label="Разделы аккаунта" className="grid content-center gap-2 sm:grid-cols-2">
       {links.map(({ title, to, icon: Icon }) => (
         <Link
           key={to}
@@ -204,7 +204,7 @@ function PrivateProfileView({
             </Button>
             <Link
               to={createPublicProfilePath(profile.handle)}
-              className="inline-flex min-h-11 items-center gap-2 rounded-control border border-context-border bg-surface px-3 text-sm font-semibold text-text-primary hover:bg-watermark/15 focus-visible:outline-2 focus-visible:outline-action"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-control px-3 text-sm font-semibold text-accent-text hover:bg-watermark/15 focus-visible:outline-2 focus-visible:outline-action sm:border sm:border-context-border sm:bg-surface sm:text-text-primary"
               onFocus={loadPublicProfilePage}
               onPointerEnter={loadPublicProfilePage}
             >
@@ -234,38 +234,37 @@ function PrivateProfileView({
       <ModerationInbox key={accountKey} accountKey={accountKey} />
 
       <div
-        className={`grid items-start gap-3 wide:gap-5 ${editing ? 'xl:grid-cols-[minmax(0,3fr)_minmax(320px,2fr)]' : 'xl:grid-cols-2'}`}
+        className={`grid gap-3 wide:gap-5 ${editing ? 'items-start xl:grid-cols-[minmax(0,3fr)_minmax(320px,2fr)]' : 'xl:auto-rows-fr xl:grid-cols-2 xl:has-[#kids-pin_form]:auto-rows-auto'}`}
       >
-        <div className="grid min-w-0 gap-3 wide:gap-5">
-          {editing ? (
-            <ProfileEditForm
-              accountKey={accountKey}
-              profile={profile}
-              settings={settings}
-              onClose={() => {
-                clearEditTarget();
-                editButtonRef.current?.focus();
-              }}
-            />
-          ) : (
-            <section
-              aria-labelledby="profile-shortcuts-heading"
-              className="rounded-card border border-border bg-surface/40 p-3 sm:p-4 wide:p-5"
+        {editing ? (
+          <ProfileEditForm
+            accountKey={accountKey}
+            profile={profile}
+            settings={settings}
+            onClose={() => {
+              clearEditTarget();
+              editButtonRef.current?.focus();
+            }}
+          />
+        ) : (
+          <section
+            aria-labelledby="profile-shortcuts-heading"
+            className="grid min-w-0 grid-rows-[auto_1fr] gap-3 rounded-card border border-border bg-surface/40 p-3 sm:p-4 wide:p-5"
+          >
+            <h2
+              id="profile-shortcuts-heading"
+              className="flex min-h-9 items-center text-heading text-text-primary"
             >
-              <h2 id="profile-shortcuts-heading" className="mb-3 text-heading text-text-primary">
-                Моя библиотека
-              </h2>
-              <ProfileNavigation canManagePlaybackAds={canManagePlaybackAds} />
-            </section>
-          )}
-          {!editing && <ProfileAccount profile={profile} />}
+              Моя библиотека
+            </h2>
+            <ProfileNavigation canManagePlaybackAds={canManagePlaybackAds} />
+          </section>
+        )}
+        <div className={editing ? 'grid min-w-0 gap-3 wide:gap-5' : 'contents'}>
+          <KidsPinSettings accountKey={accountKey} />
+          <ProfileAccount profile={profile} />
+          <ReleaseNotificationSettings accountKey={accountKey} />
         </div>
-
-        <aside className="grid min-w-0 gap-3 wide:gap-5">
-          <KidsPinSettings key={accountKey} accountKey={accountKey} />
-          <ReleaseNotificationSettings key={accountKey} accountKey={accountKey} />
-          {editing && <ProfileAccount profile={profile} />}
-        </aside>
       </div>
     </AccountSurface>
   );
@@ -275,43 +274,40 @@ function ProfileAccount({ profile }: { profile: PrivateProfile }) {
   return (
     <section
       aria-labelledby="profile-account-heading"
-      className="rounded-card border border-border bg-surface/40 p-3 wide:p-5"
+      className="grid min-w-0 grid-rows-[auto_1fr] gap-3 rounded-card border border-border bg-surface/40 p-3 sm:p-4 wide:p-5"
     >
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <p className="text-caption font-semibold tracking-wider text-accent-text uppercase">
-            Безопасность
-          </p>
-          <h2 id="profile-account-heading" className="mt-1 text-heading text-text-primary">
-            Ваш аккаунт
-          </h2>
-        </div>
-        <span className="grid size-11 shrink-0 place-items-center rounded-full bg-watermark/10 text-accent-text">
+      <div className="flex items-center justify-between gap-4">
+        <h2 id="profile-account-heading" className="text-heading text-text-primary">
+          Ваш аккаунт
+        </h2>
+        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-watermark/10 text-accent-text">
           <ShieldIcon aria-hidden="true" className="size-5" />
         </span>
       </div>
-      <div className="mt-3 rounded-control border border-border bg-surface-elevated/55 p-2.5">
-        <div className="flex min-w-0 items-start gap-3">
-          <MailIcon aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-text-secondary" />
-          <div className="min-w-0">
-            <p className="break-all text-sm font-semibold text-text-primary">{profile.email}</p>
+      <div className="grid content-center gap-2">
+        <div className="rounded-control border border-border bg-surface-elevated/55 p-2.5">
+          <div className="flex min-w-0 items-start gap-3">
+            <MailIcon aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-text-secondary" />
+            <div className="min-w-0">
+              <p className="break-all text-sm font-semibold text-text-primary">{profile.email}</p>
+            </div>
           </div>
+          <p className="mt-2 flex items-center gap-2 text-caption text-text-secondary">
+            <span
+              className={`size-2 rounded-full ${profile.emailVerified ? 'bg-success' : 'bg-error'}`}
+            />
+            {profile.emailVerified ? 'Email подтверждён' : 'Email не подтверждён'}
+          </p>
         </div>
-        <p className="mt-2 flex items-center gap-2 text-caption text-text-secondary">
-          <span
-            className={`size-2 rounded-full ${profile.emailVerified ? 'bg-success' : 'bg-error'}`}
-          />
-          {profile.emailVerified ? 'Email подтверждён' : 'Email не подтверждён'}
-        </p>
+        <Link
+          to={routePaths.forgotPassword}
+          className="inline-flex min-h-10 items-center gap-2 justify-self-start text-sm font-semibold text-accent-text hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/30"
+        >
+          <ShieldIcon aria-hidden="true" className="size-4" />
+          Сменить пароль
+          <ArrowRightIcon aria-hidden="true" className="size-4" />
+        </Link>
       </div>
-      <Link
-        to={routePaths.forgotPassword}
-        className="mt-4 inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-accent-text hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/30"
-      >
-        <ShieldIcon aria-hidden="true" className="size-4" />
-        Сменить пароль
-        <ArrowRightIcon aria-hidden="true" className="size-4" />
-      </Link>
     </section>
   );
 }

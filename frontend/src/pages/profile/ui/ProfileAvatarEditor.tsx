@@ -1,3 +1,4 @@
+import PencilIcon from '@mingcute/react/core-regular/pencil-2';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react';
 
@@ -135,7 +136,13 @@ export function ProfileAvatarEditor({ accountKey, profile }: ProfileAvatarEditor
         className="group absolute inset-0 items-end rounded-full focus-visible:ring-action/70"
         onClick={() => dialogRef.current?.showModal()}
       >
-        <span className="rounded-pill border border-context-border bg-surface px-2 py-1 text-xs text-text-primary shadow-sm transition-colors group-hover:bg-control-hover motion-reduce:transition-none">
+        <span
+          aria-hidden="true"
+          className="absolute right-0 bottom-0 grid size-9 place-items-center rounded-full border border-context-border bg-surface text-accent-text shadow-sm group-hover:bg-control-hover sm:hidden"
+        >
+          <PencilIcon className="size-4" />
+        </span>
+        <span className="hidden rounded-pill border border-context-border bg-surface px-2 py-1 text-xs text-text-primary shadow-sm transition-colors group-hover:bg-control-hover motion-reduce:transition-none sm:inline">
           Изменить
         </span>
       </Button>

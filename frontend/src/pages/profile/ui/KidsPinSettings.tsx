@@ -51,124 +51,126 @@ export function KidsPinSettings({ accountKey }: { accountKey: string }) {
     <section
       id="kids-pin"
       aria-labelledby="kids-pin-heading"
-      className="rounded-card border border-border bg-surface/40 p-3 wide:p-5"
+      className="grid min-w-0 grid-rows-[auto_1fr] gap-3 rounded-card border border-border bg-surface/40 p-3 sm:p-4 wide:p-5"
     >
-      <header className="flex items-start justify-between gap-3">
-        <div>
-          <h2 ref={heading} id="kids-pin-heading" tabIndex={-1} className="text-heading">
-            Детский режим
-          </h2>
-          <p className="mt-1 text-caption text-text-secondary">
-            Задайте PIN из четырёх цифр, чтобы закрывать выход из Kids.
-          </p>
-        </div>
-        <span className="grid size-11 shrink-0 place-items-center rounded-full bg-watermark/10 text-accent-text">
+      <header className="flex items-center justify-between gap-3">
+        <h2 ref={heading} id="kids-pin-heading" tabIndex={-1} className="text-heading">
+          Детский режим
+        </h2>
+        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-watermark/10 text-accent-text">
           <LockIcon aria-hidden="true" className="size-5" />
         </span>
       </header>
-      {action ? (
-        <form
-          className="mt-4 grid gap-3"
-          onSubmit={async (event) => {
-            event.preventDefault();
-            if (pending) return;
-            setPending(true);
-            setError('');
-            try {
-              const status = removing
-                ? await removeKidsPin(password)
-                : await setKidsPin(pin, password);
-              await queryClient.cancelQueries({ queryKey, exact: true });
-              queryClient.setQueryData(queryKey, status);
-              closeEditor();
-              setFeedback(removing ? 'PIN-код удалён' : 'PIN-код сохранён');
-            } catch (error) {
-              setError(
-                pinErrorMessage(
-                  error,
-                  removing ? 'Не удалось удалить PIN-код.' : 'Не удалось сохранить PIN-код.',
-                ),
-              );
-            } finally {
-              setPending(false);
-            }
-          }}
-        >
-          {removing ? (
-            <p className="text-sm text-text-secondary">
-              Чтобы снова закрыть замок Kids, потребуется задать новый PIN-код.
-            </p>
-          ) : (
-            <KidsPinInput newPin value={pin} onChange={setPin} disabled={pending} />
-          )}
-          <Input
-            label="Пароль от аккаунта"
-            type="password"
-            autoComplete="current-password"
-            autoFocus={removing}
-            required
-            minLength={8}
-            maxLength={128}
-            value={password}
-            disabled={pending}
-            onChange={(event) => setPassword(event.currentTarget.value)}
-          />
-          {error && <Feedback tone="error">{error}</Feedback>}
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={pending || (!removing && pin.length !== 4)}>
-              {removing
-                ? pending
-                  ? 'Удаляем…'
-                  : 'Удалить PIN-код'
-                : pending
-                  ? 'Сохраняем…'
-                  : 'Сохранить PIN'}
-            </Button>
-            <Button variant="ghost" disabled={pending} onClick={closeEditor}>
-              Отмена
-            </Button>
-          </div>
-        </form>
-      ) : (
-        <div className="mt-4 grid justify-items-start gap-2">
-          {feedback && <Feedback tone="success">{feedback}</Feedback>}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="secondary"
-              disabled={status.isFetching}
-              onClick={() => {
-                if (status.isError) {
-                  void status.refetch();
-                  return;
-                }
-                setFeedback('');
-                setAction('save');
-              }}
-            >
-              {status.isFetching
-                ? 'Проверяем…'
-                : status.isError
-                  ? 'Повторить проверку'
-                  : status.data?.configured
-                    ? 'Изменить PIN-код'
-                    : 'Задать PIN-код'}
-            </Button>
-            {status.data?.configured && !status.isError && (
+      <div className="grid content-center gap-3">
+        <p className="text-caption text-text-secondary">
+          Задайте PIN из четырёх цифр, чтобы закрывать выход из Kids.
+        </p>
+        {action ? (
+          <form
+            className="grid content-start gap-3"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              if (pending) return;
+              setPending(true);
+              setError('');
+              try {
+                const status = removing
+                  ? await removeKidsPin(password)
+                  : await setKidsPin(pin, password);
+                await queryClient.cancelQueries({ queryKey, exact: true });
+                queryClient.setQueryData(queryKey, status);
+                closeEditor();
+                setFeedback(removing ? 'PIN-код удалён' : 'PIN-код сохранён');
+              } catch (error) {
+                setError(
+                  pinErrorMessage(
+                    error,
+                    removing ? 'Не удалось удалить PIN-код.' : 'Не удалось сохранить PIN-код.',
+                  ),
+                );
+              } finally {
+                setPending(false);
+              }
+            }}
+          >
+            {removing ? (
+              <p className="text-sm text-text-secondary">
+                Чтобы снова закрыть замок Kids, потребуется задать новый PIN-код.
+              </p>
+            ) : (
+              <KidsPinInput newPin value={pin} onChange={setPin} disabled={pending} />
+            )}
+            <Input
+              label="Пароль от аккаунта"
+              type="password"
+              autoComplete="current-password"
+              autoFocus={removing}
+              required
+              minLength={8}
+              maxLength={128}
+              value={password}
+              disabled={pending}
+              onChange={(event) => setPassword(event.currentTarget.value)}
+            />
+            {error && <Feedback tone="error">{error}</Feedback>}
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" disabled={pending || (!removing && pin.length !== 4)}>
+                {removing
+                  ? pending
+                    ? 'Удаляем…'
+                    : 'Удалить PIN-код'
+                  : pending
+                    ? 'Сохраняем…'
+                    : 'Сохранить PIN'}
+              </Button>
+              <Button variant="ghost" disabled={pending} onClick={closeEditor}>
+                Отмена
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <div className="grid justify-items-start gap-2">
+            {feedback && <Feedback tone="success">{feedback}</Feedback>}
+            <div className="flex flex-wrap gap-2">
               <Button
-                variant="ghost"
+                variant="secondary"
                 disabled={status.isFetching}
                 onClick={() => {
+                  if (status.isError) {
+                    void status.refetch();
+                    return;
+                  }
                   setFeedback('');
-                  setAction('remove');
+                  setAction('save');
                 }}
               >
-                Удалить PIN-код
+                {status.isFetching
+                  ? 'Проверяем…'
+                  : status.isError
+                    ? 'Повторить проверку'
+                    : status.data?.configured
+                      ? 'Изменить PIN-код'
+                      : 'Задать PIN-код'}
               </Button>
+              {status.data?.configured && !status.isError && (
+                <Button
+                  variant="ghost"
+                  disabled={status.isFetching}
+                  onClick={() => {
+                    setFeedback('');
+                    setAction('remove');
+                  }}
+                >
+                  Удалить PIN-код
+                </Button>
+              )}
+            </div>
+            {status.isError && (
+              <Feedback tone="error">Не удалось проверить настройки PIN.</Feedback>
             )}
           </div>
-          {status.isError && <Feedback tone="error">Не удалось проверить настройки PIN.</Feedback>}
-        </div>
-      )}
+        )}
+      </div>
     </section>
   );
 }
