@@ -246,6 +246,20 @@
       "when": 1797056835205,
       "tag": "0034_kids_pin",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797060762763,
+      "tag": "0035_profile_sponsorship",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797065160135,
+      "tag": "0036_neon_sponsor_frame",
+      "breakpoints": true
     }
   ]
 }

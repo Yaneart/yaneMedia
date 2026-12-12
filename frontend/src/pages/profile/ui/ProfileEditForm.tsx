@@ -32,6 +32,7 @@ type ProfileEditFormProps = {
   accountKey: string;
   profile: PrivateProfile;
   settings: ProfileSettings;
+  onClose: () => void;
 };
 
 function PrivacySwitch({
@@ -77,7 +78,7 @@ function hasKeys(value: object): boolean {
   return Object.keys(value).length > 0;
 }
 
-export function ProfileEditForm({ accountKey, profile, settings }: ProfileEditFormProps) {
+export function ProfileEditForm({ accountKey, profile, settings, onClose }: ProfileEditFormProps) {
   const queryClient = useQueryClient();
   const { state, setAuthenticated, refresh } = useAuth();
   const [draft, setFields] = useState<ProfileFormFields>(() =>
@@ -124,6 +125,14 @@ export function ProfileEditForm({ accountKey, profile, settings }: ProfileEditFo
     event.preventDefault();
     if (isSubmitting) return;
 
+    const changes = createProfileChanges(fields, profile, settings);
+    const changesProfile = hasKeys(changes.profile);
+    const changesSettings = hasKeys(changes.settings);
+    if (!changesProfile && !changesSettings) {
+      onClose();
+      return;
+    }
+
     const form = event.currentTarget;
     const nextErrors = validateProfileForm(fields);
     if (fields.displayName === profile.displayName) delete nextErrors.displayName;
@@ -135,14 +144,6 @@ export function ProfileEditForm({ accountKey, profile, settings }: ProfileEditFo
     const invalidFields = Object.keys(nextErrors);
     if (invalidFields.length > 0) {
       requestAnimationFrame(() => focusFirstInvalidField(form, invalidFields));
-      return;
-    }
-
-    const changes = createProfileChanges(fields, profile, settings);
-    const changesProfile = hasKeys(changes.profile);
-    const changesSettings = hasKeys(changes.settings);
-    if (!changesProfile && !changesSettings) {
-      setSubmitSuccess('Изменений пока нет.');
       return;
     }
 
@@ -174,6 +175,7 @@ export function ProfileEditForm({ accountKey, profile, settings }: ProfileEditFo
         type: 'profile',
         handles: [profile.handle, currentProfile.handle],
       });
+      onClose();
     } catch (error: unknown) {
       if (error instanceof ApiClientError && error.status === 401) {
         await refresh();
@@ -238,12 +240,17 @@ export function ProfileEditForm({ accountKey, profile, settings }: ProfileEditFo
 
   return (
     <section
+      id="profile-edit"
       aria-labelledby="profile-settings-heading"
       className="min-w-0 rounded-card border border-border bg-surface/40 p-3 sm:p-4 xl:p-5 wide:p-6"
     >
       <div>
-        <h2 id="profile-settings-heading" className="text-heading text-text-primary">
-          Публичная информация
+        <h2
+          id="profile-settings-heading"
+          tabIndex={-1}
+          className="scroll-mt-24 text-heading text-text-primary"
+        >
+          Редактирование профиля
         </h2>
         <p className="mt-2 max-w-3xl text-body text-text-secondary">
           Эти данные видны на вашей публичной странице. Email и история просмотра всегда остаются
@@ -376,6 +383,15 @@ export function ProfileEditForm({ accountKey, profile, settings }: ProfileEditFo
               {submitError ?? submitSuccess}
             </Feedback>
           )}
+          <Button
+            type="button"
+            variant="secondary"
+            size="small"
+            disabled={isSubmitting}
+            onClick={onClose}
+          >
+            Отмена
+          </Button>
           <Button
             type="submit"
             size="small"

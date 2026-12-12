@@ -30,6 +30,7 @@ import {
   AdminUserIdDto,
   AccountBanDto,
   PostingRestrictionDto,
+  SponsorshipDto,
   ProfileFieldModerationDto,
   type AdminReportCursorPageDto,
   CreateReportDto,
@@ -259,6 +260,20 @@ export class AdminWorkspaceController {
     @Body(strictValidation) dto: AccountBanDto,
   ) {
     return this.workspace.setAccountBan(userId, user.id, dto);
+  }
+
+  @NoStore()
+  @Post('users/:userId/sponsorship')
+  @HttpCode(204)
+  @Throttle({ default: SOCIAL_RATE_LIMITS.moderationWrite })
+  @UseGuards(CsrfGuard, ThrottlerGuard, StrictBodyFieldsGuard)
+  @StrictBodyFields('decision', 'term')
+  setSponsorship(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param(strictValidation) { userId }: AdminUserIdDto,
+    @Body(strictValidation) dto: SponsorshipDto,
+  ) {
+    return this.workspace.setSponsorship(userId, user.id, dto);
   }
 
   @NoStore()

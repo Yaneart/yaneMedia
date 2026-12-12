@@ -176,6 +176,13 @@ export class AccountBanDto extends ModerationDecisionDto {
   days?: number;
 }
 
+const SPONSOR_TERMS = [30, 90, 365, 'permanent', 'remove'] as const;
+
+export class SponsorshipDto extends ModerationDecisionDto {
+  @IsIn(SPONSOR_TERMS)
+  term!: (typeof SPONSOR_TERMS)[number];
+}
+
 export class ProfileFieldModerationDto extends ModerationDecisionDto {
   @IsIn(PROFILE_MODERATION_FIELDS)
   field!: ProfileModerationField;

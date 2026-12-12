@@ -11,6 +11,7 @@ import type {
   ProfileModerationField,
   ProfileIdentityAction,
   ProfileChangeRequest,
+  SponsorshipTerm,
 } from '../model/moderation';
 
 function get<T>(path: string, params: URLSearchParams, signal?: AbortSignal) {
@@ -99,6 +100,10 @@ export function setAdminAccountBan(
   days?: number,
 ) {
   return post(`/admin/users/${encodeURIComponent(userId)}/account-ban`, { banned, days, decision });
+}
+
+export function setAdminSponsorship(userId: string, term: SponsorshipTerm, decision: string) {
+  return post(`/admin/users/${encodeURIComponent(userId)}/sponsorship`, { term, decision });
 }
 
 export function getProfileChangeRequests(signal?: AbortSignal) {

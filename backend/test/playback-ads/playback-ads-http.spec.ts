@@ -111,15 +111,38 @@ describe('playback ads HTTP contract', () => {
     }
   });
 
-  function authorize(role: 'user' | 'admin') {
+  function authorize(
+    role: 'user' | 'admin',
+    sponsorship?: { sponsorSince: Date; sponsorUntil: Date | null },
+  ) {
     findUserBySessionHash.mockReset().mockResolvedValue({
       id: 'test-account',
       role,
       displayName: 'Viewer',
       email: 'viewer@example.com',
       createdAt: new Date(),
+      ...sponsorship,
     });
   }
+
+  it('omits both ad placements for active sponsors and restores the policy after expiry', async () => {
+    expect((await update({ ...settings, prerollEnabled: true })).status).toBe(200);
+    const sponsorSince = new Date(Date.now() - 86_400_000);
+    const request = () => fetch(`${baseUrl}/playback/ads`, { headers: { Cookie: cookie } });
+
+    authorize('user', { sponsorSince, sponsorUntil: null });
+    const permanent = await request();
+    expect(permanent.headers.get('Cache-Control')).toBe('no-store');
+    expect(await permanent.json()).toEqual({ data: null });
+
+    authorize('user', { sponsorSince, sponsorUntil: new Date(Date.now() + 86_400_000) });
+    expect(await (await request()).json()).toEqual({ data: null });
+
+    authorize('user', { sponsorSince, sponsorUntil: new Date(Date.now() - 1) });
+    const expected = { data: { prerollEnabled: true, midrollEnabled: true } };
+    expect(await (await request()).json()).toMatchObject(expected);
+    expect(await (await fetch(`${baseUrl}/playback/ads`)).json()).toMatchObject(expected);
+  });
 
   function update(body: unknown, headers: Record<string, string> = adminHeaders) {
     return fetch(`${baseUrl}/admin/playback-ads`, {

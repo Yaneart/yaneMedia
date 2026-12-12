@@ -3,6 +3,7 @@ export const SOCIAL_RATE_LIMITS = {
   publicProfileLookup: { limit: 60, ttl: 60_000 },
   profileWrite: { limit: 10, ttl: 10 * 60_000 },
   avatarWrite: { limit: 5, ttl: 10 * 60_000 },
+  avatarFrameWrite: { limit: 20, ttl: 60_000 },
   ratingWrite: { limit: 30, ttl: 60_000 },
   reviewCreate: { limit: 10, ttl: 10 * 60_000 },
   reviewWrite: { limit: 10, ttl: 60_000 },

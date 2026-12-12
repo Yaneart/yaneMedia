@@ -88,9 +88,12 @@ export interface AdminUser {
 }
 
 export interface AdminUserDetails extends AdminUser {
+  sponsorship?: { until: string | null } | null;
   remainingChanges: Record<ProfileIdentityField, number | null>;
   profileChangeRequests: (ProfileChangeRequest & { reason: string })[];
 }
+
+export type SponsorshipTerm = 30 | 90 | 365 | 'permanent' | 'remove';
 
 export interface ModerationEvent {
   id: string;

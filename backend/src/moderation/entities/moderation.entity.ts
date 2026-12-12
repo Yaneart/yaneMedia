@@ -43,6 +43,8 @@ export const moderationAction = pgEnum('moderation_action', [
   'profile_identity_grant',
   'profile_identity_unlimited',
   'profile_change_request_reject',
+  'sponsor_grant',
+  'sponsor_remove',
 ]);
 
 export const PROFILE_MODERATION_FIELDS = ['avatar', 'bio', 'handle', 'displayName'] as const;

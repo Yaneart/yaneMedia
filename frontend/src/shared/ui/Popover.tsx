@@ -32,6 +32,7 @@ export type PopoverProps = Omit<ComponentPropsWithoutRef<'div'>, 'children'> & {
   keepMounted?: boolean;
   stablePosition?: boolean;
   restoreFocusOnClose?: boolean;
+  focusPanelOnOpen?: boolean;
   gap?: number;
   maxPanelHeight?: number;
 };
@@ -52,6 +53,7 @@ export function Popover({
   keepMounted = false,
   stablePosition = false,
   restoreFocusOnClose = false,
+  focusPanelOnOpen = false,
   gap = 8,
   maxPanelHeight,
   ...props
@@ -239,6 +241,13 @@ export function Popover({
     }
   };
 
+  const panelVisible = panelStyle.visibility === 'visible';
+  useEffect(() => {
+    if (focusPanelOnOpen && isOpen && panelVisible) {
+      panelRef.current?.focus({ preventScroll: true });
+    }
+  }, [focusPanelOnOpen, isOpen, panelVisible]);
+
   return (
     <div {...props} ref={containerRef} className={['relative inline-flex', className].join(' ')}>
       <IconButton
@@ -260,6 +269,7 @@ export function Popover({
           <div
             ref={panelRef}
             hidden={!isOpen}
+            tabIndex={focusPanelOnOpen ? -1 : undefined}
             id={panelId}
             style={{ ...panelStyle, maxHeight: panelStyle.maxHeight ?? maxPanelHeight }}
             className={[

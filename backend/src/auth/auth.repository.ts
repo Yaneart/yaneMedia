@@ -42,7 +42,8 @@ export class AuthRepository {
     now = new Date(),
     requireVerified = true,
   ): Promise<
-    | Pick<User, 'id' | 'displayName' | 'email' | 'createdAt' | 'role' | 'emailVerifiedAt'>
+    | (Pick<User, 'id' | 'displayName' | 'email' | 'createdAt' | 'role' | 'emailVerifiedAt'> &
+        Partial<Pick<User, 'sponsorSince' | 'sponsorUntil'>>)
     | undefined
   > {
     const [user] = await this.databaseService.db
@@ -52,6 +53,8 @@ export class AuthRepository {
         email: users.email,
         createdAt: users.createdAt,
         role: users.role,
+        sponsorSince: users.sponsorSince,
+        sponsorUntil: users.sponsorUntil,
         emailVerifiedAt: users.emailVerifiedAt,
       })
       .from(sessions)

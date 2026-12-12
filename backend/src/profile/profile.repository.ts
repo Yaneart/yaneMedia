@@ -1,5 +1,5 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { and, count, desc, eq, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
 import { reviewComments } from '../comments/entities/review-comment.entity';
 import { mediaComments } from '../media-comments/entities/media-comment.entity';
@@ -23,6 +23,9 @@ export type AvatarChange = {
 export type PublicProfileRecord = Pick<
   User,
   | 'avatarAssetId'
+  | 'avatarFrame'
+  | 'sponsorSince'
+  | 'sponsorUntil'
   | 'bio'
   | 'createdAt'
   | 'displayName'
@@ -72,6 +75,24 @@ export class ProfileRepository {
     await this.databaseService.db.update(users).set({ kidsPinHash }).where(eq(users.id, userId));
   }
 
+  async setAvatarFrame(
+    userId: string,
+    avatarFrame: User['avatarFrame'],
+  ): Promise<User | undefined> {
+    const [user] = await this.databaseService.db
+      .update(users)
+      .set({ avatarFrame, updatedAt: new Date() })
+      .where(
+        and(
+          eq(users.id, userId),
+          isNotNull(users.sponsorSince),
+          or(isNull(users.sponsorUntil), sql`${users.sponsorUntil} > statement_timestamp()`),
+        ),
+      )
+      .returning();
+    return user;
+  }
+
   searchPublicProfiles(query: string) {
     const search = profileSearch(query);
     if (!search) return [];
@@ -96,6 +117,9 @@ export class ProfileRepository {
         role: users.role,
         avatarAssetId: users.avatarAssetId,
         bio: users.bio,
+        avatarFrame: users.avatarFrame,
+        sponsorSince: users.sponsorSince,
+        sponsorUntil: users.sponsorUntil,
         createdAt: users.createdAt,
         ratingsPublic: users.ratingsPublic,
         favoritesPublic: users.favoritesPublic,

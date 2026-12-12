@@ -9,6 +9,7 @@ import { AuthRepository } from '../auth.repository';
 import { SESSION_COOKIE_NAME } from '../session-cookie';
 import { hashToken, isToken } from '../token';
 import type { AuthenticatedUser } from '../auth-request';
+import { isSponsor } from '../../users/sponsorship';
 
 @Injectable()
 export class SessionGuard implements CanActivate {
@@ -34,6 +35,7 @@ export class SessionGuard implements CanActivate {
       email: user.email,
       createdAt: user.createdAt.toISOString(),
       role: user.role,
+      ...(isSponsor(user, now) ? { isSponsor: true as const } : {}),
     };
   }
 

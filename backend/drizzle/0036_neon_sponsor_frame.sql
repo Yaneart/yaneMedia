@@ -1,0 +1,1 @@
+ALTER TYPE "public"."sponsor_frame" ADD VALUE 'neon';

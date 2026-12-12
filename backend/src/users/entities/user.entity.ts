@@ -12,9 +12,11 @@ import {
   varchar,
 } from 'drizzle-orm/pg-core';
 import { RESERVED_HANDLES } from '../handle';
+import { SPONSOR_FRAMES } from '../sponsorship';
 import { profileAssets } from '../../profile/profile-asset.entity';
 
 export const userRole = pgEnum('user_role', ['user', 'admin']);
+export const sponsorFrame = pgEnum('sponsor_frame', SPONSOR_FRAMES);
 
 export const users = pgTable(
   'users',
@@ -43,6 +45,9 @@ export const users = pgTable(
     emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
     passwordHash: text('password_hash').notNull(),
     kidsPinHash: text('kids_pin_hash'),
+    sponsorSince: timestamp('sponsor_since', { withTimezone: true }),
+    sponsorUntil: timestamp('sponsor_until', { withTimezone: true }),
+    avatarFrame: sponsorFrame('avatar_frame'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },

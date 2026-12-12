@@ -139,10 +139,14 @@ export function createProfileChanges(
   ) {
     profileChanges.displayName = displayName;
   }
-  if (profile.remainingChanges.handle !== 0 && handle !== profile.handle) {
+  if (
+    profile.remainingChanges.handle !== 0 &&
+    fields.handle !== profile.handle &&
+    handle !== profile.handle
+  ) {
     profileChanges.handle = handle;
   }
-  if (bio !== profile.bio) profileChanges.bio = bio;
+  if (fields.bio !== profile.bio && bio !== profile.bio) profileChanges.bio = bio;
 
   const ratingsVisibility = fields.ratingsPublic ? 'public' : 'private';
   const favoritesVisibility = fields.favoritesPublic ? 'public' : 'private';

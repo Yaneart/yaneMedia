@@ -27,6 +27,7 @@ import type {
   ProfileSettingsDto,
 } from './dto/profile.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
+import { UpdateAvatarFrameDto } from './dto/update-avatar-frame.dto';
 import { UpdateProfileSettingsDto } from './dto/update-profile-settings.dto';
 import { ProfileService } from './profile.service';
 import { PROFILE_AVATAR_MAX_BYTES } from './profile-asset.store';
@@ -69,6 +70,17 @@ export class ProfileController {
   @Get('settings')
   getSettings(@CurrentUser() user: AuthenticatedUser): Promise<ProfileSettingsDto> {
     return this.profileService.getSettings(user.id);
+  }
+
+  @Patch('avatar-frame')
+  @Throttle({ default: SOCIAL_RATE_LIMITS.avatarFrameWrite })
+  @UseGuards(ThrottlerGuard, StrictBodyFieldsGuard)
+  @StrictBodyFields('frame')
+  setAvatarFrame(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(strictValidation) { frame }: UpdateAvatarFrameDto,
+  ): Promise<PrivateProfileDto> {
+    return this.profileService.setAvatarFrame(user.id, frame);
   }
 
   @Get('ratings')

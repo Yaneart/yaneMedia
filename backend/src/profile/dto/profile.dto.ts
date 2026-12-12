@@ -1,4 +1,5 @@
 import type { ProfileIdentityRemaining } from '../../users/profile-identity';
+import type { SponsorFrame } from '../../users/sponsorship';
 
 export class ProfileCountsDto {
   reviews!: number;
@@ -23,6 +24,8 @@ export class PublicProfileDto {
   handle!: string;
   displayName!: string;
   isAdmin!: boolean;
+  isSponsor?: true;
+  avatarFrame?: SponsorFrame;
   avatarUrl!: string | null;
   bio!: string;
   joinedAt!: string;
@@ -34,6 +37,9 @@ export class PrivateProfileDto {
   handle!: string;
   displayName!: string;
   isAdmin!: boolean;
+  isSponsor?: true;
+  avatarFrame?: SponsorFrame;
+  sponsorUntil?: string | null;
   avatarUrl!: string | null;
   bio!: string;
   joinedAt!: string;

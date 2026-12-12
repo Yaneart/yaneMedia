@@ -132,6 +132,12 @@
   }
 }
 
+@keyframes profile-neon-sweep {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
 .yane-loader-shimmer {
   position: relative;
   color: var(--theme-text-secondary);

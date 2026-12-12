@@ -152,6 +152,9 @@ describePostgres('auth with PostgreSQL', () => {
       email: user.email,
       createdAt: user.createdAt,
       role: 'user',
+      emailVerifiedAt: expect.any(Date),
+      sponsorSince: null,
+      sponsorUntil: null,
     });
     await expect(
       authRepository.findUserBySessionHash(tokenHash, expiresAt),

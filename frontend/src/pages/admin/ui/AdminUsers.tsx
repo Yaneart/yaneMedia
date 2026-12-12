@@ -30,6 +30,7 @@ import { API_BASE_URL } from '@/shared/api/apiConfig';
 import { AdminDecision, type AdminDecisionRequest } from './AdminDecision';
 import { AdminHistory } from './AdminHistory';
 import { AdminProfileIdentity } from './AdminProfileIdentity';
+import { AdminSponsorship } from './AdminSponsorship';
 import { AdminUserSkeleton } from './AdminSkeletons';
 
 const restrictionOptions = [1, 3, 7, 14, 30, 90].map((days) => ({
@@ -410,6 +411,15 @@ export function AdminUsers({ accountKey }: { accountKey: string }) {
                     </p>
                   )}
                   {notice?.userId === user.id && <Feedback tone="success">{notice.text}</Feedback>}
+                  <AdminSponsorship
+                    key={user.id}
+                    user={user}
+                    accountKey={accountKey}
+                    decide={(request) => {
+                      setNotice(null);
+                      setDecision(request);
+                    }}
+                  />
                   <UserActions
                     key={`${user.id}:${initialField}`}
                     initialField={initialField}

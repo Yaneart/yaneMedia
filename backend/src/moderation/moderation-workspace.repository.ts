@@ -8,10 +8,12 @@ import { createInitialHandle } from '../users/handle';
 import { users } from '../users/entities/user.entity';
 import { remainingIdentityChanges } from '../users/profile-identity';
 import { profileSearch } from '../users/profile-search';
+import { isSponsor } from '../users/sponsorship';
 import type {
   AccountBanDto,
   ProfileFieldModerationDto,
   PostingRestrictionDto,
+  SponsorshipDto,
 } from './dto/moderation.dto';
 import { contentReports, moderationEvents } from './entities/moderation.entity';
 import { profileChangeRequests } from './entities/profile-change-request.entity';
@@ -107,6 +109,8 @@ export class ModerationWorkspaceRepository {
     const [user] = await this.database.db
       .select({
         ...userSummary,
+        sponsorSince: users.sponsorSince,
+        sponsorUntil: users.sponsorUntil,
         identity: {
           profileChangesUnlimited: users.profileChangesUnlimited,
           displayNameChanges: users.displayNameChanges,
@@ -125,12 +129,58 @@ export class ModerationWorkspaceRepository {
         and(eq(profileChangeRequests.userId, userId), eq(profileChangeRequests.status, 'open')),
       )
       .orderBy(desc(profileChangeRequests.createdAt), desc(profileChangeRequests.id));
-    const { identity, ...summary } = user;
+    const { identity, sponsorSince, sponsorUntil, ...summary } = user;
     return {
       ...summary,
+      sponsorship: isSponsor({ sponsorSince, sponsorUntil }) ? { until: sponsorUntil } : null,
       remainingChanges: remainingIdentityChanges({ ...identity, role: user.role }),
       profileChangeRequests: requests,
     };
+  }
+
+  setSponsorship(userId: string, administratorUserId: string, input: SponsorshipDto) {
+    return this.database.db.transaction(async (tx) => {
+      const [user] = await tx
+        .select({
+          sponsorSince: users.sponsorSince,
+          sponsorUntil: users.sponsorUntil,
+        })
+        .from(users)
+        .where(eq(users.id, userId))
+        .for('update');
+      if (!user) throw new NotFoundException('Пользователь не найден');
+
+      const now = new Date();
+      const active = isSponsor(user, now);
+      const remove = input.term === 'remove';
+      if (
+        (remove && !user.sponsorSince) ||
+        (input.term === 'permanent' && active && !user.sponsorUntil)
+      )
+        return;
+      if (typeof input.term === 'number' && active && !user.sponsorUntil)
+        throw new ConflictException('У пользователя уже действует бессрочный статус.');
+      const start = active && user.sponsorUntil ? user.sponsorUntil : now;
+      const until =
+        typeof input.term === 'number' ? new Date(start.getTime() + input.term * 86_400_000) : null;
+
+      await tx
+        .update(users)
+        .set({
+          sponsorSince: remove ? null : active ? user.sponsorSince : now,
+          sponsorUntil: until,
+          ...(remove ? { avatarFrame: null } : {}),
+        })
+        .where(eq(users.id, userId));
+      await tx.insert(moderationEvents).values({
+        administratorUserId,
+        subjectUserId: userId,
+        entityId: userId,
+        decision: input.decision,
+        action: remove ? 'sponsor_remove' : 'sponsor_grant',
+        detail: until?.toISOString(),
+      });
+    });
   }
 
   setPostingRestriction(userId: string, administratorUserId: string, input: PostingRestrictionDto) {

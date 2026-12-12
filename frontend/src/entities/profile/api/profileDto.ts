@@ -1,5 +1,6 @@
 import type { MediaSummaryDto } from '@/entities/media';
 import type { CursorPageDto } from '@/shared/api';
+import type { SponsorFrame } from '../model/sponsorship';
 
 export type ProfileVisibilityDto = {
   ratings: boolean;
@@ -17,6 +18,8 @@ export type PublicProfileDto = {
   handle: string;
   displayName: string;
   isAdmin?: boolean;
+  isSponsor?: boolean;
+  avatarFrame?: SponsorFrame;
   avatarUrl: string | null;
   bio: string;
   joinedAt: string;
@@ -31,6 +34,7 @@ export type PrivateProfileDto = Omit<PublicProfileDto, 'counts'> & {
   counts: ProfileCountsDto;
   email: string;
   emailVerified: boolean;
+  sponsorUntil?: string | null;
   remainingChanges: { displayName: number | null; handle: number | null };
 };
 

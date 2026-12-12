@@ -60,6 +60,21 @@ describe('profile form', () => {
     });
   });
 
+  test('keeps an untouched multiline bio out of the save payload', () => {
+    const savedProfile = { ...profile, bio: 'Люблю кино\nИ сериалы' };
+    const fields = createProfileFormFields(savedProfile, settings);
+
+    expect(createProfileChanges(fields, savedProfile, settings)).toEqual({
+      profile: {},
+      settings: {},
+    });
+
+    fields.bio += ' тоже';
+    expect(createProfileChanges(fields, savedProfile, settings).profile).toEqual({
+      bio: 'Люблю кино И сериалы тоже',
+    });
+  });
+
   test('builds minimal normalized identity and privacy payloads', () => {
     const fields = createProfileFormFields(profile, settings);
     fields.displayName = ' Новое   имя ';

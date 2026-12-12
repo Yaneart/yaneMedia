@@ -1,6 +1,7 @@
 import { mapMediaSummary } from '@/entities/media';
 import { apiRequest, createCursorSearch, mapCursorPage } from '@/shared/api';
 import { API_BASE_URL } from '@/shared/api/apiConfig';
+import type { SponsorFrame } from '../model/sponsorship';
 import type {
   PrivateProfile,
   ProfileMediaPage,
@@ -71,6 +72,16 @@ export async function updateProfileAvatar(avatar: File): Promise<PrivateProfile>
     body,
   });
 
+  return { ...dto, avatarUrl: mapAvatarUrl(dto.avatarUrl) };
+}
+
+export async function updateAvatarFrame(frame: SponsorFrame | null): Promise<PrivateProfile> {
+  const dto = await apiRequest<PrivateProfileDto>('/profile/avatar-frame', {
+    method: 'PATCH',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', 'X-YaneMedia-CSRF': '1' },
+    body: JSON.stringify({ frame }),
+  });
   return { ...dto, avatarUrl: mapAvatarUrl(dto.avatarUrl) };
 }
 

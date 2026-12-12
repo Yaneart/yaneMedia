@@ -1,5 +1,5 @@
 // Предметные схемы будут экспортироваться отсюда по мере их появления.
-export { userRole, users } from '../users/entities/user.entity';
+export { sponsorFrame, userRole, users } from '../users/entities/user.entity';
 export { profileAssets } from '../profile/profile-asset.entity';
 export { playbackAdSettings } from '../playback-ads/playback-ad-settings.entity';
 export {

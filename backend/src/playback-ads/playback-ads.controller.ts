@@ -17,8 +17,11 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Response } from 'express';
+import type { AuthenticatedUser } from '../auth/auth-request';
+import { OptionalCurrentUser } from '../auth/decorators/current-user.decorator';
 import { AdminGuard } from '../auth/guards/admin.guard';
 import { CsrfGuard } from '../auth/guards/csrf.guard';
+import { OptionalSessionGuard } from '../auth/guards/optional-session.guard';
 import { SessionGuard } from '../auth/guards/session.guard';
 import { NoStore } from '../platform/http/cache-policy';
 import { StrictBodyFields, StrictBodyFieldsGuard } from '../profile/strict-body-fields.guard';
@@ -86,8 +89,11 @@ export class PlaybackAdsController {
 
   @Get('playback/ads')
   @NoStore()
-  getActiveConfig(): Promise<ActivePlaybackAdsDto | null> {
-    return this.ads.getActiveConfig();
+  @UseGuards(OptionalSessionGuard)
+  async getActiveConfig(
+    @OptionalCurrentUser() user?: AuthenticatedUser,
+  ): Promise<ActivePlaybackAdsDto | null> {
+    return user?.isSponsor ? null : this.ads.getActiveConfig();
   }
 
   @Post('playback/ads/events')

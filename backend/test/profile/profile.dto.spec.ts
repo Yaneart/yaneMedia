@@ -1,5 +1,6 @@
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { HandleAvailabilityQueryDto } from '../../src/profile/dto/handle-availability-query.dto';
+import { UpdateAvatarFrameDto } from '../../src/profile/dto/update-avatar-frame.dto';
 import { UpdateProfileSettingsDto } from '../../src/profile/dto/update-profile-settings.dto';
 import { UpdateProfileDto } from '../../src/profile/dto/update-profile.dto';
 
@@ -14,6 +15,15 @@ function transform<T extends object>(metatype: new () => T, value: unknown): Pro
 }
 
 describe('profile DTOs', () => {
+  it('accepts the neon avatar frame and rejects unknown frame IDs', async () => {
+    await expect(transform(UpdateAvatarFrameDto, { frame: 'neon' })).resolves.toMatchObject({
+      frame: 'neon',
+    });
+    await expect(transform(UpdateAvatarFrameDto, { frame: 'unknown' })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+
   it('normalizes editable profile fields', async () => {
     await expect(
       transform(UpdateProfileDto, {

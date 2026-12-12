@@ -36,6 +36,8 @@ export const moderationActionLabels: Record<string, string> = {
   profile_identity_grant: 'Выданы дополнительные смены',
   profile_identity_unlimited: 'Лимит смены имени и ID снят',
   profile_change_request_reject: 'Заявка на смену данных отклонена',
+  sponsor_grant: 'Статус «Спонсор» выдан или продлён',
+  sponsor_remove: 'Статус «Спонсор» снят',
 };
 
 const dateFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
@@ -45,6 +47,8 @@ export function formatModerationDate(value: string) {
 
 export function formatModerationDetail(action: string, detail: string | null) {
   if (action === 'account_ban') return detail ? `До ${formatModerationDate(detail)}` : 'Навсегда';
+  if (action === 'sponsor_grant')
+    return detail ? `До ${formatModerationDate(detail)}` : 'Бессрочно';
   if (!detail) return '';
   if (action === 'posting_restrict') return `До ${formatModerationDate(detail)}`;
   if (action === 'profile_field_remove')

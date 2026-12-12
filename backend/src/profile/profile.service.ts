@@ -1,6 +1,12 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import type { User } from '../users/entities/user.entity';
 import { remainingIdentityChanges } from '../users/profile-identity';
+import { isSponsor } from '../users/sponsorship';
 import type { MediaSummaryDto } from '../media/dto/media-summary.dto';
 import { MediaCatalogService } from '../media/catalog/media-catalog.service';
 import { AppLogger } from '../platform/logging/app-logger';
@@ -74,6 +80,7 @@ export class ProfileService {
       handle: profile.handle,
       displayName: profile.displayName,
       isAdmin: profile.role === 'admin',
+      ...profileSponsorship(profile),
       avatarUrl: profile.avatarAssetId
         ? `/api/v1/profile-assets/avatar_${profile.avatarAssetId}.webp`
         : null,
@@ -141,6 +148,17 @@ export class ProfileService {
     requireChanges(dto);
 
     return this.updateAndRead(userId, dto);
+  }
+
+  async setAvatarFrame(userId: string, frame: User['avatarFrame']): Promise<PrivateProfileDto> {
+    const user = await this.profileRepository.setAvatarFrame(userId, frame);
+    if (!user) {
+      throw new ForbiddenException({
+        code: 'SPONSOR_REQUIRED',
+        message: 'Рамки аватара доступны при активном статусе «Спонсор».',
+      });
+    }
+    return this.toPrivateProfileWithCounts(user);
   }
 
   async getSettings(userId: string): Promise<ProfileSettingsDto> {
@@ -310,10 +328,13 @@ function toPrivateProfile(
   reviewsCount: number,
   commentsCount: number,
 ): PrivateProfileDto {
+  const sponsorship = profileSponsorship(user);
   return {
     handle: user.handle,
     displayName: user.displayName,
     isAdmin: user.role === 'admin',
+    ...sponsorship,
+    ...(sponsorship.isSponsor ? { sponsorUntil: user.sponsorUntil?.toISOString() ?? null } : {}),
     avatarUrl: user.avatarAssetId
       ? `/api/v1/profile-assets/avatar_${user.avatarAssetId}.webp`
       : null,
@@ -333,6 +354,14 @@ function toPrivateProfile(
     emailVerified: user.emailVerifiedAt !== null,
     remainingChanges: remainingIdentityChanges(user),
   };
+}
+
+function profileSponsorship(
+  user: Pick<User, 'sponsorSince' | 'sponsorUntil' | 'avatarFrame'>,
+): Pick<PublicProfileDto, 'isSponsor' | 'avatarFrame'> {
+  return isSponsor(user)
+    ? { isSponsor: true as const, ...(user.avatarFrame ? { avatarFrame: user.avatarFrame } : {}) }
+    : {};
 }
 
 function toSettings(user: User): ProfileSettingsDto {
