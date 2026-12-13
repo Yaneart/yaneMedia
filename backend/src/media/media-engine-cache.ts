@@ -32,21 +32,27 @@ function needsDetailsRefresh(key: string, value: unknown): boolean {
   );
 }
 
-export function createMediaEngineCache(cache: Cache): Cache {
+export function createMediaEngineCache(cache: Cache, freshDetails = false): Cache {
   return {
     get: <T>(key: string) => cache.get<T>(key),
-    getStale: cache.getStale ? <T>(key: string) => cache.getStale?.<T>(key) : undefined,
-    set: <T>(key: string, value: T, options?: CacheSetOptions) =>
-      cache.set(
+    getStale: cache.getStale
+      ? <T>(key: string) =>
+          freshDetails && key.startsWith('details:') ? undefined : cache.getStale?.<T>(key)
+      : undefined,
+    set: <T>(key: string, value: T, options?: CacheSetOptions) => {
+      const needsRefresh = needsDetailsRefresh(key, value);
+      if (freshDetails && needsRefresh) return;
+      return cache.set(
         key,
         value,
-        needsDetailsRefresh(key, value)
+        needsRefresh
           ? {
               ...options,
               ttlMs: Math.min(options?.ttlMs ?? Infinity, RECOVERABLE_DETAILS_CACHE_TTL_MS),
             }
           : options,
-      ),
+      );
+    },
     delete: (key: string) => cache.delete(key),
     clear: () => cache.clear(),
   };

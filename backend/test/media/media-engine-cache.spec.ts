@@ -77,4 +77,22 @@ describe('createMediaEngineCache', () => {
     await cache.set('details:short', value, { ttlMs: 1_000 });
     expect(delegate.set).toHaveBeenCalledWith('details:short', value, { ttlMs: 1_000 });
   });
+
+  it('fetches details again after a fallback in the catalog sync', async () => {
+    const delegate = createDelegate();
+    const cache = createMediaEngineCache(delegate, true);
+    const fallback = {
+      details: { type: 'anime' },
+      meta: { warnings: [{ code: 'METADATA_FALLBACK_USED' }] },
+    };
+    const complete = { details: { type: 'anime' } };
+
+    await cache.set('details:catalog-item', fallback);
+    expect(await cache.getStale?.('details:catalog-item')).toBeUndefined();
+    expect(delegate.getStale).not.toHaveBeenCalled();
+    expect(delegate.set).not.toHaveBeenCalled();
+
+    await cache.set('details:catalog-item', complete);
+    expect(delegate.set).toHaveBeenCalledWith('details:catalog-item', complete, undefined);
+  });
 });

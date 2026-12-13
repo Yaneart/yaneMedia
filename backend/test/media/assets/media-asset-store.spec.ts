@@ -1,5 +1,5 @@
 import { ConfigService } from '@nestjs/config';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, truncate } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -50,6 +50,20 @@ describe('MediaAssetStore', () => {
     expect(await readdir(join(root, 'posters'))).toEqual([first.objectKey]);
     expect(await readdir(join(root, 'backdrops'))).toEqual([]);
     expect(downloader.calls).toBe(2);
+  });
+
+  it('replaces a truncated copy when the artwork is downloaded again', async () => {
+    const url = 'https://images.example/poster';
+    const asset = await store.import('poster', url);
+    const file = join(root, 'posters', asset.objectKey);
+    await truncate(file, 1);
+    const restartedStore = new MediaAssetStore(
+      new ConfigService({ MEDIA_ASSETS_ROOT: root }),
+      downloader,
+    );
+
+    await expect(restartedStore.import('poster', url)).resolves.toEqual(asset);
+    expect(await readFile(file)).toHaveLength(asset.byteSize);
   });
 
   it('normalizes catalog artwork to bounded WebP dimensions without enlargement', async () => {

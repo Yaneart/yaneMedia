@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNull, like, lte, notLike, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, like, lte, notLike, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { DatabaseService } from '../../database/database.service';
 import { resolveMediaRefs, type MediaExternalIds, type MediaRefType } from '../media-ref';
@@ -73,6 +73,20 @@ export interface CatalogAssetCleanupCandidate {
 export class EditorialCatalogRepository {
   constructor(private readonly databaseService: DatabaseService) {}
 
+  async withCatalogLock<T>(operation: () => Promise<T>): Promise<T> {
+    const client = await this.databaseService.db.$client.connect();
+    try {
+      const { rows } = await client.query<{ locked: boolean }>(
+        'select pg_try_advisory_lock(72152, 1) as locked',
+      );
+      if (!rows[0]?.locked) throw new Error('Another catalog command is running');
+      return await operation();
+    } finally {
+      // Closing this session releases its advisory lock, including after an error.
+      client.release(true);
+    }
+  }
+
   async createStagingRevision(source: string): Promise<string> {
     const [revision] = await this.databaseService.db
       .insert(catalogRevisions)
@@ -85,7 +99,11 @@ export class EditorialCatalogRepository {
 
   async findReusableRevision(source: string) {
     const [revision] = await this.databaseService.db
-      .select({ id: catalogRevisions.id, status: catalogRevisions.status })
+      .select({
+        id: catalogRevisions.id,
+        status: catalogRevisions.status,
+        createdAt: catalogRevisions.createdAt,
+      })
       .from(catalogRevisions)
       .where(
         and(
@@ -109,10 +127,12 @@ export class EditorialCatalogRepository {
 
   async findAssetsBySourceUrls(
     sourceUrls: readonly string[],
+    updatedSince?: Date,
   ): Promise<
     Array<
       Pick<
         MediaAsset,
+        | 'id'
         | 'kind'
         | 'objectKey'
         | 'mimeType'
@@ -128,6 +148,7 @@ export class EditorialCatalogRepository {
 
     return await this.databaseService.db
       .select({
+        id: mediaAssets.id,
         kind: mediaAssets.kind,
         objectKey: mediaAssets.objectKey,
         mimeType: mediaAssets.mimeType,
@@ -138,7 +159,13 @@ export class EditorialCatalogRepository {
         sourceUrl: mediaAssets.sourceUrl,
       })
       .from(mediaAssets)
-      .where(inArray(mediaAssets.sourceUrl, [...new Set(sourceUrls)]));
+      .where(
+        and(
+          inArray(mediaAssets.sourceUrl, [...new Set(sourceUrls)]),
+          updatedSince ? gte(mediaAssets.updatedAt, updatedSince) : undefined,
+        ),
+      )
+      .orderBy(desc(mediaAssets.updatedAt));
   }
 
   async upsertAssets(

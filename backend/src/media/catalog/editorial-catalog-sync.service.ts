@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { MediaSummaryDto } from '../dto/media-summary.dto';
 import type { MediaExternalIds, MediaRefType } from '../media-ref';
 import { MediaService } from '../media.service';
+import { MediaAssetDownloadError } from '../assets/media-asset-downloader';
 import {
   MEDIA_ASSET_MAX_DIMENSIONS,
   MediaAssetStore,
@@ -20,8 +21,10 @@ import {
 } from './editorial-catalog.repository';
 
 const DEFAULT_CONCURRENCY = 3;
+const DEFAULT_ASSET_CONCURRENCY = 2;
+const MAX_CONSECUTIVE_ASSET_FAILURES = 3;
 const DEFAULT_METADATA_RETRY_DELAYS_MS = [1_000, 10_000, 30_000] as const;
-const DEFAULT_ASSET_RETRY_DELAYS_MS = [250, 1_000] as const;
+const DEFAULT_ASSET_RETRY_DELAYS_MS = [1_000, 3_000, 10_000, 30_000] as const;
 const MIN_BACKDROP_WIDTH = 1_280;
 const MIN_BACKDROP_ASPECT_RATIO = 4 / 3;
 
@@ -32,7 +35,9 @@ export interface EditorialCatalogSyncOptions {
   metadataRetryDelaysMs?: readonly number[];
   assetRetryDelaysMs?: readonly number[];
   dryRun?: boolean;
+  rebuild?: boolean;
   onProgress?: (progress: EditorialCatalogSyncProgress) => void;
+  onRetry?: (message: string) => void;
 }
 
 export interface EditorialCatalogSyncProgress {
@@ -89,7 +94,7 @@ export class EditorialCatalogSyncService {
     const collections = this.collectionCount(manifest);
     const existingRevision = await this.repository.findReusableRevision(source);
 
-    if (existingRevision?.status === 'published') {
+    if (existingRevision?.status === 'published' && !options.rebuild) {
       return {
         source,
         skipped: true,
@@ -116,9 +121,8 @@ export class EditorialCatalogSyncService {
       };
     }
 
-    const revisionId =
-      existingRevision?.id ?? (await this.repository.createStagingRevision(source));
-    const concurrency = Math.max(1, Math.floor(options.concurrency ?? DEFAULT_CONCURRENCY));
+    const staging = existingRevision?.status === 'staging' ? existingRevision : undefined;
+    const revisionId = staging?.id ?? (await this.repository.createStagingRevision(source));
     const metadataRetryDelaysMs =
       options.metadataRetryDelaysMs ?? options.retryDelaysMs ?? DEFAULT_METADATA_RETRY_DELAYS_MS;
     const assetRetryDelaysMs =
@@ -126,54 +130,54 @@ export class EditorialCatalogSyncService {
     options.onProgress?.({ phase: 'metadata', completed: 0, total: items.length });
     const resolvedItems = await this.runBounded(
       items,
-      concurrency,
-      (item, queuedAt) => this.resolveMetadata(item, queuedAt, metadataRetryDelaysMs),
+      this.concurrency(options.concurrency, DEFAULT_CONCURRENCY),
+      (item, queuedAt) =>
+        this.resolveMetadata(item, queuedAt, metadataRetryDelaysMs, options.onRetry),
       (completed) => options.onProgress?.({ phase: 'metadata', completed, total: items.length }),
     );
     const assetRequests = this.toAssetRequests(resolvedItems);
-    const existingAssets = await this.findUsableAssets(assetRequests);
+    const existingAssets =
+      options.rebuild && !staging
+        ? new Map<string, { id: string }>()
+        : await this.findUsableAssets(
+            assetRequests,
+            options.rebuild ? staging?.createdAt : undefined,
+          );
     options.onProgress?.({ phase: 'assets', completed: 0, total: assetRequests.length });
     const resolvedAssets = await this.runBounded(
       assetRequests,
-      concurrency,
+      this.concurrency(options.concurrency, DEFAULT_ASSET_CONCURRENCY),
       async ({ kind, url }) => {
         const existing = existingAssets.get(`${kind}:${url}`);
-        if (existing) return { asset: existing, reused: true };
+        if (existing) return { id: existing.id, reused: true };
 
-        try {
-          const asset = await this.retry(
-            () => this.assetStore.import(kind, url),
-            assetRetryDelaysMs,
-          );
-          return { asset, reused: false };
-        } catch (error) {
-          throw new Error(`Failed to download ${kind} from ${url}: ${this.errorMessage(error)}`, {
-            cause: error,
-          });
-        }
+        const label = `Failed to download ${kind} from ${url}`;
+        const asset = await this.retry(
+          () => this.assetStore.import(kind, url),
+          assetRetryDelaysMs,
+          label,
+          options.onRetry,
+        );
+        this.assertAssetQuality(asset);
+        const [stored] = await this.repository.upsertAssets([{ ...asset, sourceUrl: url }]);
+        if (!stored) throw new Error(`Failed to persist ${kind} from ${url}`);
+        return { id: stored.id, reused: false };
       },
       (completed) =>
         options.onProgress?.({ phase: 'assets', completed, total: assetRequests.length }),
+      MAX_CONSECUTIVE_ASSET_FAILURES,
     );
-    for (const { asset } of resolvedAssets) this.assertAssetQuality(asset);
-    const assetsByRequest = new Map(
+    const assetIds = new Map(
       assetRequests.map((request, index) => [
         `${request.kind}:${request.url}`,
-        resolvedAssets[index].asset,
+        resolvedAssets[index].id,
       ]),
-    );
-    const uniqueAssets = [
-      ...new Map(resolvedAssets.map(({ asset }) => [asset.checksum, asset])).values(),
-    ];
-    const storedAssets = await this.repository.upsertAssets(uniqueAssets);
-    const assetIdByChecksum = new Map(
-      storedAssets.map(({ checksum, id }) => [checksum, id] as const),
     );
 
     options.onProgress?.({ phase: 'publish', completed: 0, total: 1 });
     await this.repository.upsertStagingItems(
       revisionId,
-      resolvedItems.map((item) => this.toStagingItem(item, assetsByRequest, assetIdByChecksum)),
+      resolvedItems.map((item) => this.toStagingItem(item, assetIds)),
     );
     await this.repository.replaceStagingIdentities(
       revisionId,
@@ -257,46 +261,51 @@ export class EditorialCatalogSyncService {
     item: ManifestItem,
     queuedAt: number,
     retryDelaysMs: readonly number[],
+    onRetry?: EditorialCatalogSyncOptions['onRetry'],
   ): Promise<ResolvedItem> {
     const pending = this.pendingMetadata.get(item.mediaRef);
     if (pending) return pending;
 
-    const resolution = this.retry(async () => {
-      const { summary } = await this.mediaService.getSummaryByRef(
-        item.mediaRef,
-        performance.now() - queuedAt,
-        item.externalIds,
-      );
-      if (!summary) throw new Error(`No metadata found for ${item.mediaRef}`);
-      if (summary.type !== item.type) {
-        throw new Error(`Metadata identity mismatch for ${item.mediaRef}`);
-      }
-      if (!summary.title.trim() || summary.title.length > 300) {
-        throw new Error(`Invalid title for ${item.mediaRef}`);
-      }
-      if (!summary.poster) throw new Error(`Poster is required for ${item.mediaRef}`);
-      if (!summary.backdrop) throw new Error(`Backdrop is required for ${item.mediaRef}`);
-      this.assertArtworkSource(item, summary.poster.url);
-      this.assertArtworkSource(item, summary.backdrop.url);
-      return { ...item, summary };
-    }, retryDelaysMs)
-      .catch((error: unknown) => {
-        throw new Error(
-          `Failed to resolve metadata for ${item.mediaRef}: ${this.errorMessage(error)}`,
-          { cause: error },
+    const resolution = this.retry(
+      async () => {
+        const { summary, meta } = await this.mediaService.getSummaryByRef(
+          item.mediaRef,
+          performance.now() - queuedAt,
+          item.externalIds,
         );
-      })
-      .finally(() => {
-        if (this.pendingMetadata.get(item.mediaRef) === resolution) {
-          this.pendingMetadata.delete(item.mediaRef);
+        const failures = meta?.providers?.failed.map(
+          ({ provider, code }) => `${provider}: ${code}`,
+        );
+        const diagnostics = failures?.length ? ` (${[...new Set(failures)].join(', ')})` : '';
+        if (!summary) throw new Error(`No metadata found for ${item.mediaRef}${diagnostics}`);
+        if (summary.type !== item.type) {
+          throw new Error(`Metadata identity mismatch for ${item.mediaRef}`);
         }
-      });
+        if (!summary.title.trim() || summary.title.length > 300) {
+          throw new Error(`Invalid title for ${item.mediaRef}`);
+        }
+        if (!summary.poster)
+          throw new Error(`Poster is required for ${item.mediaRef}${diagnostics}`);
+        if (!summary.backdrop)
+          throw new Error(`Backdrop is required for ${item.mediaRef}${diagnostics}`);
+        this.assertArtworkSource(item, summary.poster.url, diagnostics);
+        this.assertArtworkSource(item, summary.backdrop.url, diagnostics);
+        return { ...item, summary };
+      },
+      retryDelaysMs,
+      `Failed to resolve metadata for ${item.mediaRef}`,
+      onRetry,
+    ).finally(() => {
+      if (this.pendingMetadata.get(item.mediaRef) === resolution) {
+        this.pendingMetadata.delete(item.mediaRef);
+      }
+    });
 
     this.pendingMetadata.set(item.mediaRef, resolution);
     return resolution;
   }
 
-  private assertArtworkSource(item: ManifestItem, sourceUrl: string): void {
+  private assertArtworkSource(item: ManifestItem, sourceUrl: string, diagnostics: string): void {
     const expectedHost = item.type === 'anime' ? 'shikimori.io' : 'image.tmdb.org';
     let host: string;
     try {
@@ -305,7 +314,7 @@ export class EditorialCatalogSyncService {
       throw new Error(`Invalid artwork URL for ${item.mediaRef}`);
     }
     if (host !== expectedHost) {
-      throw new Error(`Unexpected artwork source for ${item.mediaRef}: ${host}`);
+      throw new Error(`Unexpected artwork source for ${item.mediaRef}: ${host}${diagnostics}`);
     }
   }
 
@@ -325,28 +334,43 @@ export class EditorialCatalogSyncService {
       throw new Error(`Asset does not match the catalog profile: ${asset.sourceUrl}`);
     }
 
-    if (
-      asset.kind === 'backdrop' &&
-      (asset.width < MIN_BACKDROP_WIDTH || asset.width / asset.height < MIN_BACKDROP_ASPECT_RATIO)
-    ) {
+    if (asset.kind === 'backdrop' && !this.matchesBackdropQuality(asset)) {
       throw new Error(`Backdrop does not meet quality requirements: ${asset.sourceUrl}`);
     }
   }
 
-  private async findUsableAssets(requests: readonly { kind: MediaAssetKind; url: string }[]) {
-    const rows = await this.repository.findAssetsBySourceUrls(requests.map(({ url }) => url));
-    const usable = new Map<string, StoredMediaAsset>();
+  private matchesBackdropQuality(asset: StoredMediaAsset): boolean {
+    return (
+      asset.width >= MIN_BACKDROP_WIDTH && asset.width / asset.height >= MIN_BACKDROP_ASPECT_RATIO
+    );
+  }
 
-    await Promise.all(
+  private async findUsableAssets(
+    requests: readonly { kind: MediaAssetKind; url: string }[],
+    updatedSince?: Date,
+  ) {
+    const rows = await this.repository.findAssetsBySourceUrls(
+      requests.map(({ url }) => url),
+      updatedSince,
+    );
+    const candidates = await Promise.all(
       rows.map(async (asset) => {
         if (
           this.matchesAssetProfile(asset) &&
-          (await this.assetStore.getPublicAsset(asset.kind, asset.objectKey))
+          (asset.kind !== 'backdrop' || this.matchesBackdropQuality(asset)) &&
+          (await this.assetStore.getPublicAsset(asset.kind, asset.objectKey))?.byteSize ===
+            asset.byteSize
         ) {
-          usable.set(`${asset.kind}:${asset.sourceUrl}`, asset);
+          return asset;
         }
       }),
     );
+    const usable = new Map<string, { id: string }>();
+    for (const asset of candidates) {
+      if (!asset) continue;
+      const key = `${asset.kind}:${asset.sourceUrl}`;
+      if (!usable.has(key)) usable.set(key, asset);
+    }
     return usable;
   }
 
@@ -361,15 +385,10 @@ export class EditorialCatalogSyncService {
 
   private toStagingItem(
     item: ResolvedItem,
-    assetsByRequest: ReadonlyMap<string, StoredMediaAsset>,
-    assetIdByChecksum: ReadonlyMap<string, string>,
+    assetIds: ReadonlyMap<string, string>,
   ): StagingCatalogItem {
-    const poster = assetsByRequest.get(`poster:${item.summary.poster!.url}`);
-    const backdrop = item.summary.backdrop
-      ? assetsByRequest.get(`backdrop:${item.summary.backdrop.url}`)
-      : undefined;
-    const posterAssetId = poster && assetIdByChecksum.get(poster.checksum);
-    const backdropAssetId = backdrop && assetIdByChecksum.get(backdrop.checksum);
+    const posterAssetId = assetIds.get(`poster:${item.summary.poster!.url}`);
+    const backdropAssetId = assetIds.get(`backdrop:${item.summary.backdrop!.url}`);
     if (!posterAssetId || !backdropAssetId) {
       throw new Error(`Failed to persist required artwork for ${item.mediaRef}`);
     }
@@ -465,31 +484,41 @@ export class EditorialCatalogSyncService {
     concurrency: number,
     run: (value: T, queuedAt: number) => Promise<R>,
     onCompleted?: (completed: number) => void,
+    maxConsecutiveFailures = 1,
   ): Promise<R[]> {
     const results = new Array<R>(values.length);
     const queuedAt = performance.now();
     let nextIndex = 0;
-    let failed = false;
-    let failure: unknown;
+    const failures: unknown[] = [];
+    let consecutiveFailures = 0;
+    let stopped = false;
     let completed = 0;
     const worker = async () => {
-      while (!failed && nextIndex < values.length) {
+      while (!stopped && nextIndex < values.length) {
         const index = nextIndex++;
         try {
           results[index] = await run(values[index], queuedAt);
+          consecutiveFailures = 0;
           completed += 1;
           onCompleted?.(completed);
         } catch (error) {
-          if (!failed) {
-            failed = true;
-            failure = error;
-          }
+          failures.push(error);
+          consecutiveFailures += 1;
+          if (consecutiveFailures >= maxConsecutiveFailures) stopped = true;
         }
       }
     };
 
     await Promise.all(Array.from({ length: Math.min(concurrency, values.length) }, () => worker()));
-    if (failed) throw failure;
+    if (failures.length === 1 || (maxConsecutiveFailures === 1 && failures.length > 0)) {
+      throw failures[0];
+    }
+    if (failures.length > 1) {
+      throw new AggregateError(
+        failures,
+        failures.map((error) => this.errorMessage(error)).join('\n'),
+      );
+    }
     return results;
   }
 
@@ -497,14 +526,29 @@ export class EditorialCatalogSyncService {
     return error instanceof Error ? error.message : String(error);
   }
 
-  private async retry<T>(operation: () => Promise<T>, delays: readonly number[]): Promise<T> {
+  private concurrency(value: number | undefined, fallback: number): number {
+    return value === undefined ? fallback : Math.max(1, Math.floor(value));
+  }
+
+  private async retry<T>(
+    operation: () => Promise<T>,
+    delays: readonly number[],
+    label: string,
+    onRetry?: EditorialCatalogSyncOptions['onRetry'],
+  ): Promise<T> {
     for (let attempt = 0; ; attempt += 1) {
       try {
         return await operation();
       } catch (error) {
+        const retryAfterMs = error instanceof MediaAssetDownloadError ? error.retryAfterMs : 0;
         const delay = delays[attempt];
-        if (delay === undefined) throw error;
-        await new Promise((resolve) => setTimeout(resolve, delay));
+        const message = `${label}: ${this.errorMessage(error)}`;
+        if (delay === undefined || (error instanceof MediaAssetDownloadError && !error.retryable)) {
+          throw new Error(message, { cause: error });
+        }
+        const wait = Math.max(delay, Math.min(retryAfterMs, 120_000));
+        onRetry?.(`${message}. Retry ${attempt + 1}/${delays.length} in ${wait / 1_000}s.`);
+        await new Promise((resolve) => setTimeout(resolve, wait));
       }
     }
   }

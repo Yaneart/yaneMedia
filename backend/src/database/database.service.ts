@@ -6,7 +6,7 @@ import { Pool } from 'pg';
 @Injectable()
 export class DatabaseService implements OnModuleInit, OnApplicationShutdown {
   private readonly pool: Pool;
-  readonly db: NodePgDatabase;
+  readonly db: NodePgDatabase & { $client: Pool };
 
   constructor(configService: ConfigService) {
     this.pool = new Pool({

@@ -52,6 +52,7 @@ import { KidsService } from './kids/kids.service';
             MIRAGE_API_KEY: config.get<string>('MIRAGE_API_KEY'),
           },
           egress,
+          { freshDetails: process.env.YANEMEDIA_CATALOG_SYNC === '1' },
         ),
     },
     MediaService,

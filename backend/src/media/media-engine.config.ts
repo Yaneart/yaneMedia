@@ -32,6 +32,7 @@ const CIRCUIT_RECOVERY_TIMEOUT_MS = 10_000;
 export async function createMediaEngine(
   env: MediaEngineEnvironment = {},
   egress?: MediaEgress,
+  options: { freshDetails?: boolean } = {},
 ): Promise<MediaEngineInstance> {
   const [
     { IdentityResolver, MediaEngine, MemoryCache },
@@ -68,6 +69,7 @@ export async function createMediaEngine(
       defaultStaleTtlMs: STALE_TTL_MS,
       maxEntries: CACHE_MAX_ENTRIES,
     }),
+    options.freshDetails,
   );
   const kodikApiKey = readOptionalValue(env.KODIK_API_KEY);
   const veoVeoApiKey = readOptionalValue(env.VEOVEO_API_KEY);

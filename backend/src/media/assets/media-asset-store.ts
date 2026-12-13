@@ -124,9 +124,10 @@ export class MediaAssetStore implements OnModuleInit {
     const destination = join(directory, objectKey);
 
     await mkdir(directory, { recursive: true });
-    try {
-      await access(destination);
-    } catch {
+    const storedFile = await stat(destination).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    if (storedFile?.size !== normalizedBytes.length) {
       const temporary = join(directory, `.${objectKey}.${randomUUID()}.tmp`);
       try {
         await writeFile(temporary, normalizedBytes, { flag: 'wx' });

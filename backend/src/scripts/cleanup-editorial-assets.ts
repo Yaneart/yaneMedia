@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { MediaAssetCleanupService } from '../media/assets/media-asset-cleanup.service';
+import { EditorialCatalogRepository } from '../media/catalog/editorial-catalog.repository';
 import { MediaModule } from '../media/media.module';
 
 @Module({ imports: [MediaModule] })
@@ -18,8 +19,12 @@ async function main(): Promise<void> {
 
   try {
     const report = await application
-      .get(MediaAssetCleanupService)
-      .cleanup({ apply: process.argv.includes('--delete') });
+      .get(EditorialCatalogRepository)
+      .withCatalogLock(() =>
+        application
+          .get(MediaAssetCleanupService)
+          .cleanup({ apply: process.argv.includes('--delete') }),
+      );
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   } finally {
     await application.close();

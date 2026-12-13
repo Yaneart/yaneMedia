@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { MediaAssetStore } from '../media/assets/media-asset-store';
 import { EditorialCatalogSyncService } from '../media/catalog/editorial-catalog-sync.service';
 import { EditorialCatalogRepository } from '../media/catalog/editorial-catalog.repository';
 import { MediaModule } from '../media/media.module';
@@ -27,6 +26,7 @@ async function main(): Promise<void> {
   }
 
   process.env.YANEMEDIA_QUIET_DIAGNOSTICS = '1';
+  process.env.YANEMEDIA_CATALOG_SYNC = '1';
   const startedAt = Date.now();
   process.stdout.write('Catalog sync started.\n');
 
@@ -35,23 +35,21 @@ async function main(): Promise<void> {
   });
 
   try {
-    if (process.argv.includes('--rebuild')) {
-      await application.get(EditorialCatalogRepository).resetCatalog();
-      const deletedFiles = await application.get(MediaAssetStore).clear();
-      process.stdout.write(`Catalog reset completed. Deleted ${deletedFiles} local assets.\n`);
-    }
-
     const lastPrinted = new Map<string, number>();
-    const report = await application.get(EditorialCatalogSyncService).sync(undefined, {
-      dryRun: process.argv.includes('--dry-run'),
-      onProgress: ({ phase, completed, total }) => {
-        const previous = lastPrinted.get(phase);
-        if (completed !== 0 && completed !== total && completed % 10 !== 0) return;
-        if (previous === completed) return;
-        lastPrinted.set(phase, completed);
-        process.stdout.write(`[${phaseLabels[phase]}] ${completed}/${total}\n`);
-      },
-    });
+    const report = await application.get(EditorialCatalogRepository).withCatalogLock(() =>
+      application.get(EditorialCatalogSyncService).sync(undefined, {
+        dryRun: process.argv.includes('--dry-run'),
+        rebuild: process.argv.includes('--rebuild'),
+        onRetry: (message) => process.stderr.write(`${message}\n`),
+        onProgress: ({ phase, completed, total }) => {
+          const previous = lastPrinted.get(phase);
+          if (completed !== 0 && completed !== total && completed % 10 !== 0) return;
+          if (previous === completed) return;
+          lastPrinted.set(phase, completed);
+          process.stdout.write(`[${phaseLabels[phase]}] ${completed}/${total}\n`);
+        },
+      }),
+    );
     const elapsedSeconds = Math.round((Date.now() - startedAt) / 1_000);
     process.stdout.write(`Catalog sync completed in ${elapsedSeconds}s.\n`);
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);

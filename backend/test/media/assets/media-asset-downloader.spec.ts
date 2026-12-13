@@ -1,7 +1,10 @@
 import { BadGatewayException } from '@nestjs/common';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { MediaAssetDownloader } from '../../../src/media/assets/media-asset-downloader';
+import {
+  MediaAssetDownloader,
+  MediaAssetDownloadError,
+} from '../../../src/media/assets/media-asset-downloader';
 import { isPublicIpAddress } from '../../../src/media/assets/network-address';
 
 const PNG = Buffer.from(
@@ -18,8 +21,12 @@ class FakeNetworkDownloader extends MediaAssetDownloader {
     );
   }
 
-  protected override open(url: URL): Promise<IncomingMessage> {
-    return super.open(url, { address: '127.0.0.1', family: 4 });
+  protected override open(
+    url: URL,
+    _target: unknown,
+    signal: AbortSignal,
+  ): Promise<IncomingMessage> {
+    return super.open(url, { address: '127.0.0.1', family: 4 }, signal);
   }
 }
 
@@ -73,6 +80,14 @@ describe('MediaAssetDownloader', () => {
         response.destroy();
         return;
       }
+      if (request.url === '/limited') {
+        response.writeHead(429, { 'Retry-After': '15' }).end();
+        return;
+      }
+      if (request.url === '/missing') {
+        response.writeHead(404).end();
+        return;
+      }
       response
         .writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': PNG.length })
         .end(PNG);
@@ -98,6 +113,18 @@ describe('MediaAssetDownloader', () => {
     await expect(new FakeNetworkDownloader().download(`${origin}/missing-type`)).resolves.toEqual({
       bytes: PNG,
       sourceUrl: `${origin}/missing-type`,
+    });
+  });
+
+  it('reports HTTP status and honors the server retry delay for rate limits', async () => {
+    await expect(new FakeNetworkDownloader().download(`${origin}/limited`)).rejects.toMatchObject({
+      message: 'Media asset download returned HTTP 429',
+      retryable: true,
+      retryAfterMs: 15_000,
+    } satisfies Partial<MediaAssetDownloadError>);
+    await expect(new FakeNetworkDownloader().download(`${origin}/missing`)).rejects.toMatchObject({
+      message: 'Media asset download returned HTTP 404',
+      retryable: false,
     });
   });
 

@@ -344,6 +344,44 @@ describe('EditorialCatalogSyncService', () => {
     expect(repository.publishRevision).not.toHaveBeenCalled();
   });
 
+  it('resumes a failed rebuild with the files already persisted in staging', async () => {
+    const createdAt = new Date();
+    const staging = { id: 'revision-1', status: 'staging', createdAt };
+    const findReusableRevision = jest
+      .fn()
+      .mockResolvedValueOnce({ id: 'published-revision', status: 'published' })
+      .mockResolvedValue(staging);
+    const { service, assetImport, getPublicAsset, repository } = setup({ findReusableRevision });
+    const posterUrl = summary('imdb:tt0000001').poster!.url;
+    assetImport.mockRejectedValueOnce(new Error('connection reset'));
+    const rebuild = { ...noRetry, rebuild: true };
+
+    await expect(service.sync(manifest, rebuild)).rejects.toThrow(posterUrl);
+    expect(repository.publishRevision).not.toHaveBeenCalled();
+    expect(repository.findAssetsBySourceUrls).not.toHaveBeenCalled();
+    expect(repository.upsertAssets).toHaveBeenCalledTimes(5);
+
+    const persisted = repository.upsertAssets.mock.calls.map(([assets], index) => ({
+      ...assets[0],
+      id: `asset-${index}`,
+    }));
+    repository.findAssetsBySourceUrls.mockResolvedValue(persisted);
+    getPublicAsset.mockResolvedValue({ byteSize: 1000 });
+    assetImport.mockClear();
+
+    await expect(service.sync(manifest, rebuild)).resolves.toMatchObject({
+      downloadedAssets: 1,
+      reusedAssets: 5,
+    });
+    expect(repository.findAssetsBySourceUrls).toHaveBeenCalledWith(
+      expect.arrayContaining([posterUrl]),
+      createdAt,
+    );
+    expect(assetImport.mock.calls).toEqual([['poster', posterUrl]]);
+    expect(repository.createStagingRevision).toHaveBeenCalledTimes(1);
+    expect(repository.publishRevision).toHaveBeenCalledWith(staging.id);
+  });
+
   it('rejects artwork outside TMDB and Shikimori', async () => {
     const getSummaryByRef = jest.fn((mediaRef: string) => {
       const resolved = summary(mediaRef);
