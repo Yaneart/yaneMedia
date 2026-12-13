@@ -96,7 +96,8 @@ export type MediaViewProps = {
   kids?: boolean;
   animeSeasonChain: readonly AnimeSeasonChainEntry[];
   onAnimeSeasonChange: (seasonNumber: number) => void;
-  initialAnimeEpisodeNumber?: number;
+  initialEpisodeNumber?: number;
+  initialSeasonNumber?: number;
   availability: MediaAvailability | null;
   availabilityPending: boolean;
   availabilityStatus: MediaAvailabilityStatus;
@@ -231,6 +232,7 @@ function episodeEmbedSources(
   generic: readonly MediaSourceOption[],
   availability: MediaAvailability | null,
   selection: MediaSourceEpisodeRef | null,
+  preferScoped = false,
 ) {
   const playerKey = (source: MediaSourceOption) => source.label.trim().toLowerCase();
   const genericPlayers = new Set(generic.map(playerKey));
@@ -246,7 +248,8 @@ function episodeEmbedSources(
             (source) =>
               source.kind === 'embed' &&
               (!genericPlayers.has(playerKey(source)) ||
-                (!usablePlayers.has(playerKey(source)) && !getMediaSourcePlaybackIssue(source))),
+                ((preferScoped || !usablePlayers.has(playerKey(source))) &&
+                  !getMediaSourcePlaybackIssue(source))),
           )
       : [];
   const replacements = new Set(exact.map(playerKey));
@@ -296,7 +299,8 @@ export function MediaView({
   kids = false,
   animeSeasonChain,
   onAnimeSeasonChange,
-  initialAnimeEpisodeNumber,
+  initialEpisodeNumber,
+  initialSeasonNumber,
   availability,
   availabilityPending,
   availabilityStatus,
@@ -577,13 +581,22 @@ export function MediaView({
     ? sessionDirectEpisode?.sources.find((source) => source.sourceRef === savedProgress?.sourceRef)
     : catalog.directSources.find((source) => source.sourceRef === savedProgress?.sourceRef);
 
-  const requestedAnimeEpisode =
-    media.type === 'anime' && initialAnimeEpisodeNumber !== undefined
-      ? directEpisodes.find(({ episodeNumber }) => episodeNumber === initialAnimeEpisodeNumber)
+  const requestedEpisode =
+    usesEpisodePlayback(media) && initialEpisodeNumber !== undefined
+      ? { episodeNumber: initialEpisodeNumber, seasonNumber: initialSeasonNumber }
       : undefined;
+  const requestedDirectEpisode =
+    requestedEpisode &&
+    directEpisodes.find(
+      (episode) =>
+        (getDirectEpisodeDisplayNumber(episode) === requestedEpisode.episodeNumber ||
+          episode.episodeNumber === requestedEpisode.episodeNumber) &&
+        (requestedEpisode.seasonNumber === undefined ||
+          episode.seasonNumber === requestedEpisode.seasonNumber),
+    );
   const initialDirectEpisode =
+    requestedDirectEpisode ??
     sessionDirectEpisode ??
-    requestedAnimeEpisode ??
     directEpisodes.find((episode) => (episode.seasonNumber ?? 1) > 0) ??
     directEpisodes[0];
   const [selectedPlaybackMode, setSelectedPlaybackMode] = useState<PlaybackMode | null>(null);
@@ -622,10 +635,34 @@ export function MediaView({
       : null;
 
   const selectedDirectEpisode = usesDirectEpisodes
-    ? (directEpisodes.find((episode) => episode.key === selectedDirectEpisodeKey) ??
+    ? ((!userEpisodeSelectionRef.current ? requestedDirectEpisode : undefined) ??
+      directEpisodes.find((episode) => episode.key === selectedDirectEpisodeKey) ??
       initialDirectEpisode)
     : undefined;
-  const availabilityEpisode = getAvailabilityEpisode(media, selectedDirectEpisode);
+  const savedRequestedEpisode =
+    requestedEpisode &&
+    savedProgress?.episode &&
+    matchesEpisode(savedProgress.episode, requestedEpisode)
+      ? savedProgress.episode
+      : undefined;
+  const requestedTorrentEpisode =
+    !userEpisodeSelectionRef.current && requestedEpisode
+      ? (savedRequestedEpisode ?? getPlaybackEpisode(requestedDirectEpisode) ?? requestedEpisode)
+      : undefined;
+  const torrentResumePosition =
+    requestedTorrentEpisode &&
+    !hasSameEpisode(savedProgress?.episode ?? null, requestedTorrentEpisode)
+      ? 0
+      : (savedProgress?.positionSeconds ?? 0);
+  const linkedEpisodeAvailability =
+    !userEpisodeSelectionRef.current && requestedEpisode
+      ? (getAvailabilityEpisode(media, requestedDirectEpisode) ??
+        (media.type === 'series' && requestedEpisode.seasonNumber !== undefined
+          ? requestedEpisode
+          : null))
+      : null;
+  const availabilityEpisode =
+    linkedEpisodeAvailability ?? getAvailabilityEpisode(media, selectedDirectEpisode);
   const {
     availability: episodeAvailability,
     isPending: episodeAvailabilityPending,
@@ -635,6 +672,7 @@ export function MediaView({
     catalog.embedSources,
     episodeAvailability,
     availabilityEpisode,
+    Boolean(linkedEpisodeAvailability),
   );
   const hasEmbedMode = currentEmbedSources.length > 0;
   const sessionEmbedSource = currentEmbedSources.find(
@@ -1030,8 +1068,8 @@ export function MediaView({
 
   const requestTorrentPlayback = () => {
     torrentResumeRef.current ??= {
-      episode: savedProgress?.episode ?? null,
-      position: savedProgress?.positionSeconds ?? 0,
+      episode: requestedTorrentEpisode ?? savedProgress?.episode ?? null,
+      position: torrentResumePosition,
       paused: mediaSession?.state === 'paused',
     };
     setTorrentStarting(true);
@@ -1323,7 +1361,7 @@ export function MediaView({
   // which otherwise briefly mounts (and focuses) the manual file picker.
   const initialLocalFile = initialTorrentEpisode(
     localFiles,
-    savedProgress?.episode ?? selectedPlaybackEpisode,
+    requestedTorrentEpisode ?? savedProgress?.episode ?? selectedPlaybackEpisode,
     media.type === 'movie' || (media.type === 'anime' && media.animeKind === 'movie'),
   );
   useEffect(() => {
@@ -1511,6 +1549,7 @@ export function MediaView({
                                     animeRelease={currentAnimeSeason}
                                     requestedEpisode={
                                       torrentResumeRef.current?.episode ??
+                                      requestedTorrentEpisode ??
                                       savedProgress?.episode ??
                                       null
                                     }
@@ -1533,9 +1572,7 @@ export function MediaView({
                                     }
                                     activeSession={torrentSession}
                                     resumePositionSeconds={
-                                      torrentResumeRef.current?.position ??
-                                      savedProgress?.positionSeconds ??
-                                      0
+                                      torrentResumeRef.current?.position ?? torrentResumePosition
                                     }
                                     playRequest={torrentPlayRequest}
                                     onSourceSelect={() => {
@@ -1543,12 +1580,12 @@ export function MediaView({
                                       torrentSwitchRef.current?.abort();
                                       torrentResumeRef.current = {
                                         episode:
+                                          requestedTorrentEpisode ??
                                           savedProgress?.episode ??
-                                          (userEpisodeSelectionRef.current ||
-                                          initialAnimeEpisodeNumber !== undefined
+                                          (userEpisodeSelectionRef.current
                                             ? getPlaybackEpisode(selectedDirectEpisode)
                                             : null),
-                                        position: savedProgress?.positionSeconds ?? 0,
+                                        position: torrentResumePosition,
                                         paused: mediaSession?.state === 'paused',
                                       };
                                       setTorrentRequestedFileRef(null);

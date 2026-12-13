@@ -17,6 +17,7 @@ import { ReviewCommentsModule } from './comments/review-comments.module';
 import { ModerationModule } from './moderation/moderation.module';
 import { MediaCommentsModule } from './media-comments/media-comments.module';
 import { PlaybackAdsModule } from './playback-ads/playback-ads.module';
+import { TelegramBotModule } from './telegram-bot/telegram-bot.module';
 
 // Both delivery modes use the same catalog, accounts and library implementation.
 @Module({
@@ -28,6 +29,7 @@ import { PlaybackAdsModule } from './playback-ads/playback-ads.module';
     AuthModule,
     FavoritesModule,
     ReleaseNotificationsModule,
+    TelegramBotModule,
     HistoryModule,
     ContinueWatchingModule,
     RatingsModule,

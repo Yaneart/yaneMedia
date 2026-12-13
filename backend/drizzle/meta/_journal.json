@@ -267,6 +267,13 @@
       "when": 1797145436923,
       "tag": "0037_telegram_auth",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797167448792,
+      "tag": "0038_telegram_bot",
+      "breakpoints": true
     }
   ]
 }

@@ -9,11 +9,13 @@ import { useMediaAvailability } from '../model/useMediaAvailability';
 import { MediaView } from './MediaView';
 import { getAnimeSeasonNavigationTarget } from '../model/animeSeasonNavigation';
 
-function parseEpisodeNumber(value: string | null): number | undefined {
+function parseEpisodeNumber(value: string | null, minimum = 1): number | undefined {
   if (!value || !/^\d+$/.test(value)) return undefined;
 
   const episodeNumber = Number(value);
-  return Number.isSafeInteger(episodeNumber) && episodeNumber > 0 ? episodeNumber : undefined;
+  return Number.isSafeInteger(episodeNumber) && episodeNumber >= minimum
+    ? episodeNumber
+    : undefined;
 }
 
 export function MediaPage({ kids = false }: { kids?: boolean }) {
@@ -23,6 +25,8 @@ export function MediaPage({ kids = false }: { kids?: boolean }) {
   const { mediaRef } = useParams();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const episodeNumber = parseEpisodeNumber(searchParams.get('episode'));
+  const seasonNumber = parseEpisodeNumber(searchParams.get('season'), 0);
   const { recordOpening } = useOpeningHistory();
 
   const {
@@ -44,10 +48,14 @@ export function MediaPage({ kids = false }: { kids?: boolean }) {
   useEffect(() => {
     const canonicalSlug = result?.details.slug;
     if (!mediaRef || !canonicalSlug || mediaRef === canonicalSlug) return;
-    navigate(`${kids ? '/kids/media' : '/media'}/${encodeURIComponent(canonicalSlug)}`, {
-      replace: true,
-    });
-  }, [kids, mediaRef, navigate, result?.details.slug]);
+    navigate(
+      {
+        pathname: `${kids ? '/kids/media' : '/media'}/${encodeURIComponent(canonicalSlug)}`,
+        search: searchParams.toString(),
+      },
+      { replace: true },
+    );
+  }, [kids, mediaRef, navigate, result?.details.slug, searchParams]);
 
   useEffect(() => {
     if (!openingMediaRef) return;
@@ -113,11 +121,12 @@ export function MediaPage({ kids = false }: { kids?: boolean }) {
         </Feedback>
       )}
       <MediaView
-        key={`${media.mediaRef}:${ownerKey}`}
+        key={`${media.mediaRef}:${ownerKey}:${seasonNumber ?? ''}:${episodeNumber ?? ''}`}
         media={media}
         kids={kids}
         animeSeasonChain={result?.animeSeasonChain ?? []}
-        initialAnimeEpisodeNumber={parseEpisodeNumber(searchParams.get('episode'))}
+        initialEpisodeNumber={episodeNumber}
+        initialSeasonNumber={seasonNumber}
         onAnimeSeasonChange={(seasonNumber) => {
           const target = getAnimeSeasonNavigationTarget(
             result?.animeSeasonChain ?? [],

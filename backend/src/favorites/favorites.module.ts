@@ -11,5 +11,6 @@ import { UserMediaModule } from '../user-media/user-media.module';
   imports: [AuthModule, AppConfigModule, DatabaseModule, UserMediaModule],
   controllers: [FavoritesController],
   providers: [FavoritesRepository, FavoritesService],
+  exports: [FavoritesService],
 })
 export class FavoritesModule {}

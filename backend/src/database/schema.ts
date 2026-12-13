@@ -57,6 +57,11 @@ export {
 } from '../media/catalog/editorial-catalog.schema';
 export { mediaWorkAliases, mediaWorks } from '../media/registry/media-registry.schema';
 export {
+  telegramBotAccounts,
+  telegramBotMutes,
+  telegramBotDeliveries,
+} from '../telegram-bot/telegram-bot.schema';
+export {
   torrentSessionState,
   torrentSessions,
   torrentEngineBindings,

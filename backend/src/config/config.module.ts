@@ -33,6 +33,27 @@ export const appConfigValidationSchema = Joi.object({
   SMTP_PASSWORD: Joi.string().allow('').optional(),
   MAIL_FROM: Joi.string().trim().allow('').optional(),
   TELEGRAM_CLIENT_ID: Joi.string().trim().pattern(/^\d+$/).empty('').optional(),
+  TELEGRAM_BOT_TOKEN: Joi.string()
+    .trim()
+    .pattern(/^\d+:[\w-]{25,}$/)
+    .empty('')
+    .optional(),
+  TELEGRAM_BOT_USERNAME: Joi.string()
+    .trim()
+    .pattern(/^[a-z][a-z0-9_]{2,29}bot$/i)
+    .empty('')
+    .optional(),
+  TELEGRAM_BOT_WEBHOOK_SECRET: Joi.string()
+    .trim()
+    .pattern(/^[\w-]{32,256}$/)
+    .empty('')
+    .optional(),
+  TELEGRAM_BOT_SITE_ORIGIN: torrServerOriginSchema
+    .custom((value: string, helpers) =>
+      value.startsWith('https://') ? value : helpers.error('any.invalid'),
+    )
+    .empty('')
+    .optional(),
   TELEGRAM_CLIENT_SECRET: Joi.string().trim().empty('').optional(),
   TELEGRAM_REDIRECT_URI: Joi.string()
     .uri({ scheme: ['http', 'https'] })
@@ -138,6 +159,12 @@ export const appConfigValidationSchema = Joi.object({
   KNABEN_BASE_URL: torrServerOriginSchema.allow('').optional(),
 })
   .and('WEB_PUSH_PUBLIC_KEY', 'WEB_PUSH_PRIVATE_KEY', 'WEB_PUSH_CONTACT')
+  .and(
+    'TELEGRAM_BOT_TOKEN',
+    'TELEGRAM_BOT_USERNAME',
+    'TELEGRAM_BOT_WEBHOOK_SECRET',
+    'TELEGRAM_BOT_SITE_ORIGIN',
+  )
   .and('TELEGRAM_CLIENT_ID', 'TELEGRAM_CLIENT_SECRET', 'TELEGRAM_REDIRECT_URI');
 
 @Module({

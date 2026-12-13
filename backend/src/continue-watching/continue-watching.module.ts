@@ -11,5 +11,6 @@ import { UserMediaModule } from '../user-media/user-media.module';
   imports: [AuthModule, AppConfigModule, DatabaseModule, UserMediaModule],
   controllers: [ContinueWatchingController],
   providers: [ContinueWatchingRepository, ContinueWatchingService],
+  exports: [ContinueWatchingService],
 })
 export class ContinueWatchingModule {}

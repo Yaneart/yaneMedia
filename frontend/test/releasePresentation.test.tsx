@@ -2,7 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 
 GlobalRegistrator.register();
-const { cleanup, render } = await import('@testing-library/react');
+const { act, cleanup, fireEvent, render, waitFor } = await import('@testing-library/react');
 const { ReleasePosterOverlay } = await import('../src/pages/releases/ReleasePosterOverlay');
 const { formatReleaseDate, groupScheduleByDay } =
   await import('../src/pages/releases/releasePresentation');
@@ -54,5 +54,66 @@ describe('schedule days', () => {
       { day: '2027-02-09', items: [second] },
       { day: '', items: undated },
     ]);
+  });
+});
+
+const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
+const { MemoryRouter } = await import('react-router');
+const { TelegramBotSettings } =
+  await import('../src/features/release-notifications/TelegramBotSettings');
+const originalFetch = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
+
+test('links a bot from profile, saves digest preference and disconnects the chat', async () => {
+  const botUrl = 'https://t.me/yane_test_bot';
+  const linkUrl = botUrl + '?start=fixture';
+  let settings = { available: true, connected: false, mode: 'off', botUrl };
+  const mutations: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method) {
+        expect(new Headers(init.headers).get('X-YaneMedia-CSRF')).toBe('1');
+        mutations.push(init.method);
+      }
+      if (url.endsWith('/settings/link')) return Response.json({ data: { url: linkUrl } });
+      if (init?.method === 'PATCH') {
+        settings = { ...settings, mode: JSON.parse(String(init.body)).mode };
+      }
+      if (init?.method === 'DELETE') {
+        settings = { ...settings, connected: false, mode: 'off' };
+        return new Response(null, { status: 204 });
+      }
+      return Response.json({ data: settings });
+    },
+    { preconnect: originalFetch.preconnect },
+  ) as typeof fetch;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <TelegramBotSettings accountKey="fixture" releaseEnabled={false} />
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+  fireEvent.click(await view.findByRole('button', { name: 'Подключить Telegram' }));
+  const link = await view.findByRole('link', { name: /Открыть Telegram/ });
+  expect(link.getAttribute('href')).toBe(linkUrl);
+  settings = { ...settings, connected: true };
+  await client.refetchQueries();
+  const mode = await view.findByRole('combobox', { name: 'Уведомления в Telegram' });
+  fireEvent.change(mode, { target: { value: 'daily' } });
+  await waitFor(() => expect((mode as HTMLSelectElement).value).toBe('daily'), {
+    container: view.container,
+  });
+  expect(await view.findByText(/Включите уведомления о релизах/)).toBeTruthy();
+  fireEvent.click(await view.findByRole('button', { name: 'Отключить чат' }));
+  expect(await view.findByRole('button', { name: 'Подключить Telegram' })).toBeTruthy();
+  expect(mutations).toEqual(['POST', 'PATCH', 'DELETE']);
+  await act(async () => {
+    view.unmount();
+    client.clear();
   });
 });

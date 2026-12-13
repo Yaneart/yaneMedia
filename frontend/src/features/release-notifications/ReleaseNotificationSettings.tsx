@@ -5,6 +5,7 @@ import { CheckIcon } from '@/shared/ui/Icons';
 import { Button, Feedback, Skeleton } from '@/shared';
 import { getReleaseNotificationSetting, setReleaseNotificationSetting } from './api';
 import { PushNotificationSettings } from './PushNotificationSettings';
+import { TelegramBotSettings } from './TelegramBotSettings';
 
 export function ReleaseNotificationSettings({ accountKey }: { accountKey: string }) {
   const id = useId();
@@ -72,6 +73,10 @@ export function ReleaseNotificationSettings({ accountKey }: { accountKey: string
           </Feedback>
         )}
         <PushNotificationSettings accountKey={accountKey} />
+        <TelegramBotSettings
+          accountKey={accountKey}
+          releaseEnabled={setting.data?.enabled ?? false}
+        />
       </div>
     </section>
   );
