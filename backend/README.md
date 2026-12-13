@@ -45,17 +45,19 @@ API: **[localhost:3000/api/v1](http://localhost:3000/api/v1)**. Проверка
 
 ## Бот yaneMedia в Telegram
 
-Бот подключается из «Профиль → Уведомления» по одноразовой ссылке. Подключение доступно и для аккаунтов с почтой. В личном чате отправьте название для поиска или используйте команды `/start`, `/search`, `/continue` и `/notifications`. Чтобы показать команды в меню Telegram, добавьте их через `/setcommands` в BotFather.
+В личном чате отправьте название для поиска или откройте главное меню командой `/start` или `/menu`. Поиск работает без аккаунта. Чтобы сохранять тайтлы в избранное, использовать `/continue` и `/notifications`, подключите бота по одноразовой ссылке из «Профиль → Уведомления». Для штатного меню Telegram зарегистрируйте через `/setcommands` в BotFather команды `/menu`, `/continue` и `/notifications`.
 
 В серверном `.env` задайте `TELEGRAM_BOT_TOKEN` (токен Bot API из BotFather), `TELEGRAM_BOT_USERNAME` (без `@`), `TELEGRAM_BOT_WEBHOOK_SECRET` (32–256 символов из букв ASCII, цифр, `_` и `-`) и `TELEGRAM_BOT_SITE_ORIGIN` (HTTPS-адрес сайта без завершающего слеша). Примените миграции через `bun run db:migrate` и перезапустите backend.
 
-После запуска зарегистрируйте webhook. Команда для среды с Bun, из каталога `backend`, читает токен и секрет из `.env` и выводит только результат операции. По умолчанию URL строится из адреса сайта. Если API доступен на другом домене, задайте `TELEGRAM_BOT_WEBHOOK_URL` в окружении команды.
+По умолчанию бот принимает обновления через webhook. После запуска зарегистрируйте его. Команда для среды с Bun, из каталога `backend`, читает токен и секрет из `.env` и выводит только результат операции. По умолчанию URL строится из адреса сайта. Если API доступен на другом домене, задайте `TELEGRAM_BOT_WEBHOOK_URL` в окружении команды.
 
 ```sh
 bun --env-file=.env -e 'const { TELEGRAM_BOT_TOKEN: token, TELEGRAM_BOT_WEBHOOK_SECRET: secret_token, TELEGRAM_BOT_SITE_ORIGIN: site, TELEGRAM_BOT_WEBHOOK_URL: endpoint } = process.env; if (!token || !secret_token || !site) process.exit(1); try { const r = await fetch("https://api.telegram.org/bot" + token + "/setWebhook", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: endpoint ?? site + "/api/v1/telegram-bot/webhook", secret_token, allowed_updates: ["message", "callback_query"] }) }); if (!r.ok || !(await r.json()).ok) throw Error(); console.log("Webhook registered"); } catch { console.error("Webhook registration failed"); process.exit(1); }'
 ```
 
 Для разработки используйте отдельного бота и публичный HTTPS-адрес тестового API. Telegram отправляет обновления на зарегистрированный endpoint и передаёт секрет в заголовке. [Документация Bot API](https://core.telegram.org/bots/api#setwebhook)
+
+Если Telegram не может подключиться к публичному API, задайте `TELEGRAM_BOT_UPDATES=polling` и запустите один экземпляр backend для этого бота. В режиме polling backend сам получает обновления через `getUpdates`. Сохраните `TELEGRAM_BOT_WEBHOOK_SECRET`: он также подписывает кнопки бота. Если webhook был зарегистрирован, удалите его через `deleteWebhook` с `drop_pending_updates: false`, чтобы сохранить очередь. [Документация Bot API](https://core.telegram.org/bots/api#deletewebhook)
 
 Доставка включается отдельно и учитывает общую настройку уведомлений о релизах из избранного. Фильмы приходят в день премьеры, серии — в день, известный из напоминания о расписании. Фактическое появление видео у конкретного источника может произойти позже. Сводка отправляется раз в день после 20:00 МСК, если есть события. Отключение тайтла действует в Telegram, его можно вернуть через `/notifications`.
 

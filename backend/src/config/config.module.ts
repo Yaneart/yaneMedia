@@ -54,6 +54,7 @@ export const appConfigValidationSchema = Joi.object({
     )
     .empty('')
     .optional(),
+  TELEGRAM_BOT_UPDATES: Joi.string().valid('webhook', 'polling').default('webhook'),
   TELEGRAM_CLIENT_SECRET: Joi.string().trim().empty('').optional(),
   TELEGRAM_REDIRECT_URI: Joi.string()
     .uri({ scheme: ['http', 'https'] })

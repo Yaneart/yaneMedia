@@ -24,9 +24,11 @@ const eligibleRelease = (day: ReturnType<typeof sql>) => sql`
   from release_notifications n
   join favorites f on f.user_id = n.user_id and f.media_ref = n.media_ref
   join media_works w on w.media_ref = n.media_ref and w.redirect_media_ref is null
-  where n.user_id = a.user_id and n.event in ('episode-tomorrow', 'movie-today')
-    and n.release_date <= ${day}
-    and n.release_date >= ${day} - case when a.mode = 'daily' then 1 else 0 end
+  where n.user_id = a.user_id and (
+    (n.event = 'episode-tomorrow' and n.release_date = ${day} + 1)
+    or (n.event = 'movie-today' and n.release_date between
+      ${day} - case when a.mode = 'daily' then 1 else 0 end and ${day})
+  )
     and (n.created_at >= a.enabled_at or n.release_date > (a.enabled_at at time zone 'Europe/Moscow')::date)
     and not exists (select 1 from telegram_bot_mutes m
       where m.user_id = n.user_id and m.media_ref = n.media_ref)
@@ -123,12 +125,18 @@ export class TelegramBotDelivery implements OnApplicationBootstrap, OnModuleDest
         const title = release.title.slice(0, 250);
         const label =
           release.event === 'episode-tomorrow'
-            ? `серия ${release.episode} по расписанию`
+            ? `завтра выйдет серия ${release.episode}`
             : 'дата премьеры';
         const prefix = daily ? `${index + 1}. ` : '';
         return `${prefix}${title} · ${label} · ${release.releaseDate.split('-').reverse().join('.')}`;
       });
-      if (daily) lines.unshift('Сводка релизов из избранного');
+      if (daily) {
+        lines.unshift(
+          rows.every((release) => release.event === 'episode-tomorrow')
+            ? 'Завтра выйдут серии из избранного'
+            : 'Сводка релизов из избранного',
+        );
+      }
       if (rows.length > shown.length)
         lines.push(`Ещё ${rows.length - shown.length} в уведомлениях сайта.`);
       const buttons = shown.map((release, index) => [

@@ -9,6 +9,7 @@ import { MediaModule } from '../media/media.module';
 import { TelegramBotAccounts } from './telegram-bot-accounts';
 import { TelegramBotApi } from './telegram-bot-api';
 import { TelegramBotDelivery } from './telegram-bot-delivery';
+import { TelegramBotPolling } from './telegram-bot-polling';
 import {
   TelegramBotSettingsController,
   TelegramBotWebhookController,
@@ -26,6 +27,12 @@ import { TelegramBotService } from './telegram-bot.service';
     ThrottlerModule.forRoot({ throttlers: [{ limit: 5, ttl: 60_000 }] }),
   ],
   controllers: [TelegramBotSettingsController, TelegramBotWebhookController],
-  providers: [TelegramBotAccounts, TelegramBotApi, TelegramBotDelivery, TelegramBotService],
+  providers: [
+    TelegramBotAccounts,
+    TelegramBotApi,
+    TelegramBotDelivery,
+    TelegramBotPolling,
+    TelegramBotService,
+  ],
 })
 export class TelegramBotModule {}

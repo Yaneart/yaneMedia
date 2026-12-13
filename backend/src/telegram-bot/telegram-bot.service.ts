@@ -14,7 +14,7 @@ type ChatMessage = {
   text?: string;
 };
 
-type BotUpdate = {
+export type BotUpdate = {
   message?: ChatMessage;
   callback_query?: {
     id?: string;
@@ -26,6 +26,7 @@ type BotUpdate = {
 
 const profilePath = '/profile#telegram-bot';
 const mediaAction = /^(save|mute|unmute):([\w-]{1,44})$/;
+const menuButton = { text: 'Главное меню', callback_data: 'menu' } satisfies BotButton;
 
 @Injectable()
 export class TelegramBotService {
@@ -66,61 +67,103 @@ export class TelegramBotService {
   }
 
   private async handleMessage(chatId: string, text: string) {
-    const [, command, argument] = /^\/([a-z]+)(?:@\w+)?(?:\s+(.*))?$/i.exec(text) ?? [];
-    let account = await this.accounts.byChat(chatId);
-    if (command === 'start' && argument && !account) {
-      if (await this.accounts.connect(chatId, argument))
-        account = await this.accounts.byChat(chatId);
-      if (!account) {
-        await this.bot.send(
-          chatId,
-          'Ссылка недействительна или истекла. Создайте новую в профиле.',
-          [[{ text: 'Открыть профиль', url: this.bot.siteUrl(profilePath) }]],
-        );
-        return;
-      }
-    }
-    if (!account) {
-      await this.bot.send(
-        chatId,
-        'Я бот yaneMedia. Подключите меня в профиле, чтобы искать тайтлы, продолжать просмотр и получать уведомления.',
-        [[{ text: 'Подключить в профиле', url: this.bot.siteUrl(profilePath) }]],
-      );
-      return;
-    }
-
+    const [, rawCommand, argument] = /^\/([a-z]+)(?:@\w+)?(?:\s+([\s\S]*))?$/i.exec(text) ?? [];
+    const command = rawCommand?.toLowerCase();
     switch (command) {
       case 'continue':
-        return this.continueWatching(account.userId, chatId);
       case 'notifications':
-        return this.sendSettings(account.userId, chatId, account.mode);
+        return this.openAccountFeature(chatId, command);
       case 'start':
+        if (argument && !(await this.accounts.byChat(chatId))) {
+          if (await this.accounts.connect(chatId, argument)) return this.sendMenu(chatId, true);
+          return this.sendAccountLink(
+            chatId,
+            'Ссылка недействительна или истекла. Создай новую в профиле.',
+          );
+        }
+        return this.sendMenu(chatId);
       case 'help':
-        return this.bot.send(
-          chatId,
-          'Ищите фильмы, сериалы и аниме по названию. Сохраняйте найденное в избранное и возвращайтесь к просмотру.',
-          [
-            [{ text: 'Продолжить просмотр', callback_data: 'continue' }],
-            [{ text: 'Уведомления', callback_data: 'notifications' }],
-          ],
-        );
+      case 'menu':
+        return this.sendMenu(chatId);
       case 'search':
-        return this.search(account.userId, chatId, argument ?? '');
+        return argument ? this.search(chatId, argument) : this.promptSearch(chatId);
       default:
         return text.startsWith('/')
-          ? this.bot.send(chatId, 'Доступные команды — /help.')
-          : this.search(account.userId, chatId, text);
+          ? this.bot.send(chatId, 'Выбери действие в меню или отправь название для поиска.', [
+              [menuButton],
+            ])
+          : this.search(chatId, text);
     }
   }
 
-  private async search(userId: string, chatId: string, input: string) {
+  private sendMenu(chatId: string, connected = false) {
+    const greeting = connected ? 'Аккаунт подключён!' : 'Привет! Что хочешь посмотреть?';
+    return this.bot.send(
+      chatId,
+      greeting +
+        '\n\nНапиши название фильма, сериала или аниме прямо в чат. Например, «Разделение». Я покажу, что нашлось, и дам ссылки на yaneMedia.',
+      [
+        [{ text: 'Продолжить просмотр', callback_data: 'continue' }],
+        [{ text: 'Уведомления', callback_data: 'notifications' }],
+      ],
+    );
+  }
+
+  private promptSearch(chatId: string) {
+    return this.bot.send(chatId, 'Напиши название. Например, «Разделение».', [[menuButton]]);
+  }
+
+  private sendAccountLink(chatId: string, message: string) {
+    return this.bot.send(chatId, message, [
+      [{ text: 'Подключить аккаунт', url: this.bot.siteUrl(profilePath) }],
+      [menuButton],
+    ]);
+  }
+
+  private async openAccountFeature(chatId: string, feature: 'continue' | 'notifications') {
+    const account = await this.accounts.byChat(chatId);
+    if (!account)
+      return this.sendAccountLink(
+        chatId,
+        feature === 'continue'
+          ? 'Подключи аккаунт yaneMedia, чтобы вернуться к просмотру с места остановки.'
+          : 'Подключи аккаунт yaneMedia, чтобы получать уведомления о релизах из избранного.',
+      );
+    if (feature === 'continue') return this.continueWatching(account.userId, chatId);
+    return this.sendSettings(account.userId, chatId, account.mode);
+  }
+
+  private async search(chatId: string, input: string) {
     const title = input.trim();
     if (title.length < 2 || title.length > 100) {
-      return this.bot.send(chatId, 'Отправьте название длиной от 2 до 100 символов.');
+      return this.bot.send(chatId, 'Отправь название длиной от 2 до 100 символов.', [[menuButton]]);
     }
     const matches = (await this.media.searchMedia({ title, limit: 5 })).slice(0, 5);
     if (!matches.length)
-      return this.bot.send(chatId, 'Ничего не нашлось. Попробуйте другое название.');
+      return this.bot.send(
+        chatId,
+        'Ничего не нашлось. Попробуй другое название или отправь его без года.',
+        [[menuButton]],
+      );
+
+    const account = await this.accounts.byChat(chatId);
+    const buttons = matches.map((item, index) => {
+      const row: BotButton[] = [
+        { text: `Открыть ${index + 1}`, url: this.bot.mediaUrl(item.slug) },
+      ];
+      if (account && mediaAction.test('save:' + item.mediaRef)) {
+        row.push({
+          text: 'В избранное',
+          callback_data: this.bot.action(account.userId, 'save:' + item.mediaRef),
+        });
+      }
+      return row;
+    });
+    if (!account)
+      buttons.push([
+        { text: 'Подключить аккаунт для избранного', url: this.bot.siteUrl(profilePath) },
+      ]);
+    buttons.push([menuButton]);
 
     return this.bot.send(
       chatId,
@@ -130,18 +173,7 @@ export class TelegramBotService {
             `${index + 1}. ${item.title.slice(0, 320)}${item.year ? ` (${item.year})` : ''}`,
         )
         .join('\n'),
-      matches.map((item, index) => {
-        const buttons: BotButton[] = [
-          { text: `Открыть ${index + 1}`, url: this.bot.mediaUrl(item.slug) },
-        ];
-        if (mediaAction.test('save:' + item.mediaRef)) {
-          buttons.push({
-            text: 'В избранное',
-            callback_data: this.bot.action(userId, 'save:' + item.mediaRef),
-          });
-        }
-        return buttons;
-      }),
+      buttons,
     );
   }
 
@@ -169,7 +201,7 @@ export class TelegramBotService {
       : entries.length
         ? 'Не удалось загрузить сохранённые тайтлы. Попробуйте позже.'
         : 'В аккаунте пока нет незаконченных просмотров.';
-    return this.bot.send(chatId, message, buttons);
+    return this.bot.send(chatId, message, [...buttons, [menuButton]]);
   }
 
   private async sendSettings(userId: string, chatId: string, mode: string) {
@@ -196,23 +228,29 @@ export class TelegramBotService {
           },
         ]);
     }
-    buttons.push([{ text: 'Настройки профиля', url: this.bot.siteUrl(profilePath) }]);
+    buttons.push([{ text: 'Настройки профиля', url: this.bot.siteUrl(profilePath) }], [menuButton]);
     return this.bot.send(
       chatId,
-      'Уведомления о релизах из избранного. Сводка приходит после 20:00 МСК. В профиле должны быть включены уведомления о релизах.',
+      'Сводка с завтрашними сериями из избранного приходит после 20:00 МСК. Напоминания о фильмах приходят в день премьеры. В профиле должны быть включены уведомления о релизах.',
       buttons,
     );
   }
 
   private async handleCallback(chatId: string, id: string, data?: string) {
+    if (data === 'menu') {
+      await this.bot.answer(id);
+      return this.sendMenu(chatId);
+    }
+    if (data === 'search') {
+      return this.bot.answer(id, 'Напиши название. Например, «Разделение».');
+    }
+    if (data === 'continue' || data === 'notifications') {
+      await this.bot.answer(id);
+      return this.openAccountFeature(chatId, data);
+    }
     const account = await this.accounts.byChat(chatId);
     if (!account) return this.bot.answer(id, 'Подключите бота в профиле.');
     const { userId } = account;
-    if (data === 'continue' || data === 'notifications') {
-      await this.bot.answer(id);
-      if (data === 'continue') return this.continueWatching(userId, chatId);
-      return this.sendSettings(userId, chatId, account.mode);
-    }
     const actionData = data?.slice(0, data.lastIndexOf(':'));
     if (!actionData || this.bot.action(userId, actionData) !== data) {
       return this.bot.answer(id, 'Кнопка устарела. Откройте меню заново.');

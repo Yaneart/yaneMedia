@@ -23,6 +23,7 @@ describeDb('Telegram bot with PostgreSQL', () => {
   const secret = 'fixture_secret_for_telegram_webhook';
   const userIds: string[] = [];
   const mediaRef = 'work_' + randomUUID();
+  const movieRef = 'work_' + randomUUID();
   const slug = 'telegram-fixture-' + randomUUID();
   const chatId = '123456789';
   let pool: Pool;
@@ -86,13 +87,16 @@ describeDb('Telegram bot with PostgreSQL', () => {
       ])
       .returning({ id: users.id });
     userIds.push(...rows.map((row) => row.id));
-    await db.insert(mediaWorks).values({ mediaRef, slug, type: 'series' });
+    await db.insert(mediaWorks).values([
+      { mediaRef, slug, type: 'series' },
+      { mediaRef: movieRef, slug: slug + '-movie', type: 'movie' },
+    ]);
   });
 
   afterAll(async () => {
     try {
       if (userIds.length) await db.delete(users).where(inArray(users.id, userIds));
-      await db?.delete(mediaWorks).where(eq(mediaWorks.mediaRef, mediaRef));
+      await db?.delete(mediaWorks).where(inArray(mediaWorks.mediaRef, [mediaRef, movieRef]));
     } finally {
       await pool?.end();
     }
@@ -106,16 +110,60 @@ describeDb('Telegram bot with PostgreSQL', () => {
     const callback = (data: string) => ({
       callback_query: { from, message: { chat }, id: 'fixture', data },
     });
+    const menuButton = { text: 'Главное меню', callback_data: 'menu' };
     await expect(webhook.webhook('wrong', message('/start'))).rejects.toThrow();
     await webhook.webhook(secret, {
       message: { from, chat: { ...chat, type: 'group' }, text: '/continue' },
     });
     expect(listEntries).not.toHaveBeenCalled();
 
+    await webhook.webhook(secret, message('/start'));
+    expect(send.mock.lastCall?.[1]).toContain('Напиши название фильма, сериала или аниме');
+    expect(send.mock.lastCall?.[2]?.map(([button]) => button)).toEqual([
+      { text: 'Продолжить просмотр', callback_data: 'continue' },
+      { text: 'Уведомления', callback_data: 'notifications' },
+    ]);
+    const sentMessages = send.mock.calls.length;
+    await webhook.webhook(secret, callback('search'));
+    expect(answer).toHaveBeenLastCalledWith('fixture', 'Напиши название. Например, «Разделение».');
+    expect(send).toHaveBeenCalledTimes(sentMessages);
+    await webhook.webhook(secret, callback('menu'));
+    expect(answer.mock.lastCall?.[0]).toBe('fixture');
+    expect(send.mock.lastCall?.[2]?.[0][0]).toMatchObject({ callback_data: 'continue' });
+    await webhook.webhook(secret, message('/search'));
+    expect(send.mock.lastCall?.[1]).toContain('Напиши название.');
+    searchMedia.mockResolvedValueOnce([]);
+    await webhook.webhook(secret, message('Несуществующий фильм 2026'));
+    expect(send.mock.lastCall?.[1]).toContain('отправь его без года');
+    expect(send.mock.lastCall?.[2]).toEqual([[menuButton]]);
+    await webhook.webhook(secret, message('Тестовый сериал'));
+    expect(searchMedia).toHaveBeenLastCalledWith({ title: 'Тестовый сериал', limit: 5 });
+    expect(send.mock.lastCall?.[2]).toEqual([
+      [{ text: 'Открыть 1', url: `https://example.com/media/${slug}` }],
+      [
+        {
+          text: 'Подключить аккаунт для избранного',
+          url: 'https://example.com/profile#telegram-bot',
+        },
+      ],
+      [menuButton],
+    ]);
+    await webhook.webhook(secret, callback('notifications'));
+    expect(send.mock.lastCall?.[2]?.[0][0]).toMatchObject({
+      text: 'Подключить аккаунт',
+      url: 'https://example.com/profile#telegram-bot',
+    });
+    await webhook.webhook(secret, message('/continue'));
+    expect(send.mock.lastCall?.[1]).toContain('вернуться к просмотру');
+    expect(listEntries).not.toHaveBeenCalled();
+
     const { url } = await accounts.createLink(owner);
     const token = new URL(url).searchParams.get('start')!;
     await webhook.webhook(secret, message('/start ' + token));
     expect(await accounts.settings(owner)).toMatchObject({ connected: true, mode: 'off' });
+    expect(send.mock.lastCall?.[1]).toContain('Аккаунт подключён!');
+    await webhook.webhook(secret, message('/menu'));
+    expect(send.mock.lastCall?.[2]?.[0][0]).toMatchObject({ callback_data: 'continue' });
     expect(await accounts.connect('777777777', token)).toBe(false);
     const otherLink = new URL((await accounts.createLink(other)).url).searchParams.get('start')!;
     expect(await accounts.connect(chatId, otherLink)).toBe(false);
@@ -133,18 +181,26 @@ describeDb('Telegram bot with PostgreSQL', () => {
     expect(send.mock.lastCall?.[2]?.[0][0]).toMatchObject({
       url: `https://example.com/media/${slug}?episode=3&season=2`,
     });
+    expect(send.mock.lastCall?.[2]?.at(-1)).toEqual([menuButton]);
+    listEntries.mockResolvedValueOnce([]);
+    await webhook.webhook(secret, callback('continue'));
+    expect(send.mock.lastCall?.[1]).toContain('пока нет незаконченных просмотров');
+    expect(send.mock.lastCall?.[2]).toEqual([[menuButton]]);
 
     await db.insert(favorites).values({ userId: owner, mediaRef });
     await webhook.webhook(secret, callback(api.action(owner, 'mode:instant')));
-    const date = sql`(now() at time zone 'Europe/Moscow')::date`;
-    const insert = (episode: number) =>
+    const moscowDate = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Europe/Moscow',
+      dateStyle: 'short',
+    }).format(new Date());
+    const insert = (episode: number, daysUntilRelease = 1) =>
       db.insert(releaseNotifications).values({
         userId: owner,
         mediaRef,
         event: 'episode-tomorrow',
         eventKey: 'fixture-' + episode,
         title: 'Тестовый сериал',
-        releaseDate: date,
+        releaseDate: sql`${moscowDate}::date + ${daysUntilRelease}::integer`,
         season: 2,
         episode,
       });
@@ -153,6 +209,7 @@ describeDb('Telegram bot with PostgreSQL', () => {
     await delivery['deliver']();
     await delivery['deliver']();
     expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.lastCall?.[1]).toContain('завтра выйдет серия 3');
     expect(send.mock.lastCall?.[2]?.[0][0]).toMatchObject({
       url: `https://example.com/media/${slug}?episode=3&season=2`,
     });
@@ -162,6 +219,8 @@ describeDb('Telegram bot with PostgreSQL', () => {
     await delivery['deliver']();
     expect(send).toHaveBeenCalledTimes(1);
     await webhook.webhook(secret, message('/notifications'));
+    expect(send.mock.lastCall?.[1]).toContain('Сводка с завтрашними сериями');
+    expect(send.mock.lastCall?.[2]?.at(-1)).toEqual([menuButton]);
     expect(send.mock.lastCall?.[2]?.[1][0]).toMatchObject({
       callback_data: api.action(owner, 'unmute:' + mediaRef),
     });
@@ -174,19 +233,34 @@ describeDb('Telegram bot with PostgreSQL', () => {
     await accounts.setMode(owner, 'daily');
     await insert(5);
     await insert(6);
-    const moscowDate = new Intl.DateTimeFormat('sv-SE', {
-      timeZone: 'Europe/Moscow',
-      dateStyle: 'short',
-    }).format(new Date());
+    await insert(7, 0);
+    await insert(8, 2);
     send.mockClear();
     await delivery['deliver'](new Date(moscowDate + 'T19:59:00+03:00'));
     expect(send).not.toHaveBeenCalled();
-    const digestTime = new Date(moscowDate + 'T20:01:00+03:00');
+    const digestTime = new Date(moscowDate + 'T20:00:00+03:00');
     await delivery['deliver'](digestTime);
     await delivery['deliver'](digestTime);
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.lastCall?.[1]).toContain('Сводка релизов');
+    expect(send.mock.lastCall?.[1]).toContain('Завтра выйдут серии из избранного');
+    expect(send.mock.lastCall?.[1]).toContain('завтра выйдет серия 5');
+    expect(send.mock.lastCall?.[1]).toContain('завтра выйдет серия 6');
     expect(send.mock.lastCall?.[2]).toHaveLength(2);
+
+    await accounts.setMode(owner, 'instant');
+    await db.insert(favorites).values({ userId: owner, mediaRef: movieRef });
+    await db.insert(releaseNotifications).values({
+      userId: owner,
+      mediaRef: movieRef,
+      event: 'movie-today',
+      eventKey: 'movie-today',
+      title: 'Тестовый фильм',
+      releaseDate: moscowDate,
+    });
+    send.mockClear();
+    await delivery['deliver'](digestTime);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.lastCall?.[1]).toContain('Тестовый фильм · дата премьеры');
     await accounts.disconnect(owner);
     expect(await accounts.settings(owner)).toMatchObject({ connected: false, mode: 'off' });
     expect(await accounts.connect(chatId, otherLink)).toBe(true);

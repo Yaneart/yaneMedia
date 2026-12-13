@@ -98,7 +98,7 @@ export function TelegramBotSettings({
               onChange={(event) => change.mutate(event.currentTarget.value as Mode)}
             >
               <option value="off">Выключены</option>
-              <option value="instant">В день релиза</option>
+              <option value="instant">Сразу при появлении напоминания</option>
               <option value="daily">Сводка после 20:00 МСК</option>
             </select>
           </label>

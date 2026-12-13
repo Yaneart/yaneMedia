@@ -1,11 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import type { BotUpdate } from './telegram-bot.service';
 
 export type BotButton = { text: string } & ({ url: string } | { callback_data: string });
 
 export class TelegramBotError extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly retryAfter?: number,
+  ) {
     super('Telegram Bot API request failed');
   }
 }
@@ -27,9 +31,13 @@ export class TelegramBotApi {
     );
   }
 
+  get usesPolling() {
+    return this.config.get('TELEGRAM_BOT_UPDATES') === 'polling';
+  }
+
   acceptsWebhook(secret: string | undefined) {
     const expected = this.config.get<string>('TELEGRAM_BOT_WEBHOOK_SECRET');
-    if (!this.enabled || !expected || !secret) return false;
+    if (!this.enabled || this.usesPolling || !expected || !secret) return false;
     const bytes = Buffer.from(secret);
     const target = Buffer.from(expected);
     return bytes.length === target.length && timingSafeEqual(bytes, target);
@@ -55,8 +63,8 @@ export class TelegramBotApi {
     return `${data}:${signature}`;
   }
 
-  send(chatId: string, message: string, buttons: BotButton[][] = []) {
-    return this.request('sendMessage', {
+  async send(chatId: string, message: string, buttons: BotButton[][] = []) {
+    await this.request('sendMessage', {
       chat_id: chatId,
       text: message,
       protect_content: true,
@@ -65,11 +73,25 @@ export class TelegramBotApi {
     });
   }
 
-  answer(id: string, text?: string) {
-    return this.request('answerCallbackQuery', { callback_query_id: id, text });
+  async answer(id: string, text?: string) {
+    await this.request('answerCallbackQuery', { callback_query_id: id, text });
   }
 
-  private async request(method: 'sendMessage' | 'answerCallbackQuery', body: object) {
+  async getUpdates(offset: number | undefined, signal: AbortSignal) {
+    const updates = await this.request<Array<BotUpdate & { update_id: number }>>(
+      'getUpdates',
+      { offset, timeout: 25, allowed_updates: ['message', 'callback_query'] },
+      AbortSignal.any([signal, AbortSignal.timeout(35_000)]),
+    );
+    if (!Array.isArray(updates)) throw new TelegramBotError(502);
+    return updates;
+  }
+
+  private async request<T>(
+    method: 'sendMessage' | 'answerCallbackQuery' | 'getUpdates',
+    body: object,
+    signal = AbortSignal.timeout(5_000),
+  ) {
     const token = this.config.getOrThrow<string>('TELEGRAM_BOT_TOKEN');
     try {
       const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
@@ -77,10 +99,18 @@ export class TelegramBotApi {
         redirect: 'error',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(5_000),
+        signal,
       });
+      if (response.status === 429) {
+        const data = (await response.json().catch(() => null)) as {
+          parameters?: { retry_after?: number };
+        } | null;
+        throw new TelegramBotError(429, data?.parameters?.retry_after);
+      }
       if (!response.ok) throw new TelegramBotError(response.status);
-      if (!((await response.json()) as { ok?: boolean }).ok) throw new TelegramBotError(502);
+      const data = (await response.json()) as { ok?: boolean; result: T };
+      if (!data.ok) throw new TelegramBotError(502);
+      return data.result;
     } catch (error) {
       throw error instanceof TelegramBotError ? error : new TelegramBotError(502);
     }
