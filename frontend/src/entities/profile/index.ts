@@ -33,6 +33,7 @@ export type {
   UpdateProfileSettingsPayload,
 } from './model/profile';
 export { useProfileSearchDraft } from './model/useProfileSearchDraft';
+export { hasVerifiedAccount } from './model/profile';
 export { AdminHeart } from './ui/AdminHeart';
 export { ProfileSearchField } from './ui/ProfileSearchField';
 export { ProfileSearchFeedback } from './ui/ProfileSearchFeedback';

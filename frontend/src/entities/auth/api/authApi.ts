@@ -6,6 +6,7 @@ import type {
   AuthUserResponse,
   LoginPayload,
   RegisterPayload,
+  RegisterResponse,
   RequestPasswordResetPayload,
   ResendVerificationPayload,
   ResetPasswordPayload,
@@ -24,8 +25,28 @@ function postAuth<T>(path: string, payload?: unknown): Promise<T> {
   });
 }
 
-export function register(payload: RegisterPayload): Promise<AuthUserResponse> {
-  return postAuth<AuthUserResponse>('register', payload);
+export function register(payload: RegisterPayload): Promise<RegisterResponse> {
+  return postAuth<RegisterResponse>('register', payload);
+}
+
+export function getTelegramStatus(signal?: AbortSignal): Promise<{ enabled: boolean }> {
+  return apiRequest('/auth/telegram', { signal });
+}
+
+export function startTelegram(
+  mode: 'login' | 'link',
+  returnTo?: string,
+  intent?: string,
+): Promise<{ url: string }> {
+  return postAuth('telegram/start', { mode, returnTo, intent });
+}
+
+export function addEmail(payload: LoginPayload): Promise<AuthSuccessResponse> {
+  return postAuth('email/add', payload);
+}
+
+export function confirmAddedEmail(payload: VerifyEmailPayload): Promise<AuthSuccessResponse> {
+  return postAuth('email/confirm', payload);
 }
 
 export function login(payload: LoginPayload): Promise<AuthUserResponse> {

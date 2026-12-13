@@ -1,4 +1,5 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../database/database.service';
 import { NewSession, Session, sessions } from './entities/session.entity';
 import { type User, users } from '../users/entities/user.entity';
@@ -10,10 +11,54 @@ import {
   NewEmailVerificationToken,
 } from './entities/email-verification-token.entity';
 import { NewPasswordResetToken, passwordResetTokens } from './entities/password-reset-token.entity';
+import { createInitialHandle } from '../users/handle';
+import { isUniqueViolation } from '../database/is-unique-violation';
 
 @Injectable()
 export class AuthRepository {
   constructor(private readonly databaseService: DatabaseService) {}
+
+  async findOrCreateTelegramUser(subject: string, displayName: string): Promise<User> {
+    const id = randomUUID();
+    const [created] = await this.databaseService.db
+      .insert(users)
+      .values({
+        id,
+        handle: createInitialHandle(id),
+        displayName,
+        telegramSubject: subject,
+        registeredWithTelegram: true,
+      })
+      .onConflictDoNothing({ target: users.telegramSubject })
+      .returning();
+    if (created) return created;
+    const [existing] = await this.databaseService.db
+      .select()
+      .from(users)
+      .where(eq(users.telegramSubject, subject));
+    if (!existing) throw new Error('Telegram account disappeared during sign-in');
+    return existing;
+  }
+
+  async linkTelegram(userId: string, subject: string): Promise<void> {
+    try {
+      const [updated] = await this.databaseService.db
+        .update(users)
+        .set({ telegramSubject: subject, updatedAt: new Date() })
+        .where(
+          and(
+            eq(users.id, userId),
+            or(isNull(users.telegramSubject), eq(users.telegramSubject, subject)),
+            or(isNull(users.bannedAt), lte(users.bannedUntil, new Date())),
+          ),
+        )
+        .returning({ id: users.id });
+      if (updated) return;
+    } catch (error) {
+      if (!isUniqueViolation(error, 'users_telegram_subject_unique')) throw error;
+    }
+    throw new ConflictException('Этот Telegram уже привязан или привязка недоступна.');
+  }
 
   async create(data: NewSession): Promise<Session> {
     return this.databaseService.db.transaction(async (tx) => {
@@ -43,7 +88,9 @@ export class AuthRepository {
     requireVerified = true,
   ): Promise<
     | (Pick<User, 'id' | 'displayName' | 'email' | 'createdAt' | 'role' | 'emailVerifiedAt'> &
-        Partial<Pick<User, 'sponsorSince' | 'sponsorUntil'>>)
+        Partial<
+          Pick<User, 'sponsorSince' | 'sponsorUntil' | 'telegramSubject' | 'registeredWithTelegram'>
+        >)
     | undefined
   > {
     const [user] = await this.databaseService.db
@@ -56,6 +103,8 @@ export class AuthRepository {
         sponsorSince: users.sponsorSince,
         sponsorUntil: users.sponsorUntil,
         emailVerifiedAt: users.emailVerifiedAt,
+        telegramSubject: users.telegramSubject,
+        registeredWithTelegram: users.registeredWithTelegram,
       })
       .from(sessions)
       .innerJoin(users, eq(sessions.userId, users.id))
@@ -64,7 +113,9 @@ export class AuthRepository {
           eq(sessions.tokenHash, tokenHash),
           gt(sessions.expiresAt, now),
           or(isNull(users.bannedAt), lte(users.bannedUntil, now)),
-          ...(requireVerified ? [isNotNull(users.emailVerifiedAt)] : []),
+          ...(requireVerified
+            ? [or(isNotNull(users.emailVerifiedAt), isNotNull(users.telegramSubject))]
+            : []),
         ),
       )
       .limit(1);
@@ -102,6 +153,8 @@ export class AuthRepository {
           tokenHash: data.tokenHash,
           expiresAt: data.expiresAt,
           createdAt,
+          pendingEmail: data.pendingEmail ?? null,
+          pendingPasswordHash: data.pendingPasswordHash ?? null,
         },
         setWhere: lte(emailVerificationTokens.createdAt, cooldownBefore),
       })
@@ -110,7 +163,17 @@ export class AuthRepository {
     return Boolean(saved);
   }
 
-  async verifyEmailByTokenHash(tokenHash: string, now = new Date()): Promise<boolean> {
+  async deleteVerificationToken(tokenHash: string): Promise<void> {
+    await this.databaseService.db
+      .delete(emailVerificationTokens)
+      .where(eq(emailVerificationTokens.tokenHash, tokenHash));
+  }
+
+  async verifyEmailByTokenHash(
+    tokenHash: string,
+    now = new Date(),
+    ownerId?: string,
+  ): Promise<boolean> {
     return this.databaseService.db.transaction(async (tx) => {
       const [token] = await tx
         .delete(emailVerificationTokens)
@@ -118,9 +181,19 @@ export class AuthRepository {
           and(
             eq(emailVerificationTokens.tokenHash, tokenHash),
             gt(emailVerificationTokens.expiresAt, now),
+            ownerId
+              ? and(
+                  eq(emailVerificationTokens.userId, ownerId),
+                  isNotNull(emailVerificationTokens.pendingEmail),
+                )
+              : isNull(emailVerificationTokens.pendingEmail),
           ),
         )
-        .returning({ userId: emailVerificationTokens.userId });
+        .returning({
+          userId: emailVerificationTokens.userId,
+          pendingEmail: emailVerificationTokens.pendingEmail,
+          pendingPasswordHash: emailVerificationTokens.pendingPasswordHash,
+        });
 
       if (!token) {
         return false;
@@ -128,8 +201,26 @@ export class AuthRepository {
 
       const [user] = await tx
         .update(users)
-        .set({ emailVerifiedAt: now, updatedAt: now })
-        .where(and(eq(users.id, token.userId), isNull(users.emailVerifiedAt)))
+        .set({
+          emailVerifiedAt: now,
+          updatedAt: now,
+          ...(ownerId
+            ? { email: token.pendingEmail, passwordHash: token.pendingPasswordHash }
+            : {}),
+        })
+        .where(
+          and(
+            eq(users.id, token.userId),
+            isNull(users.emailVerifiedAt),
+            ownerId
+              ? and(
+                  isNull(users.email),
+                  isNotNull(users.telegramSubject),
+                  or(isNull(users.bannedAt), lte(users.bannedUntil, now)),
+                )
+              : undefined,
+          ),
+        )
         .returning({ id: users.id });
 
       return Boolean(user);

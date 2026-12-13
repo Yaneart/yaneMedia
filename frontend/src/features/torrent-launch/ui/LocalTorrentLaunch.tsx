@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useAuth } from '@/entities/auth';
+import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import { getTorrentCandidates, resolveTorrentCandidate } from '@/entities/torrent-session';
 import { CompanionDialog, useCompanionConnection } from '@/features/companion';
 import { Feedback, Button } from '@/shared';
@@ -24,7 +24,7 @@ export function LocalTorrentLaunch({
   onStart: () => void;
 }) {
   const { state: auth } = useAuth();
-  const owner = auth.status === 'authenticated' ? auth.user.email : 'guest';
+  const owner = auth.status === 'authenticated' ? getAuthAccountKey(auth.user) : 'guest';
   const connection = useCompanionConnection();
   const [connectOpen, setConnectOpen] = useState(false);
   const [inputKind, setInputKind] = useState<'magnet' | 'file'>('magnet');

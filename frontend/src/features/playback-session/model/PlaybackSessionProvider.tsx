@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { clearAccountQueries, useAuth } from '@/entities/auth';
+import { getAuthAccountKey, clearAccountQueries, useAuth } from '@/entities/auth';
 import type { CanonicalMediaRef, MediaLocator } from '@/entities/media';
 import {
   isTorrentPlaybackSourceRef,
@@ -150,10 +150,11 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
   const [guestEntries, setGuestEntries] = useState<ContinueWatchingEntry[]>(
     loadContinueWatchingEntries,
   );
-  const accountUserId = authState.status === 'authenticated' ? authState.user.email : null;
+  const accountUserId =
+    authState.status === 'authenticated' ? getAuthAccountKey(authState.user) : null;
   const resolvedOwnerId =
     authState.status === 'authenticated'
-      ? authState.user.email
+      ? getAuthAccountKey(authState.user)
       : authState.status === 'guest'
         ? null
         : undefined;

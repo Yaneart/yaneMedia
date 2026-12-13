@@ -17,7 +17,8 @@ import { reviews, type NewReview, type Review } from './entities/review.entity';
 export type ReviewAuthor = Pick<
   User,
   'avatarAssetId' | 'displayName' | 'emailVerifiedAt' | 'handle' | 'id' | 'role'
->;
+> &
+  Partial<Pick<User, 'telegramSubject'>>;
 
 export type ReviewChanges = Partial<Pick<Review, 'body' | 'isSpoiler' | 'title'>>;
 
@@ -47,6 +48,7 @@ export class ReviewsRepository {
         role: users.role,
         avatarAssetId: users.avatarAssetId,
         emailVerifiedAt: users.emailVerifiedAt,
+        telegramSubject: users.telegramSubject,
       })
       .from(users)
       .where(eq(users.id, userId))
@@ -108,6 +110,7 @@ export class ReviewsRepository {
         role: users.role,
         avatarAssetId: users.avatarAssetId,
         emailVerifiedAt: users.emailVerifiedAt,
+        telegramSubject: users.telegramSubject,
       })
       .from(users)
       .where(sql`lower(${users.handle}) = ${handle}`)

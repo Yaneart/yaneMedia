@@ -41,9 +41,11 @@ export const users = pgTable(
     handleChangeLimit: integer('handle_change_limit').default(2).notNull(),
     profileChangesUnlimited: boolean('profile_changes_unlimited').default(false).notNull(),
     role: userRole('role').default('user').notNull(),
-    email: varchar('email', { length: 254 }).notNull(),
+    email: varchar('email', { length: 254 }),
     emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
-    passwordHash: text('password_hash').notNull(),
+    passwordHash: text('password_hash'),
+    telegramSubject: text('telegram_subject'),
+    registeredWithTelegram: boolean('registered_with_telegram').default(false).notNull(),
     kidsPinHash: text('kids_pin_hash'),
     sponsorSince: timestamp('sponsor_since', { withTimezone: true }),
     sponsorUntil: timestamp('sponsor_until', { withTimezone: true }),
@@ -54,6 +56,7 @@ export const users = pgTable(
   (table) => [
     uniqueIndex('users_handle_unique').on(sql`lower(${table.handle})`),
     uniqueIndex('users_email_unique').on(sql`lower(${table.email})`),
+    uniqueIndex('users_telegram_subject_unique').on(table.telegramSubject),
     check(
       'users_handle_format_check',
       sql`${table.handle} = lower(${table.handle}) and ${table.handle} ~ '^[a-z0-9_]{3,30}$'`,

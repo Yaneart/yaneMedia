@@ -1,3 +1,4 @@
+import { isAccountVerified } from '../auth/account-verification';
 import {
   ConflictException,
   ForbiddenException,
@@ -39,7 +40,7 @@ export class MediaCommentsService {
     const hasNextPage = rows.length > query.limit;
     const pageRows = rows.slice(0, query.limit);
     const last = pageRows.at(-1);
-    const viewerCanPublish = Boolean(viewer?.emailVerifiedAt);
+    const viewerCanPublish = isAccountVerified(viewer);
 
     return {
       items: pageRows.map((row) =>
@@ -109,7 +110,7 @@ export class MediaCommentsService {
 
   private async requireVerifiedAuthor(userId: string): Promise<MediaCommentAuthor> {
     const author = await this.requireAuthor(userId);
-    if (!author.emailVerifiedAt) {
+    if (!isAccountVerified(author)) {
       throw new ForbiddenException({
         code: 'EMAIL_VERIFICATION_REQUIRED',
         message: 'Подтвердите email перед публикацией',

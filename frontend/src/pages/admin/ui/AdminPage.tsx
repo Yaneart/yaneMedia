@@ -1,6 +1,6 @@
 import { Link, useSearchParams } from 'react-router';
 import { routePaths } from '@/app/router/routes';
-import { useAuth } from '@/entities/auth';
+import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import { createSocialLoginSearch } from '@/features/social-access';
 import {
   Button,
@@ -76,7 +76,7 @@ export function AdminPage() {
   if (!state.user.canManagePlaybackAds)
     return <Feedback tone="error">Доступ к админке есть только у администраторов.</Feedback>;
 
-  const accountKey = state.user.email;
+  const accountKey = getAuthAccountKey(state.user);
   return (
     <div key={accountKey} className={workspaceClass}>
       <header className={workspaceHeaderClass}>

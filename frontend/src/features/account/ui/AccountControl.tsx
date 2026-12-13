@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 
-import { logout, useAuth } from '@/entities/auth';
+import { getAuthAccountKey, logout, useAuth } from '@/entities/auth';
 import { AdminHeart } from '@/entities/profile';
 import {
   stopTorrentSession,
@@ -36,7 +36,7 @@ export function AccountControl({ profilePath, placement = 'bottom' }: AccountCon
   const { prepareForLogout } = usePlaybackSession();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
-  const accountKey = state.status === 'authenticated' ? state.user.email : '';
+  const accountKey = state.status === 'authenticated' ? getAuthAccountKey(state.user) : '';
   const profileQuery = useQuery({
     ...privateProfileQueryOptions(accountKey),
     enabled: state.status === 'authenticated',

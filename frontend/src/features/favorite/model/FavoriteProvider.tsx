@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { clearAccountQueries, useAuth } from '@/entities/auth';
+import { getAuthAccountKey, clearAccountQueries, useAuth } from '@/entities/auth';
 import type { CanonicalMediaRef, MediaLocator, MediaRef } from '@/entities/media';
 import { ApiClientError } from '@/shared/api';
 import {
@@ -63,7 +63,8 @@ export function FavoriteProvider({ children }: FavoriteProviderProps) {
   const { state: authState, setGuest, refresh: refreshAuth } = useAuth();
   const queryClient = useQueryClient();
   const [guestMediaRefs, setGuestMediaRefs] = useState<Set<MediaRef>>(loadFavoriteMediaRefs);
-  const accountUserId = authState.status === 'authenticated' ? authState.user.email : null;
+  const accountUserId =
+    authState.status === 'authenticated' ? getAuthAccountKey(authState.user) : null;
   const currentUserIdRef = useRef(accountUserId);
   const renderedUserIdRef = useRef(accountUserId);
   const activeAccountMutationsRef = useRef(0);

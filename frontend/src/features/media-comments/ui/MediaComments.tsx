@@ -1,3 +1,4 @@
+import { hasVerifiedAccount } from '@/entities/profile';
 import {
   useInfiniteQuery,
   useMutation,
@@ -7,7 +8,7 @@ import {
 } from '@tanstack/react-query';
 import { useId, useMemo, useRef, useState, type FormEvent } from 'react';
 
-import { useAuth } from '@/entities/auth';
+import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import {
   createMediaComment,
   deleteMediaComment,
@@ -274,13 +275,15 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
   const [commentNotice, setCommentNotice] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const viewer: SocialViewer =
-    authState.status === 'authenticated' ? { accountKey: authState.user.email } : 'guest';
+    authState.status === 'authenticated'
+      ? { accountKey: getAuthAccountKey(authState.user) }
+      : 'guest';
   const viewerReady = authState.status !== 'loading';
   const queryOptions = mediaCommentsQueryOptions(media.mediaRef, viewer);
   const query = useInfiniteQuery({ ...queryOptions, enabled: viewerReady });
   const profileQuery = useQuery({
     ...privateProfileQueryOptions(
-      authState.status === 'authenticated' ? authState.user.email : 'inactive',
+      authState.status === 'authenticated' ? getAuthAccountKey(authState.user) : 'inactive',
     ),
     enabled: authState.status === 'authenticated',
   });
@@ -306,7 +309,7 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
   useRestoreSocialAction(
     'comment',
     () => composerRef.current?.querySelector('textarea')?.focus(),
-    authState.status === 'authenticated' && profileQuery.data?.emailVerified === true,
+    authState.status === 'authenticated' && hasVerifiedAccount(profileQuery.data) === true,
   );
 
   const patchPages = (patch: (pages: readonly MediaCommentPage[]) => MediaCommentPage[]) => {
@@ -323,7 +326,7 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
     }
     if (authState.status === 'authenticated') {
       void queryClient.invalidateQueries({
-        queryKey: socialQueryKeys.privateProfile(authState.user.email),
+        queryKey: socialQueryKeys.privateProfile(getAuthAccountKey(authState.user)),
         refetchType: 'none',
       });
     }
@@ -411,7 +414,7 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
         </div>
 
         <div ref={composerRef} className="mt-5">
-          {authState.status === 'authenticated' && profileQuery.data?.emailVerified ? (
+          {authState.status === 'authenticated' && hasVerifiedAccount(profileQuery.data) ? (
             <form
               onSubmit={submit}
               className="rounded-control border border-context-border bg-surface-elevated/55 p-4"
@@ -485,7 +488,8 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
             >
               Не удалось проверить доступ.
             </Feedback>
-          ) : authState.status === 'authenticated' && profileQuery.data?.emailVerified === false ? (
+          ) : authState.status === 'authenticated' &&
+            hasVerifiedAccount(profileQuery.data) === false ? (
             <p className="rounded-control border border-border bg-control/40 px-4 py-3 text-sm text-text-secondary">
               Подтвердите email, чтобы участвовать в обсуждении.
             </p>

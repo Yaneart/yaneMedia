@@ -2,6 +2,7 @@ import { login, useAuth } from '@/entities/auth';
 import {
   focusFirstInvalidField,
   ResendVerification,
+  TelegramButton,
   validateLoginForm,
   type LoginFormErrors,
   type LoginFormFields,
@@ -218,6 +219,7 @@ export function LoginPage({ homePath, registerPath, forgotPasswordPath }: LoginP
         {verificationEmail && (
           <ResendVerification key={verificationEmail} email={verificationEmail} />
         )}
+        <TelegramButton returnTo={destination} intent={socialIntent} disabled={isSubmitting} />
       </form>
     </AuthFormLayout>
   );

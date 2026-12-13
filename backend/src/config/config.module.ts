@@ -32,6 +32,26 @@ export const appConfigValidationSchema = Joi.object({
   SMTP_USER: Joi.string().trim().allow('').optional(),
   SMTP_PASSWORD: Joi.string().allow('').optional(),
   MAIL_FROM: Joi.string().trim().allow('').optional(),
+  TELEGRAM_CLIENT_ID: Joi.string().trim().pattern(/^\d+$/).empty('').optional(),
+  TELEGRAM_CLIENT_SECRET: Joi.string().trim().empty('').optional(),
+  TELEGRAM_REDIRECT_URI: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .custom((value: string, helpers) => {
+      const url = new URL(value);
+      if (
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash ||
+        url.pathname !== '/api/v1/auth/telegram/callback' ||
+        (url.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(url.hostname))
+      ) {
+        return helpers.error('any.invalid');
+      }
+      return value;
+    })
+    .empty('')
+    .optional(),
   WEB_PUSH_PUBLIC_KEY: Joi.string()
     .trim()
     .pattern(/^[\w-]{87}$/)
@@ -116,7 +136,9 @@ export const appConfigValidationSchema = Joi.object({
     })
     .optional(),
   KNABEN_BASE_URL: torrServerOriginSchema.allow('').optional(),
-}).and('WEB_PUSH_PUBLIC_KEY', 'WEB_PUSH_PRIVATE_KEY', 'WEB_PUSH_CONTACT');
+})
+  .and('WEB_PUSH_PUBLIC_KEY', 'WEB_PUSH_PRIVATE_KEY', 'WEB_PUSH_CONTACT')
+  .and('TELEGRAM_CLIENT_ID', 'TELEGRAM_CLIENT_SECRET', 'TELEGRAM_REDIRECT_URI');
 
 @Module({
   imports: [

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
-import { useAuth } from '@/entities/auth';
+import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import type { MediaSummary } from '@/entities/media';
 import type { PrivateProfile, PublicProfile } from '@/entities/profile';
 import {
@@ -66,7 +66,8 @@ export function UserRating({
   const { state: authState, setGuest, refresh } = useAuth();
   const queryClient = useQueryClient();
   const fieldsetRef = useRef<HTMLFieldSetElement>(null);
-  const accountKey = authState.status === 'authenticated' ? authState.user.email : null;
+  const accountKey =
+    authState.status === 'authenticated' ? getAuthAccountKey(authState.user) : null;
 
   const summaryQuery = useQuery(ratingSummaryQueryOptions(media.mediaRef));
   const { data: profile } = useQuery({

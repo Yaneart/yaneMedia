@@ -1,9 +1,10 @@
+import { hasVerifiedAccount } from '@/entities/profile';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 
 import { createPublicProfilePath } from '@/app/router/routes';
-import { useAuth } from '@/entities/auth';
+import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import { MediaLink, ResponsiveMediaPoster } from '@/entities/media';
 import { AdminHeart } from '@/entities/profile';
 import {
@@ -157,7 +158,7 @@ function ReviewActions({ review }: { review: DisplayReview }) {
   const [moderating, setModerating] = useState(false);
   const profileQuery = useQuery({
     ...privateProfileQueryOptions(
-      authState.status === 'authenticated' ? authState.user.email : 'inactive',
+      authState.status === 'authenticated' ? getAuthAccountKey(authState.user) : 'inactive',
     ),
     enabled: authState.status === 'authenticated',
   });
@@ -167,7 +168,10 @@ function ReviewActions({ review }: { review: DisplayReview }) {
       removeReviewFromSocialCache(queryClient, review.reviewId);
       if (authState.status === 'authenticated') {
         queryClient.removeQueries({
-          queryKey: socialQueryKeys.ownReviewForMedia(authState.user.email, review.media.mediaRef),
+          queryKey: socialQueryKeys.ownReviewForMedia(
+            getAuthAccountKey(authState.user),
+            review.media.mediaRef,
+          ),
         });
       }
       void navigate(`${mediaPath(review)}#review-editor`, { replace: true });
@@ -189,7 +193,7 @@ function ReviewActions({ review }: { review: DisplayReview }) {
     !review.viewerActions.canDelete &&
     !review.viewerActions.canReport &&
     !review.viewerActions.canModerate &&
-    profileQuery.data?.emailVerified !== false &&
+    hasVerifiedAccount(profileQuery.data) !== false &&
     !profileQuery.isError
   ) {
     return null;
@@ -248,7 +252,7 @@ function ReviewActions({ review }: { review: DisplayReview }) {
           !review.viewerActions.canEdit &&
           !review.viewerActions.canDelete &&
           !review.viewerActions.canReport &&
-          profileQuery.data?.emailVerified === false && (
+          hasVerifiedAccount(profileQuery.data) === false && (
             <p className="text-sm text-text-secondary">
               Подтвердите email, чтобы отправлять жалобы.
             </p>
@@ -417,7 +421,7 @@ export function ReviewPage() {
   const hasValidReviewId = isReviewId(reviewId);
   const { state } = useAuth();
   const viewer: SocialViewer =
-    state.status === 'authenticated' ? { accountKey: state.user.email } : 'guest';
+    state.status === 'authenticated' ? { accountKey: getAuthAccountKey(state.user) } : 'guest';
   const query = useQuery({
     ...reviewQueryOptions(reviewId, viewer),
     enabled: hasValidReviewId && state.status !== 'loading',
@@ -425,7 +429,7 @@ export function ReviewPage() {
   const publicNotFound = query.error instanceof ApiClientError && query.error.status === 404;
   const ownQuery = useQuery({
     ...ownReviewQueryOptions(
-      state.status === 'authenticated' ? state.user.email : 'inactive',
+      state.status === 'authenticated' ? getAuthAccountKey(state.user) : 'inactive',
       reviewId,
     ),
     enabled: hasValidReviewId && state.status === 'authenticated' && publicNotFound,

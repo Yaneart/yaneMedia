@@ -10,6 +10,8 @@ import { CsrfGuard } from './guards/csrf.guard';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { MailModule } from '../mail/mail.module';
 import { AdminGuard } from './guards/admin.guard';
+import { TelegramLoginController } from './telegram-login.controller';
+import { TelegramLoginService } from './telegram-login.service';
 
 @Module({
   imports: [
@@ -22,8 +24,16 @@ import { AdminGuard } from './guards/admin.guard';
     AppConfigModule,
     MailModule,
   ],
-  controllers: [AuthController],
-  providers: [AuthService, AuthRepository, SessionGuard, CsrfGuard, AdminGuard, ThrottlerGuard],
+  controllers: [AuthController, TelegramLoginController],
+  providers: [
+    AuthService,
+    AuthRepository,
+    SessionGuard,
+    CsrfGuard,
+    AdminGuard,
+    ThrottlerGuard,
+    TelegramLoginService,
+  ],
   exports: [AuthRepository, SessionGuard, CsrfGuard, AdminGuard],
 })
 export class AuthModule {}

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useAuth } from '@/entities/auth';
+import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import type { AnimeSeasonChainEntry, MediaDetails } from '@/entities/media';
 import {
@@ -330,7 +330,8 @@ export function MediaView({
       : storedProgress;
   const preferences = usePlayerPreferences();
   const { state: authState } = useAuth();
-  const accountKey = authState.status === 'authenticated' ? authState.user.email : authState.status;
+  const accountKey =
+    authState.status === 'authenticated' ? getAuthAccountKey(authState.user) : authState.status;
   const queryClient = useQueryClient();
   const [torrentOpen, setTorrentOpen] = useState(false);
   const [sourcePickerRequest, setSourcePickerRequest] = useState<{ panel: PlaybackSourcePanel }>();

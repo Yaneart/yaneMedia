@@ -352,6 +352,7 @@ function toPrivateProfile(
     },
     email: user.email,
     emailVerified: user.emailVerifiedAt !== null,
+    ...(user.telegramSubject ? { telegramLinked: true as const } : {}),
     remainingChanges: remainingIdentityChanges(user),
   };
 }

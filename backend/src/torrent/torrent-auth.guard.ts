@@ -1,3 +1,4 @@
+import { isAccountVerified } from '../auth/account-verification';
 import {
   ForbiddenException,
   Injectable,
@@ -21,7 +22,7 @@ export class TorrentAuthGuard implements CanActivate {
       throw new UnauthorizedException({ code: 'AUTH_REQUIRED', message: 'AUTH_REQUIRED' });
     const user = await this.auth.findUserBySessionHash(hashToken(token), new Date(), false);
     if (!user) throw new UnauthorizedException({ code: 'AUTH_REQUIRED', message: 'AUTH_REQUIRED' });
-    if (!user.emailVerifiedAt)
+    if (!isAccountVerified(user))
       throw new ForbiddenException({
         code: 'EMAIL_VERIFICATION_REQUIRED',
         message: 'EMAIL_VERIFICATION_REQUIRED',

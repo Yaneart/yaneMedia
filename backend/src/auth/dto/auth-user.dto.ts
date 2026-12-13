@@ -1,6 +1,7 @@
 export class AuthUserDto {
   displayName!: string;
-  email!: string;
+  email!: string | null;
+  accountKey?: string;
   createdAt!: string;
   canManagePlaybackAds?: true;
 }

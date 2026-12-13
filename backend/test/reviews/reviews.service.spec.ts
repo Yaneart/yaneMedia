@@ -229,6 +229,21 @@ describe('ReviewsService', () => {
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ mediaRef: media.mediaRef }));
   });
 
+  it('lets Telegram users publish reviews without email confirmation', async () => {
+    findAuthor.mockResolvedValue({
+      ...author,
+      emailVerifiedAt: null,
+      telegramSubject: 'telegram-user',
+    });
+    await expect(
+      service.create(userId, media.mediaRef, {
+        title: review.title,
+        body: review.body,
+        isSpoiler: false,
+      }),
+    ).resolves.toMatchObject({ reviewId: review.reviewId });
+  });
+
   it('reads public detail and reveals spoiler content only through the explicit endpoint', async () => {
     await expect(service.get(review.reviewId, userId)).resolves.toMatchObject({
       reviewId: review.reviewId,

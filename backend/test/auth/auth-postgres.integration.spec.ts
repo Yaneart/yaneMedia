@@ -1,5 +1,6 @@
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Client } from 'pg';
@@ -7,8 +8,9 @@ import type { NextFunction, Request, Response } from 'express';
 import cookieParser from 'cookie-parser';
 import { AuthModule } from '../../src/auth/auth.module';
 import { AuthRepository } from '../../src/auth/auth.repository';
+import { TelegramLoginService } from '../../src/auth/telegram-login.service';
 import { verifyPassword } from '../../src/auth/password';
-import { hashToken } from '../../src/auth/token';
+import { generateToken, hashToken } from '../../src/auth/token';
 import { DatabaseService } from '../../src/database/database.service';
 import { MailService } from '../../src/mail/mail.service';
 import { ApiExceptionFilter } from '../../src/platform/http/api-error/api-exception/api-exception.filter';
@@ -96,7 +98,7 @@ describePostgres('auth with PostgreSQL', () => {
     expect(stored.email).toBe(email);
     expect(stored.displayName).toBe('Probe');
     expect(stored.passwordHash).toMatch(/^\$argon2id\$/);
-    await expect(verifyPassword(stored.passwordHash, password)).resolves.toBe(true);
+    await expect(verifyPassword(stored.passwordHash!, password)).resolves.toBe(true);
     expect(await response.json()).toEqual({
       data: {
         user: {
@@ -117,13 +119,25 @@ describePostgres('auth with PostgreSQL', () => {
 
     // Force a stale lookup so the real unique index decides the conflict.
     await client.query('SAVEPOINT duplicate_probe');
-    jest.spyOn(usersService, 'findByEmail').mockResolvedValueOnce(undefined);
-    const raced = await register(duplicate);
+    const findByEmail = usersService.findByEmail.bind(usersService);
+    jest
+      .spyOn(usersService, 'findByEmail')
+      .mockResolvedValueOnce(undefined)
+      .mockImplementationOnce(async (address) => {
+        // The test shares one transaction. In the app the failed insert has already rolled back.
+        await client.query('ROLLBACK TO SAVEPOINT duplicate_probe');
+        return findByEmail(address);
+      });
+    const raced = await register(duplicate).finally(() =>
+      client.query('ROLLBACK TO SAVEPOINT duplicate_probe'),
+    );
     expect(raced.status).toBe(409);
     expect(await raced.json()).toEqual({
-      error: { code: 'RESOURCE_CONFLICT', message: 'Этот email уже занят' },
+      error: {
+        code: 'EMAIL_VERIFICATION_REQUIRED',
+        message: 'Этот адрес ещё не подтверждён. Отправьте письмо ещё раз.',
+      },
     });
-    await client.query('ROLLBACK TO SAVEPOINT duplicate_probe');
     const count = await client.query<{ count: string }>(
       'SELECT count(*) FROM users WHERE lower(email) = $1',
       [email],
@@ -153,6 +167,8 @@ describePostgres('auth with PostgreSQL', () => {
       createdAt: user.createdAt,
       role: 'user',
       emailVerifiedAt: expect.any(Date),
+      telegramSubject: null,
+      registeredWithTelegram: false,
       sponsorSince: null,
       sponsorUntil: null,
     });
@@ -169,6 +185,137 @@ describePostgres('auth with PostgreSQL', () => {
     await authRepository.deleteByTokenHash(otherHash);
     await authRepository.deleteByTokenHash(otherHash);
     await expect(authRepository.findUserBySessionHash(otherHash, now)).resolves.toBeUndefined();
+  });
+
+  it('creates and links Telegram identities, and activates added email only for the owner', async () => {
+    const config = app!.get(ConfigService);
+    config.set('TELEGRAM_CLIENT_ID', '123456');
+    config.set('TELEGRAM_CLIENT_SECRET', 'test-secret');
+    config.set('TELEGRAM_REDIRECT_URI', `${url}/telegram/callback`);
+    const exchange = jest
+      .spyOn(app!.get(TelegramLoginService), 'exchange')
+      .mockImplementation(async (code) => ({ subject: code, displayName: 'Telegram user' }));
+    const mail = app!.get(MailService).sendVerificationEmail as jest.Mock;
+    const subject = randomUUID();
+    const password = 'Example123';
+    const email = `telegram-${randomUUID()}@example.com`;
+    const existingEmail = `linked-${randomUUID()}@example.com`;
+    const post = (path: string, body: object, cookie = '') =>
+      fetch(`${url}/${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-YaneMedia-CSRF': '1', Cookie: cookie },
+        body: JSON.stringify(body),
+      });
+    const callback = (cookie: string, state: string, code: string) =>
+      fetch(`${url}/telegram/callback?${new URLSearchParams({ state, code })}`, {
+        redirect: 'manual',
+        headers: { Cookie: cookie },
+      });
+    const start = async (mode: 'login' | 'link', cookie = '') => {
+      const response = await post(
+        'telegram/start',
+        { mode, returnTo: '/movies?x=1#test', intent: 'comment' },
+        cookie,
+      );
+      expect(response.status).toBe(200);
+      const { data } = await response.json();
+      const authorize = new URL(data.url);
+      expect(authorize.origin).toBe('https://oauth.telegram.org');
+      expect(authorize.searchParams.get('code_challenge_method')).toBe('S256');
+      expect(authorize.searchParams.get('scope')).toBe('openid profile');
+      const flowCookie = response.headers.getSetCookie()[0].split(';')[0];
+      return {
+        cookie: [flowCookie, cookie].filter(Boolean).join('; '),
+        state: authorize.searchParams.get('state')!,
+      };
+    };
+    const sessionCookie = (response: Response) =>
+      response.headers
+        .getSetCookie()
+        .find((item) => item.startsWith('yanemedia_session='))!
+        .split(';')[0];
+    const me = async (cookie: string) => {
+      const response = await fetch(`${url}/me`, { headers: { Cookie: cookie } });
+      return (await response.json()).data.user;
+    };
+
+    try {
+      expect((await post('telegram/start', { mode: 'link' })).status).toBe(401);
+      const login = await start('login');
+      const wrongState = await callback(login.cookie, 'invalid', subject);
+      expect(wrongState.headers.get('location')).toContain('telegram=error');
+      expect(exchange).not.toHaveBeenCalled();
+      const first = await callback(login.cookie, login.state, subject);
+      expect(first.status).toBe(303);
+      expect(first.headers.get('location')).toContain('/movies?x=1&telegramIntent=comment#test');
+      expect(first.headers.get('referrer-policy')).toBe('no-referrer');
+      const cookie = sessionCookie(first);
+      const user = await me(cookie);
+      expect(user).toMatchObject({ email: null, displayName: 'Telegram user' });
+      expect(user.accountKey).toMatch(/^[a-f0-9-]{36}$/);
+      const again = await start('login');
+      expect(await me(sessionCookie(await callback(again.cookie, again.state, subject)))).toEqual(
+        user,
+      );
+
+      const existing = await usersService.create({
+        displayName: 'Email user',
+        email: existingEmail,
+        passwordHash: 'unused-password-hash',
+      });
+      await client.query('UPDATE users SET email_verified_at = now() WHERE id = $1', [existing.id]);
+      const existingToken = generateToken();
+      await authRepository.create({
+        tokenHash: hashToken(existingToken),
+        userId: existing.id,
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+      const existingCookie = `yanemedia_session=${existingToken}`;
+      const conflict = await start('link', existingCookie);
+      expect(
+        (await callback(conflict.cookie, conflict.state, subject)).headers.get('location'),
+      ).toContain('telegram=conflict');
+      const otherSubject = randomUUID();
+      const linking = await start('link', existingCookie);
+      const switched = await callback(
+        linking.cookie.replace(existingCookie, cookie),
+        linking.state,
+        otherSubject,
+      );
+      expect(switched.headers.get('location')).toContain('telegram=error');
+      expect(
+        (await callback(linking.cookie, linking.state, otherSubject)).headers.get('location'),
+      ).toContain('telegram=linked');
+      expect((await usersService.findById(existing.id))?.telegramSubject).toBe(otherSubject);
+
+      expect((await post('email/add', { email: existingEmail, password }, cookie)).status).toBe(
+        409,
+      );
+      expect((await post('email/add', { email, password }, cookie)).status).toBe(200);
+      const verificationUrl = new URL(mail.mock.calls.at(-1)[1]);
+      expect(verificationUrl.searchParams.get('add')).toBe('1');
+      const token = new URLSearchParams(verificationUrl.hash.slice(1)).get('token');
+      expect(await usersService.findByEmail(email)).toBeUndefined();
+      expect((await post('verify-email', { token })).status).toBe(400);
+      expect((await post('email/confirm', { token }, existingCookie)).status).toBe(400);
+      expect((await post('email/confirm', { token }, cookie)).status).toBe(200);
+      expect((await post('email/confirm', { token }, cookie)).status).toBe(400);
+      const emailLogin = await post('login', { email, password });
+      expect(emailLogin.status).toBe(200);
+      expect(await me(sessionCookie(emailLogin))).toEqual({ ...user, email });
+      await client.query('UPDATE users SET banned_at = now() WHERE id = $1', [user.accountKey]);
+      const blocked = await start('login');
+      const blockedResponse = await callback(blocked.cookie, blocked.state, subject);
+      expect(blockedResponse.headers.get('location')).toContain('telegram=blocked');
+      expect(
+        blockedResponse.headers
+          .getSetCookie()
+          .some((item) => item.startsWith('yanemedia_session=')),
+      ).toBe(false);
+      expect(await me(cookie)).toBeNull();
+    } finally {
+      exchange.mockRestore();
+    }
   });
 
   it('logs in twice with independent persisted digests and rejects invalid credentials without new sessions', async () => {

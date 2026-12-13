@@ -33,6 +33,7 @@ export class SessionGuard implements CanActivate {
       id: user.id,
       displayName: user.displayName,
       email: user.email,
+      ...(user.registeredWithTelegram ? { accountKey: user.id } : {}),
       createdAt: user.createdAt.toISOString(),
       role: user.role,
       ...(isSponsor(user, now) ? { isSponsor: true as const } : {}),

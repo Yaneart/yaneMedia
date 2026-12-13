@@ -10,7 +10,8 @@ import { mediaComments, type MediaComment } from './entities/media-comment.entit
 export type MediaCommentAuthor = Pick<
   User,
   'avatarAssetId' | 'displayName' | 'emailVerifiedAt' | 'handle' | 'id' | 'role'
->;
+> &
+  Partial<Pick<User, 'telegramSubject'>>;
 
 export interface PublicMediaCommentRow extends MediaComment {
   authorHandle: string | null;
@@ -41,6 +42,7 @@ export class MediaCommentsRepository {
         role: users.role,
         avatarAssetId: users.avatarAssetId,
         emailVerifiedAt: users.emailVerifiedAt,
+        telegramSubject: users.telegramSubject,
       })
       .from(users)
       .where(eq(users.id, userId))

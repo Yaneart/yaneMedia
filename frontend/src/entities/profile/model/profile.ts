@@ -32,11 +32,16 @@ export type PublicProfile = {
 
 export type PrivateProfile = Omit<PublicProfile, 'counts'> & {
   counts: ProfileCounts;
-  email: string;
+  email: string | null;
   emailVerified: boolean;
+  telegramLinked?: true;
   sponsorUntil?: string | null;
   remainingChanges: { displayName: number | null; handle: number | null };
 };
+
+export function hasVerifiedAccount(profile?: PrivateProfile): boolean | undefined {
+  return profile && Boolean(profile.emailVerified || profile.telegramLinked);
+}
 
 export type ProfileSettings = {
   ratingsVisibility: 'public' | 'private';

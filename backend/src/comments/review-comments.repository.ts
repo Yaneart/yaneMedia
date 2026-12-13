@@ -10,7 +10,8 @@ import { reviewComments, type ReviewComment } from './entities/review-comment.en
 export type CommentAuthor = Pick<
   User,
   'avatarAssetId' | 'displayName' | 'emailVerifiedAt' | 'handle' | 'id' | 'role'
->;
+> &
+  Partial<Pick<User, 'telegramSubject'>>;
 
 export type CommentChanges = Pick<ReviewComment, 'body'>;
 
@@ -49,6 +50,7 @@ export class ReviewCommentsRepository {
         role: users.role,
         avatarAssetId: users.avatarAssetId,
         emailVerifiedAt: users.emailVerifiedAt,
+        telegramSubject: users.telegramSubject,
       })
       .from(users)
       .where(eq(users.id, userId))

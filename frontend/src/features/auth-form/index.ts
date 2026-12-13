@@ -20,3 +20,4 @@ export type {
 export { focusFirstInvalidField } from './lib/focusFirstInvalidField';
 
 export { ResendVerification } from './ui/ResendVerification';
+export { TelegramButton } from './ui/TelegramButton';

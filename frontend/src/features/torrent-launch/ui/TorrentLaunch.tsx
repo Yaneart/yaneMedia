@@ -1,9 +1,10 @@
+import { hasVerifiedAccount } from '@/entities/profile';
 import { TorrentCandidatesPanel } from './TorrentCandidatesPanel';
 import { TorrentManualForm } from './TorrentManualForm';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react';
 
-import { useAuth } from '@/entities/auth';
+import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import type { AnimeSeasonChainEntry, MediaDetails } from '@/entities/media';
 import type { PlaybackEpisodeSelection } from '@/entities/playback';
 import {
@@ -171,7 +172,8 @@ export function TorrentLaunch({
   onSessionChange: (session: TorrentSession | null) => void;
 }) {
   const { state: authState, refresh } = useAuth();
-  const accountKey = authState.status === 'authenticated' ? authState.user.email : 'inactive';
+  const accountKey =
+    authState.status === 'authenticated' ? getAuthAccountKey(authState.user) : 'inactive';
   const queryClient = useQueryClient();
   const panelRef = useRef<HTMLElement>(null);
   const profileQuery = useQuery({
@@ -199,7 +201,9 @@ export function TorrentLaunch({
   const activeQuery = useQuery({
     ...activeTorrentSessionQueryOptions(accountKey, mediaRef),
     enabled:
-      open && authState.status === 'authenticated' && profileQuery.data?.emailVerified === true,
+      open &&
+      authState.status === 'authenticated' &&
+      hasVerifiedAccount(profileQuery.data) === true,
   });
   const sessionQuery = useQuery({
     ...torrentSessionQueryOptions(accountKey, session?.id ?? 'inactive'),
@@ -216,7 +220,9 @@ export function TorrentLaunch({
     queryKey: ['account', accountKey, 'torrent-discovery', mediaRef, season, episode],
     queryFn: ({ signal }) => getTorrentCandidates(mediaRef, season, episode, signal),
     enabled:
-      open && authState.status === 'authenticated' && profileQuery.data?.emailVerified === true,
+      open &&
+      authState.status === 'authenticated' &&
+      hasVerifiedAccount(profileQuery.data) === true,
     staleTime: 60_000,
     gcTime: 0,
     retry: false,
@@ -326,7 +332,7 @@ export function TorrentLaunch({
     if (
       pending === 'admission' ||
       authState.status !== 'authenticated' ||
-      !profileQuery.data?.emailVerified
+      !hasVerifiedAccount(profileQuery.data)
     )
       return;
     setInputError(null);
@@ -381,7 +387,7 @@ export function TorrentLaunch({
     if (
       pending === 'admission' ||
       authState.status !== 'authenticated' ||
-      profileQuery.data?.emailVerified !== true
+      hasVerifiedAccount(profileQuery.data) !== true
     )
       return;
     if (
@@ -568,14 +574,15 @@ export function TorrentLaunch({
             >
               Не удалось проверить доступ.
             </Feedback>
-          ) : authState.status === 'authenticated' && profileQuery.data?.emailVerified === false ? (
+          ) : authState.status === 'authenticated' &&
+            hasVerifiedAccount(profileQuery.data) === false ? (
             <div className="space-y-3 text-sm text-text-secondary">
               <p>
                 Подтвердите email, чтобы смотреть торрент. После подтверждения обновите страницу.
               </p>
-              <ResendVerification email={profileQuery.data.email} />
+              {profileQuery.data?.email && <ResendVerification email={profileQuery.data.email} />}
             </div>
-          ) : authState.status === 'authenticated' && profileQuery.data?.emailVerified ? (
+          ) : authState.status === 'authenticated' && hasVerifiedAccount(profileQuery.data) ? (
             <div className="space-y-4">
               {currentSession?.state === 'awaiting_playback' &&
                 currentSession.audioTracks.length > 1 && (

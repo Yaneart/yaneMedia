@@ -1,8 +1,9 @@
+import { hasVerifiedAccount } from '@/entities/profile';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type SubmitEvent } from 'react';
 import { Link, useBeforeUnload, useBlocker } from 'react-router';
 
-import { useAuth } from '@/entities/auth';
+import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import type { MediaSummary } from '@/entities/media';
 import type { PrivateProfile } from '@/entities/profile';
 import {
@@ -391,7 +392,8 @@ function ReviewForm({
 export function ReviewEditor({ media }: { media: MediaSummary }) {
   const { state: authState, setGuest, refresh } = useAuth();
   const [isFormOpen, setIsFormOpen] = useState(false);
-  const accountKey = authState.status === 'authenticated' ? authState.user.email : null;
+  const accountKey =
+    authState.status === 'authenticated' ? getAuthAccountKey(authState.user) : null;
   const profileQuery = useQuery({
     ...privateProfileQueryOptions(accountKey ?? 'inactive'),
     enabled: accountKey !== null,
@@ -487,7 +489,7 @@ export function ReviewEditor({ media }: { media: MediaSummary }) {
             >
               Не удалось загрузить вашу рецензию.
             </Feedback>
-          ) : !profileQuery.data.emailVerified ? (
+          ) : !hasVerifiedAccount(profileQuery.data) ? (
             <p className="rounded-control border border-border bg-surface/45 p-3 text-sm text-text-secondary">
               Подтвердите email в профиле, чтобы публиковать рецензии.
             </p>

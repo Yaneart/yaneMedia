@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 
-import { useAuth } from '@/entities/auth';
+import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import type { MediaSummary } from '@/entities/media';
 import type { ReviewSort } from '@/entities/review';
 import { SocialLoginLink } from '@/features/social-access';
@@ -75,25 +75,31 @@ export function MediaReviews({ media, active }: { media: MediaSummary; active: b
   const { state: authState, refresh } = useAuth();
   const [sort, setSort] = useState<ReviewSort>('new');
   const viewer: SocialViewer =
-    authState.status === 'authenticated' ? { accountKey: authState.user.email } : 'guest';
+    authState.status === 'authenticated'
+      ? { accountKey: getAuthAccountKey(authState.user) }
+      : 'guest';
   const viewerReady = authState.status !== 'loading';
   const query = useInfiniteQuery({
     ...mediaReviewsQueryOptions(media.mediaRef, sort, viewer),
     enabled: viewerReady,
   });
   const pages = query.data?.pages;
-  const reviews = useMemo(() => mergeCursorPages(pages ?? [], (review) => review.reviewId), [pages]);
+  const reviews = useMemo(
+    () => mergeCursorPages(pages ?? [], (review) => review.reviewId),
+    [pages],
+  );
 
   return (
     <section
       aria-labelledby="media-reviews-heading"
       className="relative isolate min-w-0 rounded-card border border-context-border bg-linear-to-br from-watermark/28 via-watermark/18 to-watermark/24 p-2 shadow-surface sm:p-3"
     >
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-card">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-card"
+      >
         <YaneMarkField />
-        <YaneMark
-          className="absolute -top-10 -right-12 size-56 rotate-[138deg] text-watermark opacity-[0.26]"
-        />
+        <YaneMark className="absolute -top-10 -right-12 size-56 rotate-[138deg] text-watermark opacity-[0.26]" />
         <div className="absolute inset-0 bg-linear-to-br from-transparent via-transparent to-watermark/8" />
       </div>
       <div className="relative z-10 rounded-card border border-context-border/80 bg-surface/70 p-4 sm:p-5">

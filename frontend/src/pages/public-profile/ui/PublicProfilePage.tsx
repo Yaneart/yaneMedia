@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 
 import { createPublicProfilePath, routePaths } from '@/app/router/routes';
-import { useAuth } from '@/entities/auth';
+import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import type { PublicProfile } from '@/entities/profile';
 import {
   privateProfileQueryOptions,
@@ -27,7 +27,7 @@ function PublicProfileView({
 }) {
   const navigate = useNavigate();
   const { state } = useAuth();
-  const accountKey = state.status === 'authenticated' ? state.user.email : '';
+  const accountKey = state.status === 'authenticated' ? getAuthAccountKey(state.user) : '';
   const ownerQuery = useQuery({
     ...privateProfileQueryOptions(accountKey),
     enabled: state.status === 'authenticated',

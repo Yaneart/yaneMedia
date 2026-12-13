@@ -1,3 +1,4 @@
+import { isAccountVerified } from '../auth/account-verification';
 import {
   BadRequestException,
   ConflictException,
@@ -66,7 +67,7 @@ export class ReviewCommentsService {
     const hasNextPage = rows.length > query.limit;
     const pageRows = rows.slice(0, query.limit);
     const last = pageRows.at(-1);
-    const viewerCanPublish = Boolean(viewer?.emailVerifiedAt);
+    const viewerCanPublish = isAccountVerified(viewer);
 
     return {
       items: pageRows.map((row) =>
@@ -135,7 +136,7 @@ export class ReviewCommentsService {
 
   private async requireVerifiedAuthor(userId: string): Promise<CommentAuthor> {
     const author = await this.requireAuthor(userId);
-    if (!author.emailVerifiedAt) {
+    if (!isAccountVerified(author)) {
       throw new ForbiddenException({
         code: 'EMAIL_VERIFICATION_REQUIRED',
         message: 'Подтвердите email перед публикацией',

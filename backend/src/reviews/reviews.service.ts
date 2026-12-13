@@ -1,3 +1,4 @@
+import { isAccountVerified } from '../auth/account-verification';
 import {
   BadRequestException,
   ConflictException,
@@ -84,7 +85,7 @@ export class ReviewsService {
 
     return {
       items: pageRows.map((row) =>
-        toReviewSummary(row, media, viewerId, Boolean(viewer?.emailVerifiedAt), viewerCanModerate),
+        toReviewSummary(row, media, viewerId, isAccountVerified(viewer), viewerCanModerate),
       ),
       nextCursor:
         hasNextPage && nextPosition !== undefined
@@ -153,7 +154,7 @@ export class ReviewsService {
       review,
       media,
       viewerId,
-      Boolean(viewer?.emailVerifiedAt),
+      isAccountVerified(viewer),
       viewerCanModerate,
     );
   }
@@ -194,13 +195,7 @@ export class ReviewsService {
     const items = pageRows.map((row, index) => {
       const media = mediaByIndex.get(index);
       if (!media) throw new Error(`Canonical review media was not resolved: ${row.mediaRef}`);
-      return toReviewSummary(
-        row,
-        media,
-        viewerId,
-        Boolean(viewer?.emailVerifiedAt),
-        viewerCanModerate,
-      );
+      return toReviewSummary(row, media, viewerId, isAccountVerified(viewer), viewerCanModerate);
     });
     const last = pageRows.at(-1);
 
@@ -344,7 +339,7 @@ export class ReviewsService {
 
   private async requireVerifiedAuthor(userId: string): Promise<ReviewAuthor> {
     const author = await this.requireAuthor(userId);
-    if (!author.emailVerifiedAt) {
+    if (!isAccountVerified(author)) {
       throw new ForbiddenException({
         code: 'EMAIL_VERIFICATION_REQUIRED',
         message: 'Подтвердите email перед публикацией',

@@ -260,6 +260,13 @@
       "when": 1797065160135,
       "tag": "0036_neon_sponsor_frame",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797145436923,
+      "tag": "0037_telegram_auth",
+      "breakpoints": true
     }
   ]
 }

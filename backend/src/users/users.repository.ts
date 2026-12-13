@@ -6,6 +6,8 @@ import { type NewUser, type User, users } from './entities/user.entity';
 import { createInitialHandle, normalizeHandle } from './handle';
 
 export type CreateUser = Omit<NewUser, 'handle' | 'id'> & {
+  email: string;
+  passwordHash: string;
   handle?: string;
   id?: string;
 };

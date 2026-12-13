@@ -30,7 +30,11 @@ export class ModerationRepository {
 
   async findReporter(userId: string) {
     const [user] = await this.databaseService.db
-      .select({ id: users.id, emailVerifiedAt: users.emailVerifiedAt })
+      .select({
+        id: users.id,
+        emailVerifiedAt: users.emailVerifiedAt,
+        telegramSubject: users.telegramSubject,
+      })
       .from(users)
       .where(eq(users.id, userId))
       .limit(1);

@@ -32,8 +32,9 @@ export type PublicProfileDto = {
 
 export type PrivateProfileDto = Omit<PublicProfileDto, 'counts'> & {
   counts: ProfileCountsDto;
-  email: string;
+  email: string | null;
   emailVerified: boolean;
+  telegramLinked?: true;
   sponsorUntil?: string | null;
   remainingChanges: { displayName: number | null; handle: number | null };
 };

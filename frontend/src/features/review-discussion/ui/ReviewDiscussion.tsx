@@ -1,3 +1,4 @@
+import { hasVerifiedAccount } from '@/entities/profile';
 import {
   useInfiniteQuery,
   useMutation,
@@ -15,7 +16,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 
-import { useAuth } from '@/entities/auth';
+import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import type { ReviewDetail } from '@/entities/review';
 import {
   createReviewComment,
@@ -336,13 +337,15 @@ export function ReviewDiscussion({ review }: DiscussionProps) {
   const [newCommentId, setNewCommentId] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const viewer: SocialViewer =
-    authState.status === 'authenticated' ? { accountKey: authState.user.email } : 'guest';
+    authState.status === 'authenticated'
+      ? { accountKey: getAuthAccountKey(authState.user) }
+      : 'guest';
   const viewerReady = authState.status !== 'loading';
   const queryOptions = reviewCommentsQueryOptions(review.reviewId, viewer);
   const query = useInfiniteQuery({ ...queryOptions, enabled: viewerReady });
   const profileQuery = useQuery({
     ...privateProfileQueryOptions(
-      authState.status === 'authenticated' ? authState.user.email : 'inactive',
+      authState.status === 'authenticated' ? getAuthAccountKey(authState.user) : 'inactive',
     ),
     enabled: authState.status === 'authenticated',
   });
@@ -401,7 +404,7 @@ export function ReviewDiscussion({ review }: DiscussionProps) {
     }
     if (authState.status === 'authenticated') {
       void queryClient.invalidateQueries({
-        queryKey: socialQueryKeys.privateProfile(authState.user.email),
+        queryKey: socialQueryKeys.privateProfile(getAuthAccountKey(authState.user)),
         refetchType: 'none',
       });
     }
@@ -544,7 +547,8 @@ export function ReviewDiscussion({ review }: DiscussionProps) {
           >
             Не удалось проверить доступ к комментариям.
           </Feedback>
-        ) : authState.status === 'authenticated' && profileQuery.data?.emailVerified === false ? (
+        ) : authState.status === 'authenticated' &&
+          hasVerifiedAccount(profileQuery.data) === false ? (
           <p className="mt-5 rounded-control border border-border bg-surface px-4 py-3 text-sm text-text-secondary">
             Подтвердите email, чтобы участвовать в обсуждении.
           </p>

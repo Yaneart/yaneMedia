@@ -7,7 +7,12 @@ export {
   resendVerification,
   requestPasswordReset,
   resetPassword,
+  getTelegramStatus,
+  startTelegram,
+  addEmail,
+  confirmAddedEmail,
 } from './api/authApi';
+export { getAuthAccountKey } from './model/auth';
 
 export type {
   AuthUser,

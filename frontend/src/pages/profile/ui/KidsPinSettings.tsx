@@ -12,13 +12,20 @@ import {
 } from '@/features/kids-lock/kidsPin';
 import { Button, Feedback, Input } from '@/shared';
 
-export function KidsPinSettings({ accountKey }: { accountKey: string }) {
+export function KidsPinSettings({
+  accountKey,
+  hasPassword = true,
+}: {
+  accountKey: string;
+  hasPassword?: boolean;
+}) {
   const queryClient = useQueryClient();
   const queryKey = [...accountQueryKey, accountKey, 'kids-pin'];
   const status = useQuery({
     queryKey,
     queryFn: ({ signal }) => getKidsPinStatus(signal),
     retry: false,
+    enabled: hasPassword,
   });
   const { hash } = useLocation();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -63,9 +70,11 @@ export function KidsPinSettings({ accountKey }: { accountKey: string }) {
       </header>
       <div className="grid content-center gap-3">
         <p className="text-caption text-text-secondary">
-          Задайте PIN из четырёх цифр, чтобы закрывать выход из Kids.
+          {hasPassword
+            ? 'Задайте PIN из четырёх цифр, чтобы закрывать выход из Kids.'
+            : 'Добавьте почту и пароль, чтобы настроить PIN-код.'}
         </p>
-        {action ? (
+        {!hasPassword ? null : action ? (
           <form
             className="grid content-start gap-3"
             onSubmit={async (event) => {

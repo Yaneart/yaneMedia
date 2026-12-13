@@ -14,6 +14,9 @@ import { VerifyEmailDto } from './dto/verify-email.dto';
 import { ResendVerificationDto } from './dto/resend-verification.dto';
 import { RequestPasswordResetDto } from './dto/request-password-reset.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
+import { AddEmailDto } from './dto/add-email.dto';
+import { CurrentUser } from './decorators/current-user.decorator';
+import type { AuthenticatedUser } from './auth-request';
 
 @Controller('auth')
 @UseGuards(CsrfGuard)
@@ -54,6 +57,7 @@ export class AuthController {
         ? {
             displayName: user.displayName,
             email: user.email,
+            ...(user.accountKey ? { accountKey: user.accountKey } : {}),
             createdAt: user.createdAt,
             ...(user.role === 'admin' ? { canManagePlaybackAds: true } : {}),
           }
@@ -89,6 +93,21 @@ export class AuthController {
   @Throttle({ default: { limit: 3, ttl: 60_000 } })
   resendVerification(@Body() dto: ResendVerificationDto) {
     return this.authService.resendVerification(dto.email);
+  }
+
+  @Post('email/add')
+  @HttpCode(200)
+  @UseGuards(SessionGuard, ThrottlerGuard)
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  addEmail(@CurrentUser() user: AuthenticatedUser, @Body() dto: AddEmailDto) {
+    return this.authService.addEmail(user.id, dto);
+  }
+
+  @Post('email/confirm')
+  @HttpCode(200)
+  @UseGuards(SessionGuard, ThrottlerGuard)
+  confirmAddedEmail(@CurrentUser() user: AuthenticatedUser, @Body() dto: VerifyEmailDto) {
+    return this.authService.confirmAddedEmail(user.id, dto.token);
   }
 
   @Post('request-password-reset')

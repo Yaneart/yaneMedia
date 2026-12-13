@@ -45,8 +45,9 @@ export class PrivateProfileDto {
   joinedAt!: string;
   visibility!: ProfileVisibilityDto;
   counts!: ProfileCountsDto;
-  email!: string;
+  email!: string | null;
   emailVerified!: boolean;
+  telegramLinked?: true;
   remainingChanges!: ProfileIdentityRemaining;
 }
 

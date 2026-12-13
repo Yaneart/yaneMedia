@@ -4,9 +4,10 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 
 import { createPublicProfilePath, routePaths } from '@/app/router/routes';
 import { loadPublicProfilePage } from '@/app/router/socialRouteLoaders';
-import { useAuth } from '@/entities/auth';
+import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import type { PrivateProfile } from '@/entities/profile';
 import { ProfileHeader } from '@/entities/profile/ui/ProfileHeader';
+import { TelegramButton } from '@/features/auth-form';
 import { privateProfileQueryOptions, profileSettingsQueryOptions } from '@/features/social-data';
 import {
   createSocialLoginSearch,
@@ -39,6 +40,7 @@ import { ProfileAvatarEditor } from './ProfileAvatarEditor';
 import { ProfileEditForm } from './ProfileEditForm';
 import { SponsorProfile } from './SponsorProfile';
 import { KidsPinSettings } from './KidsPinSettings';
+import { AddEmailForm } from './AddEmailForm';
 import { ReleaseNotificationSettings } from '@/features/release-notifications/ReleaseNotificationSettings';
 
 type ProfileLink = {
@@ -261,7 +263,7 @@ function PrivateProfileView({
           </section>
         )}
         <div className={editing ? 'grid min-w-0 gap-3 wide:gap-5' : 'contents'}>
-          <KidsPinSettings accountKey={accountKey} />
+          <KidsPinSettings accountKey={accountKey} hasPassword={Boolean(profile.email)} />
           <ProfileAccount profile={profile} />
           <ReleaseNotificationSettings accountKey={accountKey} />
         </div>
@@ -285,28 +287,40 @@ function ProfileAccount({ profile }: { profile: PrivateProfile }) {
         </span>
       </div>
       <div className="grid content-center gap-2">
-        <div className="rounded-control border border-border bg-surface-elevated/55 p-2.5">
-          <div className="flex min-w-0 items-start gap-3">
-            <MailIcon aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-text-secondary" />
-            <div className="min-w-0">
-              <p className="break-all text-sm font-semibold text-text-primary">{profile.email}</p>
+        {profile.email ? (
+          <>
+            <div className="rounded-control border border-border bg-surface-elevated/55 p-2.5">
+              <div className="flex min-w-0 items-start gap-3">
+                <MailIcon
+                  aria-hidden="true"
+                  className="mt-0.5 size-5 shrink-0 text-text-secondary"
+                />
+                <div className="min-w-0">
+                  <p className="break-all text-sm font-semibold text-text-primary">
+                    {profile.email}
+                  </p>
+                </div>
+              </div>
+              <p className="mt-2 flex items-center gap-2 text-caption text-text-secondary">
+                <span
+                  className={`size-2 rounded-full ${profile.emailVerified ? 'bg-success' : 'bg-error'}`}
+                />
+                {profile.emailVerified ? 'Email подтверждён' : 'Email не подтверждён'}
+              </p>
             </div>
-          </div>
-          <p className="mt-2 flex items-center gap-2 text-caption text-text-secondary">
-            <span
-              className={`size-2 rounded-full ${profile.emailVerified ? 'bg-success' : 'bg-error'}`}
-            />
-            {profile.emailVerified ? 'Email подтверждён' : 'Email не подтверждён'}
-          </p>
-        </div>
-        <Link
-          to={routePaths.forgotPassword}
-          className="inline-flex min-h-10 items-center gap-2 justify-self-start text-sm font-semibold text-accent-text hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/30"
-        >
-          <ShieldIcon aria-hidden="true" className="size-4" />
-          Сменить пароль
-          <ArrowRightIcon aria-hidden="true" className="size-4" />
-        </Link>
+            <Link
+              to={routePaths.forgotPassword}
+              className="inline-flex min-h-10 items-center gap-2 justify-self-start text-sm font-semibold text-accent-text hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/30"
+            >
+              <ShieldIcon aria-hidden="true" className="size-4" />
+              Сменить пароль
+              <ArrowRightIcon aria-hidden="true" className="size-4" />
+            </Link>
+          </>
+        ) : (
+          <AddEmailForm />
+        )}
+        <TelegramButton mode="link" linked={profile.telegramLinked} />
       </div>
     </section>
   );
@@ -316,7 +330,7 @@ export function ProfilePage() {
   const { state, refresh } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const accountKey = state.status === 'authenticated' ? state.user.email : '';
+  const accountKey = state.status === 'authenticated' ? getAuthAccountKey(state.user) : '';
   const query = useQuery({
     ...privateProfileQueryOptions(accountKey),
     enabled: state.status === 'authenticated',

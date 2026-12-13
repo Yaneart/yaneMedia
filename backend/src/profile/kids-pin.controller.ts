@@ -94,7 +94,7 @@ export class KidsPinController {
 
   private async requirePassword(userId: string, password: string) {
     const profile = await this.profiles.findById(userId);
-    if (!profile || !(await verifyPassword(profile.passwordHash, password))) {
+    if (!profile?.passwordHash || !(await verifyPassword(profile.passwordHash, password))) {
       throw new ForbiddenException({ code: 'KIDS_PASSWORD_INVALID', message: 'Неверный пароль' });
     }
   }

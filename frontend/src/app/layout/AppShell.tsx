@@ -22,7 +22,7 @@ import { CompanionDialog, useCompanionConnection } from '@/features/companion';
 import { SupportDialog, type SupportSource } from './support/SupportDialog';
 import { SupportCard } from './support/SupportCard';
 import { shouldShowSupport } from './support/supportStorage';
-import { useAuth } from '@/entities/auth';
+import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import { ReleaseNotificationBell } from '@/features/release-notifications/ReleaseNotificationBell';
 import { ReleaseNotificationsPanel } from '@/features/release-notifications/ReleaseNotificationsPanel';
 import { useReleaseInbox } from '@/features/release-notifications/useReleaseInbox';
@@ -59,7 +59,7 @@ export function AppShell() {
   const prefetchedCatalogPathsRef = useRef(new Set<string>());
   const favorites = useFavorites();
   const { state: auth } = useAuth();
-  const accountKey = auth.status === 'authenticated' ? auth.user.email : '';
+  const accountKey = auth.status === 'authenticated' ? getAuthAccountKey(auth.user) : '';
   const inbox = useReleaseInbox(accountKey);
   const [notificationsAccount, setNotificationsAccount] = useState('');
   if (notificationsAccount && notificationsAccount !== accountKey) setNotificationsAccount('');

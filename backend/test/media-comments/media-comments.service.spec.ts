@@ -119,6 +119,16 @@ describe('MediaCommentsService', () => {
     await expect(service.create(userId, mediaRef, { body: comment.body })).rejects.toMatchObject({
       response: { code: 'EMAIL_VERIFICATION_REQUIRED' },
     });
+
+    findViewer.mockResolvedValue({
+      ...author,
+      emailVerifiedAt: null,
+      telegramSubject: 'telegram-user',
+    });
+    await expect(service.create(userId, mediaRef, { body: comment.body })).resolves.toMatchObject({
+      commentId,
+      deleted: false,
+    });
   });
 
   it('keeps deleted roots as safe tombstones when returned by the repository', async () => {

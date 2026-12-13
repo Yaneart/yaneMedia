@@ -5,6 +5,7 @@ import {
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
   ResendVerification,
+  TelegramButton,
   focusFirstInvalidField,
   validateRegisterForm,
   type RegisterFormErrors,
@@ -276,6 +277,11 @@ export function RegisterPage({ homePath, loginPath }: RegisterPageProps) {
           <Button type="submit" size="large" className="w-full" disabled={isSubmitting}>
             {isSubmitting ? 'Отправляем письмо…' : 'Зарегистрироваться'}
           </Button>
+          <TelegramButton
+            returnTo={returnTo ?? homePath}
+            intent={socialIntent}
+            disabled={isSubmitting}
+          />
         </form>
       )}
     </AuthFormLayout>

@@ -1,3 +1,4 @@
+import { isAccountVerified } from '../auth/account-verification';
 import {
   BadRequestException,
   ConflictException,
@@ -30,7 +31,7 @@ export class ModerationService {
   async createReport(userId: string, dto: CreateReportDto): Promise<ReportReceiptDto> {
     const reporter = await this.repository.findReporter(userId);
     if (!reporter) throw new Error('Authenticated report author was not found');
-    if (!reporter.emailVerifiedAt) {
+    if (!isAccountVerified(reporter)) {
       throw new ForbiddenException({
         code: 'EMAIL_VERIFICATION_REQUIRED',
         message: 'Подтвердите email перед отправкой жалобы',

@@ -1,7 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
-import { readSocialIntentState, type SocialActionIntent } from './socialAccess';
+import {
+  parseSocialActionIntent,
+  readSocialIntentState,
+  type SocialActionIntent,
+} from './socialAccess';
 
 export function useRestoreSocialAction(
   intent: SocialActionIntent,
@@ -14,12 +18,20 @@ export function useRestoreSocialAction(
   restoreRef.current = restore;
 
   useEffect(() => {
-    if (!enabled || readSocialIntentState(location.state) !== intent) return;
+    if (!enabled) return;
+    const params = new URLSearchParams(location.search);
+    const telegramIntent = parseSocialActionIntent(params.get('telegramIntent'));
+    if ((readSocialIntentState(location.state) ?? telegramIntent) !== intent) return;
+    let search = location.search;
+    if (telegramIntent) {
+      params.delete('telegramIntent');
+      search = params.toString();
+    }
 
     const frame = requestAnimationFrame(() => {
       restoreRef.current();
       void navigate(
-        { pathname: location.pathname, search: location.search, hash: location.hash },
+        { pathname: location.pathname, search, hash: location.hash },
         { replace: true, state: null, preventScrollReset: true },
       );
     });
