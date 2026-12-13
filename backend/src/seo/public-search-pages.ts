@@ -108,7 +108,7 @@ export class PublicSearchPages {
         page = await this.sectionPage(section as SearchSection, params);
       } else if (/^\/media\/[^/]+$/i.test(normalizedPath)) {
         const locator = decodeURIComponent(normalizedPath.slice('/media/'.length));
-        const mediaPage = await this.mediaPage(locator);
+        const mediaPage = await this.mediaPage(locator, params.get('share') === 'telegram');
         if (mediaPage.canonical !== this.origin + path) {
           response.redirect(308, mediaPage.canonical + queryString);
           return;
@@ -208,7 +208,10 @@ export class PublicSearchPages {
     };
   }
 
-  private async mediaPage(locator: string): Promise<SearchDocument & { canonical: string }> {
+  private async mediaPage(
+    locator: string,
+    preferPoster: boolean,
+  ): Promise<SearchDocument & { canonical: string }> {
     if (!/^[a-z\d][a-z\d_:-]{0,319}$/i.test(locator)) throw new NotFoundException();
 
     const media = await this.getMedia(locator);
@@ -229,7 +232,11 @@ export class PublicSearchPages {
       description.length > 180
         ? description.slice(0, 177).replace(/\s+\S*$/, '') + '…'
         : description;
-    const artworkPath = media.backdrop?.url ?? media.poster?.url;
+    const posterPath = media.poster?.url;
+    const artworkPath =
+      preferPoster && posterPath?.startsWith('/api/')
+        ? posterPath
+        : (media.backdrop?.url ?? posterPath);
 
     return {
       heading,

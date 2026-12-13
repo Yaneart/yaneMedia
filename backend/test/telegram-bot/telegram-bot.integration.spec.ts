@@ -6,6 +6,7 @@ import { Pool } from 'pg';
 import type { ContinueWatchingService } from '../../src/continue-watching/continue-watching.service';
 import type { DatabaseService } from '../../src/database/database.service';
 import type { FavoritesService } from '../../src/favorites/favorites.service';
+import type { MediaCatalogService } from '../../src/media/catalog/media-catalog.service';
 import type { MediaService } from '../../src/media/media.service';
 import { favorites } from '../../src/favorites/entities/favorite.entity';
 import { mediaWorks } from '../../src/media/registry/media-registry.schema';
@@ -18,6 +19,27 @@ import { TelegramBotService } from '../../src/telegram-bot/telegram-bot.service'
 import { users } from '../../src/users/entities/user.entity';
 
 const describeDb = process.env.TELEGRAM_BOT_POSTGRES_TEST === '1' ? describe : describe.skip;
+
+it('edits an existing Telegram message when its ID is supplied', async () => {
+  const api = new TelegramBotApi(new ConfigService({ TELEGRAM_BOT_TOKEN: 'fixture' }));
+  const fetch = jest
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValue(Response.json({ ok: true, result: true }));
+  const buttons = [[{ text: 'Ещё варианты', callback_data: 'watch:series:3' }]];
+  try {
+    await api.send('123', 'Варианты', buttons, 42);
+    expect(fetch.mock.lastCall?.[0]).toBe('https://api.telegram.org/botfixture/editMessageText');
+    expect(JSON.parse(String(fetch.mock.lastCall?.[1]?.body))).toEqual({
+      chat_id: '123',
+      message_id: 42,
+      text: 'Варианты',
+      link_preview_options: { is_disabled: true },
+      reply_markup: { inline_keyboard: buttons },
+    });
+  } finally {
+    fetch.mockRestore();
+  }
+});
 
 describeDb('Telegram bot with PostgreSQL', () => {
   const secret = 'fixture_secret_for_telegram_webhook';
@@ -35,7 +57,16 @@ describeDb('Telegram bot with PostgreSQL', () => {
   let send: jest.SpyInstance<Promise<void>, Parameters<TelegramBotApi['send']>>;
   let answer: jest.SpyInstance<Promise<void>, Parameters<TelegramBotApi['answer']>>;
   let webhook: TelegramBotWebhookController;
-  const searchMedia = jest.fn().mockResolvedValue([{ title: 'Тестовый сериал', slug, mediaRef }]);
+  const searchItem = {
+    title: 'Тестовый сериал',
+    type: 'series',
+    slug,
+    mediaRef,
+    year: 2022,
+    genres: ['Драма'],
+    shortDescription: 'Описание тестового сериала.',
+  };
+  const searchMedia = jest.fn().mockResolvedValue([searchItem]);
   const getSummaryByRef = jest
     .fn()
     .mockResolvedValue({ summary: { title: 'Тестовый сериал', slug } });
@@ -43,6 +74,16 @@ describeDb('Telegram bot with PostgreSQL', () => {
     .fn()
     .mockResolvedValue([{ mediaRef, episode: { seasonNumber: 2, episodeNumber: 3 } }]);
   const addMediaRefs = jest.fn().mockResolvedValue([mediaRef]);
+  const listMediaRefs = jest.fn().mockResolvedValue([]);
+  const suggestions = Array.from({ length: 4 }, (_, index) => ({
+    mediaRef: index === 0 ? mediaRef : `series-${index + 1}`,
+    slug: `series-${index + 1}`,
+    title: `Вариант ${index + 1}`,
+    shortDescription: `Описание ${index + 1}`,
+    genres: [index === 0 ? 'Комедия' : 'Драма'],
+  }));
+  const getCatalog = jest.fn().mockResolvedValue({ items: suggestions });
+  const resolveMediaRefs = jest.fn().mockResolvedValue({ items: [] });
 
   beforeAll(async () => {
     if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required');
@@ -64,9 +105,10 @@ describeDb('Telegram bot with PostgreSQL', () => {
       api,
       accounts,
       { searchMedia, getSummaryByRef } as unknown as MediaService,
-      { addMediaRefs } as unknown as FavoritesService,
+      { addMediaRefs, listMediaRefs } as unknown as FavoritesService,
       { listEntries } as unknown as ContinueWatchingService,
       database,
+      { getCatalog, resolveMediaRefs } as unknown as MediaCatalogService,
     );
     delivery = new TelegramBotDelivery(database, api);
     webhook = new TelegramBotWebhookController(api, service);
@@ -107,8 +149,8 @@ describeDb('Telegram bot with PostgreSQL', () => {
     const from = { id: Number(chatId), is_bot: false };
     const chat = { id: from.id, type: 'private' };
     const message = (text: string) => ({ message: { from, chat, text } });
-    const callback = (data: string) => ({
-      callback_query: { from, message: { chat }, id: 'fixture', data },
+    const callback = (data: string, messageId?: number) => ({
+      callback_query: { from, message: { chat, message_id: messageId }, id: 'fixture', data },
     });
     const menuButton = { text: 'Главное меню', callback_data: 'menu' };
     await expect(webhook.webhook('wrong', message('/start'))).rejects.toThrow();
@@ -118,8 +160,14 @@ describeDb('Telegram bot with PostgreSQL', () => {
     expect(listEntries).not.toHaveBeenCalled();
 
     await webhook.webhook(secret, message('/start'));
-    expect(send.mock.lastCall?.[1]).toContain('Напиши название фильма, сериала или аниме');
+    expect(send.mock.lastCall?.[1]).toBe(
+      'Напиши название фильма, сериала или аниме.\n' +
+        'Пришлю ссылки на\u00a0yaneMedia.\n\n' +
+        'Для примера отправь\u00a0«Разделение».',
+    );
     expect(send.mock.lastCall?.[2]?.map(([button]) => button)).toEqual([
+      { text: 'Что посмотреть?', callback_data: 'watch' },
+      { text: 'Моё избранное', callback_data: 'favorites:0' },
       { text: 'Продолжить просмотр', callback_data: 'continue' },
       { text: 'Уведомления', callback_data: 'notifications' },
     ]);
@@ -129,7 +177,46 @@ describeDb('Telegram bot with PostgreSQL', () => {
     expect(send).toHaveBeenCalledTimes(sentMessages);
     await webhook.webhook(secret, callback('menu'));
     expect(answer.mock.lastCall?.[0]).toBe('fixture');
-    expect(send.mock.lastCall?.[2]?.[0][0]).toMatchObject({ callback_data: 'continue' });
+    expect(send.mock.lastCall?.[2]?.[0][0]).toMatchObject({ callback_data: 'watch' });
+    await webhook.webhook(secret, callback('watch'));
+    expect(send.mock.lastCall?.[2]?.[0].map((button) => button.text)).toEqual([
+      'Фильм',
+      'Сериал',
+      'Аниме',
+    ]);
+    await webhook.webhook(secret, callback('watch:series:0'));
+    expect(getCatalog).toHaveBeenLastCalledWith('series');
+    const firstSuggestions = send.mock.lastCall![1];
+    expect(firstSuggestions.match(/Вариант \d\nОписание \d/g)).toHaveLength(3);
+    const nextSuggestions = send.mock.lastCall![2]![3][0];
+    expect(nextSuggestions).toEqual({
+      text: 'Ещё варианты',
+      callback_data: expect.stringMatching(/^watch:series:3:[a-f0-9]{16}$/),
+    });
+    if (!('callback_data' in nextSuggestions)) throw new Error('Expected a pagination callback');
+    await webhook.webhook(secret, callback(nextSuggestions.callback_data, 42));
+    expect(send.mock.lastCall?.[3]).toBe(42);
+    const remaining = send.mock.lastCall![1];
+    expect(remaining.match(/Вариант \d/g)).toHaveLength(1);
+    for (const { title } of suggestions) {
+      expect([firstSuggestions, remaining].filter((page) => page.includes(title))).toHaveLength(1);
+    }
+    await webhook.webhook(secret, callback('watch:series:0:0000000000000000'));
+    const firstOrder = send.mock.lastCall![1];
+    await webhook.webhook(secret, callback('watch:series:0:1111111111111111'));
+    expect(send.mock.lastCall?.[1]).not.toBe(firstOrder);
+    await webhook.webhook(secret, callback('watch:series:genres', 42));
+    expect(send.mock.lastCall?.[1]).toBe('Выбери жанр');
+    expect(send.mock.lastCall?.[3]).toBe(42);
+    const comedy = send.mock.lastCall?.[2]?.flat().find((button) => button.text === 'Комедия');
+    if (!comedy || !('callback_data' in comedy)) throw new Error('Expected the comedy filter');
+    expect(Buffer.byteLength(comedy.callback_data)).toBeLessThanOrEqual(64);
+    await webhook.webhook(secret, callback(comedy.callback_data, 42));
+    expect(send.mock.lastCall?.[1]).toBe('Жанр · Комедия\n\n1. Вариант 1\nОписание 1');
+    expect(send.mock.lastCall?.[3]).toBe(42);
+    await webhook.webhook(secret, callback('favorites:0'));
+    expect(send.mock.lastCall?.[1]).toContain('Подключи аккаунт');
+    expect(listMediaRefs).not.toHaveBeenCalled();
     await webhook.webhook(secret, message('/search'));
     expect(send.mock.lastCall?.[1]).toContain('Напиши название.');
     searchMedia.mockResolvedValueOnce([]);
@@ -138,8 +225,22 @@ describeDb('Telegram bot with PostgreSQL', () => {
     expect(send.mock.lastCall?.[2]).toEqual([[menuButton]]);
     await webhook.webhook(secret, message('Тестовый сериал'));
     expect(searchMedia).toHaveBeenLastCalledWith({ title: 'Тестовый сериал', limit: 5 });
+    expect(send.mock.lastCall?.[1]).toBe('Выбери, что открыть');
     expect(send.mock.lastCall?.[2]).toEqual([
-      [{ text: 'Открыть 1', url: `https://example.com/media/${slug}` }],
+      [{ text: 'Тестовый сериал (2022)', callback_data: 'card:' + mediaRef }],
+      [menuButton],
+    ]);
+    resolveMediaRefs.mockResolvedValueOnce({ items: [searchItem] });
+    await webhook.webhook(secret, callback('card:' + mediaRef));
+    expect(resolveMediaRefs).toHaveBeenLastCalledWith([mediaRef]);
+    expect(send.mock.lastCall?.[1]).toBe(
+      'Тестовый сериал (2022)\nСериал · Драма\n\nОписание тестового сериала.',
+    );
+    expect(send.mock.lastCall?.[2]).toEqual([
+      [
+        { text: 'Открыть на сайте', url: `https://example.com/media/${slug}` },
+        { text: 'Поделиться', url: expect.stringMatching(/^https:\/\/t\.me\/share\/url\?/) },
+      ],
       [
         {
           text: 'Подключить аккаунт для избранного',
@@ -147,6 +248,15 @@ describeDb('Telegram bot with PostgreSQL', () => {
         },
       ],
       [menuButton],
+    ]);
+    const shareButton = send.mock.lastCall![2]![0][1];
+    if (!('url' in shareButton)) throw new Error('Expected a share URL');
+    const share = new URL(shareButton.url);
+    expect(share.searchParams.get('url')).toBe(`https://example.com/media/${slug}?share=telegram`);
+    expect(share.searchParams.get('text')).toBe('Тестовый сериал (2022)');
+    await webhook.webhook(secret, callback('card:' + mediaRef));
+    expect(send.mock.lastCall?.[2]?.[0]).toEqual([
+      { text: 'Открыть на сайте', url: `https://example.com/media/${mediaRef}` },
     ]);
     await webhook.webhook(secret, callback('notifications'));
     expect(send.mock.lastCall?.[2]?.[0][0]).toMatchObject({
@@ -163,15 +273,53 @@ describeDb('Telegram bot with PostgreSQL', () => {
     expect(await accounts.settings(owner)).toMatchObject({ connected: true, mode: 'off' });
     expect(send.mock.lastCall?.[1]).toContain('Аккаунт подключён!');
     await webhook.webhook(secret, message('/menu'));
-    expect(send.mock.lastCall?.[2]?.[0][0]).toMatchObject({ callback_data: 'continue' });
+    expect(send.mock.lastCall?.[2]?.[0][0]).toMatchObject({ callback_data: 'watch' });
     expect(await accounts.connect('777777777', token)).toBe(false);
     const otherLink = new URL((await accounts.createLink(other)).url).searchParams.get('start')!;
     expect(await accounts.connect(chatId, otherLink)).toBe(false);
 
+    await webhook.webhook(secret, callback(comedy.callback_data, 42));
+    const saveSuggestion = send.mock.lastCall?.[2]?.[0].find(
+      (button) => button.text === 'В избранное',
+    );
+    expect(saveSuggestion).toEqual({
+      text: 'В избранное',
+      callback_data: api.action(owner, 'save:' + mediaRef),
+    });
+    if (!saveSuggestion || !('callback_data' in saveSuggestion))
+      throw new Error('Expected a save callback');
+    await webhook.webhook(secret, callback(saveSuggestion.callback_data));
+    expect(addMediaRefs).toHaveBeenLastCalledWith(owner, [mediaRef]);
+    addMediaRefs.mockClear();
+
+    await webhook.webhook(secret, callback('favorites:0'));
+    expect(listMediaRefs).toHaveBeenLastCalledWith(owner);
+    expect(send.mock.lastCall?.[1]).toContain('В избранном пока ничего нет');
+    const refs = [mediaRef, ...Array.from({ length: 5 }, (_, index) => `ref-${index + 1}`)];
+    listMediaRefs.mockResolvedValueOnce(refs);
+    resolveMediaRefs.mockResolvedValueOnce({ items: [{ title: 'Сохранённый сериал', slug }] });
+    await webhook.webhook(secret, callback('favorites:0'));
+    expect(resolveMediaRefs).toHaveBeenLastCalledWith(refs.slice(0, 5));
+    expect(send.mock.lastCall?.[1]).toContain('Моё избранное · 1/2\n1. Сохранённый сериал');
+    expect(send.mock.lastCall?.[2]?.[1][0]).toEqual({
+      text: 'Дальше',
+      callback_data: 'favorites:1',
+    });
+    listMediaRefs.mockResolvedValueOnce(refs);
+    await webhook.webhook(secret, callback('favorites:1'));
+    expect(resolveMediaRefs).toHaveBeenLastCalledWith(refs.slice(5));
+    expect(send.mock.lastCall?.[2]?.[0][0]).toEqual({
+      text: 'Назад',
+      callback_data: 'favorites:0',
+    });
+
     await webhook.webhook(secret, message('Тестовый сериал'));
     expect(searchMedia).toHaveBeenCalledWith({ title: 'Тестовый сериал', limit: 5 });
+    resolveMediaRefs.mockResolvedValueOnce({ items: [searchItem] });
+    await webhook.webhook(secret, callback('card:' + mediaRef));
     const save = api.action(owner, 'save:' + mediaRef);
     expect(Buffer.byteLength(save)).toBeLessThanOrEqual(64);
+    expect(send.mock.lastCall?.[2]?.[1]).toEqual([{ text: 'В избранное', callback_data: save }]);
     await webhook.webhook(secret, callback(api.action(other, 'save:' + mediaRef)));
     expect(addMediaRefs).not.toHaveBeenCalled();
     await webhook.webhook(secret, callback(save));

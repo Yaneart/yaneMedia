@@ -63,12 +63,12 @@ export class TelegramBotApi {
     return `${data}:${signature}`;
   }
 
-  async send(chatId: string, message: string, buttons: BotButton[][] = []) {
-    await this.request('sendMessage', {
+  async send(chatId: string, message: string, buttons: BotButton[][] = [], editMessageId?: number) {
+    await this.request(editMessageId === undefined ? 'sendMessage' : 'editMessageText', {
       chat_id: chatId,
       text: message,
-      protect_content: true,
       link_preview_options: { is_disabled: true },
+      ...(editMessageId === undefined ? { protect_content: true } : { message_id: editMessageId }),
       ...(buttons.length ? { reply_markup: { inline_keyboard: buttons } } : {}),
     });
   }
@@ -88,7 +88,7 @@ export class TelegramBotApi {
   }
 
   private async request<T>(
-    method: 'sendMessage' | 'answerCallbackQuery' | 'getUpdates',
+    method: 'sendMessage' | 'editMessageText' | 'answerCallbackQuery' | 'getUpdates',
     body: object,
     signal = AbortSignal.timeout(5_000),
   ) {

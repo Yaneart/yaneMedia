@@ -19,6 +19,8 @@ describe('public search pages', () => {
     year: 2024,
     genres: ['драма'],
     shortDescription: 'Описание & сюжет',
+    poster: { url: '/api/v1/media/assets/poster/example.jpg' },
+    backdrop: { url: '/api/v1/media/assets/backdrop/example.jpg' },
   };
 
   const catalog = {
@@ -90,6 +92,14 @@ describe('public search pages', () => {
   it('preserves the episode when redirecting an external media reference', async () => {
     const alias = await request('/media/imdb%3Att1234567?episode=1');
     expect(alias.response.redirect).toHaveBeenCalledWith(308, `${origin}/media/example?episode=1`);
+  });
+
+  it('uses the poster in Telegram shares and preserves the canonical media page', async () => {
+    const regular = await request('/media/example');
+    expect(regular.body).toContain(`property="og:image" content="${origin}${work.backdrop.url}"`);
+    const shared = await request('/media/example?share=telegram');
+    expect(shared.body).toContain(`property="og:image" content="${origin}${work.poster.url}"`);
+    expect(shared.body).toContain(`rel="canonical" href="${origin}/media/example"`);
   });
 
   it('keeps site sections crawlable and filtered lists and account pages out of the index', async () => {

@@ -1,8 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
+import { createHash, randomBytes } from 'node:crypto';
 import { ContinueWatchingService } from '../continue-watching/continue-watching.service';
 import { DatabaseService } from '../database/database.service';
 import { FavoritesService } from '../favorites/favorites.service';
+import { MediaCatalogService } from '../media/catalog/media-catalog.service';
+import type { MediaSummaryDto } from '../media/dto/media-summary.dto';
+import { MEDIA_REF_PATTERN, type MediaRefType } from '../media/media-ref';
 import { MediaService } from '../media/media.service';
 import { TelegramBotAccounts } from './telegram-bot-accounts';
 import { TelegramBotApi, TelegramBotError, type BotButton } from './telegram-bot-api';
@@ -11,6 +15,7 @@ import { telegramBotMutes } from './telegram-bot.schema';
 type ChatMessage = {
   chat?: { id?: number; type?: string };
   from?: { id?: number; is_bot?: boolean };
+  message_id?: number;
   text?: string;
 };
 
@@ -27,6 +32,25 @@ export type BotUpdate = {
 const profilePath = '/profile#telegram-bot';
 const mediaAction = /^(save|mute|unmute):([\w-]{1,44})$/;
 const menuButton = { text: 'Главное меню', callback_data: 'menu' } satisfies BotButton;
+const watchButton = { text: 'Что посмотреть?', callback_data: 'watch' } satisfies BotButton;
+const watchTypes = { movie: 'Фильм', series: 'Сериал', anime: 'Аниме' };
+const watchPageSize = 3;
+const favoritesPageSize = 5;
+
+function mediaTitle(item: MediaSummaryDto, maxLength = 320) {
+  const title =
+    item.title.length > maxLength ? item.title.slice(0, maxLength - 1) + '…' : item.title;
+  return title + (item.year ? ` (${item.year})` : '');
+}
+
+function mediaDescription(item: MediaSummaryDto, maxLength: number) {
+  const description = item.shortDescription?.replace(/\s+/g, ' ').trim() ?? '';
+  return description.length > maxLength ? description.slice(0, maxLength - 1) + '…' : description;
+}
+
+function genreKey(genre: string) {
+  return genre.trim().toLocaleLowerCase('ru');
+}
 
 @Injectable()
 export class TelegramBotService {
@@ -37,6 +61,7 @@ export class TelegramBotService {
     private readonly favorites: FavoritesService,
     private readonly progress: ContinueWatchingService,
     private readonly database: DatabaseService,
+    private readonly catalog: MediaCatalogService,
   ) {}
 
   async handle(update: BotUpdate) {
@@ -56,7 +81,7 @@ export class TelegramBotService {
     const chatId = String(sender.id);
     try {
       if (callback && typeof callback.id === 'string') {
-        await this.handleCallback(chatId, callback.id, callback.data);
+        await this.handleCallback(chatId, callback.id, callback.data, message.message_id);
       } else if (typeof message.text === 'string') {
         await this.handleMessage(chatId, message.text.trim());
       }
@@ -97,12 +122,15 @@ export class TelegramBotService {
   }
 
   private sendMenu(chatId: string, connected = false) {
-    const greeting = connected ? 'Аккаунт подключён!' : 'Привет! Что хочешь посмотреть?';
     return this.bot.send(
       chatId,
-      greeting +
-        '\n\nНапиши название фильма, сериала или аниме прямо в чат. Например, «Разделение». Я покажу, что нашлось, и дам ссылки на yaneMedia.',
+      (connected ? 'Аккаунт подключён!\n\n' : '') +
+        'Напиши название фильма, сериала или аниме.\n' +
+        'Пришлю ссылки на\u00a0yaneMedia.\n\n' +
+        'Для примера отправь\u00a0«Разделение».',
       [
+        [watchButton],
+        [{ text: 'Моё избранное', callback_data: 'favorites:0' }],
         [{ text: 'Продолжить просмотр', callback_data: 'continue' }],
         [{ text: 'Уведомления', callback_data: 'notifications' }],
       ],
@@ -146,35 +174,190 @@ export class TelegramBotService {
         [[menuButton]],
       );
 
-    const account = await this.accounts.byChat(chatId);
-    const buttons = matches.map((item, index) => {
-      const row: BotButton[] = [
-        { text: `Открыть ${index + 1}`, url: this.bot.mediaUrl(item.slug) },
+    const buttons: BotButton[][] = matches.map((item) => {
+      const text = mediaTitle(item, 46);
+      return [
+        MEDIA_REF_PATTERN.test(item.mediaRef)
+          ? { text, callback_data: `card:${item.mediaRef}` }
+          : { text, url: this.bot.mediaUrl(item.slug) },
       ];
-      if (account && mediaAction.test('save:' + item.mediaRef)) {
-        row.push({
-          text: 'В избранное',
-          callback_data: this.bot.action(account.userId, 'save:' + item.mediaRef),
-        });
-      }
-      return row;
     });
+    buttons.push([menuButton]);
+    return this.bot.send(chatId, 'Выбери, что открыть', buttons);
+  }
+
+  private async showMediaCard(chatId: string, mediaRef: string) {
+    const result = await this.catalog.resolveMediaRefs([mediaRef]).catch((error: unknown) => {
+      if (error instanceof BadRequestException || error instanceof ServiceUnavailableException)
+        return null;
+      throw error;
+    });
+    const item = result?.items[0];
+    if (!item) {
+      return this.bot.send(chatId, 'Не удалось загрузить карточку. Её можно открыть на сайте.', [
+        [{ text: 'Открыть на сайте', url: this.bot.mediaUrl(mediaRef) }],
+        [menuButton],
+      ]);
+    }
+
+    const account = await this.accounts.byChat(chatId);
+    const actions = this.mediaButtons(item, undefined, account?.userId);
+    const buttons = [actions.slice(0, 2)];
+    if (actions.length > 2) buttons.push(actions.slice(2));
     if (!account)
       buttons.push([
         { text: 'Подключить аккаунт для избранного', url: this.bot.siteUrl(profilePath) },
       ]);
     buttons.push([menuButton]);
 
-    return this.bot.send(
-      chatId,
-      matches
-        .map(
-          (item, index) =>
-            `${index + 1}. ${item.title.slice(0, 320)}${item.year ? ` (${item.year})` : ''}`,
-        )
-        .join('\n'),
-      buttons,
+    const details = [watchTypes[item.type], ...item.genres.slice(0, 3)].join(' · ');
+    const text = [mediaTitle(item), details];
+    const description = mediaDescription(item, 400);
+    if (description) text.push('', description);
+    return this.bot.send(chatId, text.join('\n'), buttons);
+  }
+
+  private mediaButtons(item: MediaSummaryDto, index?: number, userId?: string): BotButton[] {
+    const url = this.bot.mediaUrl(item.slug);
+    const preview = new URL(url);
+    preview.searchParams.set('share', 'telegram');
+    const share = new URL('https://t.me/share/url');
+    share.search = new URLSearchParams({ url: preview.href, text: mediaTitle(item) }).toString();
+    const buttons: BotButton[] = [
+      { text: index === undefined ? 'Открыть на сайте' : `Открыть ${index + 1}`, url },
+      { text: 'Поделиться', url: share.href },
+    ];
+    const save = 'save:' + item.mediaRef;
+    if (userId && mediaAction.test(save)) {
+      buttons.push({ text: 'В избранное', callback_data: this.bot.action(userId, save) });
+    }
+    return buttons;
+  }
+
+  private async suggest(
+    chatId: string,
+    type: MediaRefType,
+    {
+      page,
+      seed = randomBytes(8).toString('hex'),
+      genreId,
+      messageId,
+    }: { page: string; seed?: string; genreId?: string; messageId?: number },
+  ) {
+    const catalog = await this.catalog.getCatalog(type).catch((error: unknown) => {
+      if (error instanceof ServiceUnavailableException) return null;
+      throw error;
+    });
+    const distinct = [...new Map(catalog?.items.map((item) => [item.mediaRef, item])).values()];
+    const genres = [
+      ...new Map(
+        distinct.flatMap((item) =>
+          item.genres.map((title) => [genreKey(title), title.trim()] as const),
+        ),
+      ),
+    ]
+      .filter(([key]) => key)
+      .sort((a, b) => a[1].localeCompare(b[1], 'ru'))
+      .map(([key, title]) => ({
+        key,
+        title,
+        id: createHash('sha256').update(key).digest('hex').slice(0, 12),
+      }));
+
+    if (page === 'genres') {
+      const choices = genres.map(({ id, title }) => ({
+        text: title,
+        callback_data: `watch:${type}:0:${seed}:${id}`,
+      }));
+      const buttons: BotButton[][] = [];
+      for (let index = 0; index < choices.length; index += 2) {
+        buttons.push(choices.slice(index, index + 2));
+      }
+      buttons.push([{ text: 'Все жанры', callback_data: `watch:${type}:0` }], [menuButton]);
+      return this.bot.send(
+        chatId,
+        genres.length ? 'Выбери жанр' : 'Для этой категории пока нет жанров.',
+        buttons,
+        messageId,
+      );
+    }
+
+    const offset = Number(page);
+    const genre = genres.find(({ id }) => id === genreId);
+    const available = distinct
+      .filter((item) => !genreId || item.genres.some((title) => genreKey(title) === genre?.key))
+      .map((item) => ({
+        item,
+        rank: createHash('sha256').update(seed).update(item.mediaRef).digest(),
+      }))
+      .sort((a, b) => Buffer.compare(a.rank, b.rank));
+    const items = available.slice(offset, offset + watchPageSize).map(({ item }) => item);
+    if (!items.length) {
+      return this.bot.send(
+        chatId,
+        'Сейчас нет вариантов для этой подборки.',
+        [[{ text: 'Все жанры', callback_data: `watch:${type}:0` }], [watchButton], [menuButton]],
+        messageId,
+      );
+    }
+
+    const account = await this.accounts.byChat(chatId);
+    const buttons = items.map((item, index) => this.mediaButtons(item, index, account?.userId));
+    if (offset + watchPageSize < available.length) {
+      const next = `watch:${type}:${offset + watchPageSize}:${seed}`;
+      buttons.push([{ text: 'Ещё варианты', callback_data: genre ? `${next}:${genre.id}` : next }]);
+    }
+    if (genres.length) {
+      buttons.push([{ text: 'По жанру', callback_data: `watch:${type}:genres` }]);
+    }
+    buttons.push([watchButton], [menuButton]);
+
+    const text = items.map((item, index) =>
+      [`${index + 1}. ${mediaTitle(item)}`, mediaDescription(item, 300)].filter(Boolean).join('\n'),
     );
+    if (genre) text.unshift(`Жанр · ${genre.title}`);
+    return this.bot.send(chatId, text.join('\n\n'), buttons, messageId);
+  }
+
+  private async showFavorites(chatId: string, page: number) {
+    const account = await this.accounts.byChat(chatId);
+    if (!account)
+      return this.sendAccountLink(chatId, 'Подключи аккаунт yaneMedia, чтобы открыть избранное.');
+
+    const refs = await this.favorites.listMediaRefs(account.userId);
+    if (!refs.length)
+      return this.bot.send(chatId, 'В избранном пока ничего нет. Отправь название для поиска.', [
+        [menuButton],
+      ]);
+
+    const total = Math.ceil(refs.length / favoritesPageSize);
+    const currentPage = Math.min(page, total - 1);
+    const first = currentPage * favoritesPageSize;
+    const result = await this.catalog
+      .resolveMediaRefs(refs.slice(first, first + favoritesPageSize))
+      .catch((error: unknown) => {
+        if (error instanceof ServiceUnavailableException) return null;
+        throw error;
+      });
+    const items = result?.items ?? [];
+    const buttons = items.map((item, index) => this.mediaButtons(item, index));
+    const navigation: BotButton[] = [];
+    if (currentPage > 0)
+      navigation.push({ text: 'Назад', callback_data: `favorites:${currentPage - 1}` });
+    if (currentPage + 1 < total)
+      navigation.push({ text: 'Дальше', callback_data: `favorites:${currentPage + 1}` });
+    if (navigation.length) buttons.push(navigation);
+    buttons.push(
+      [{ text: 'Избранное на сайте', url: this.bot.siteUrl('/favorites') }],
+      [menuButton],
+    );
+
+    const text = [
+      total > 1 ? `Моё избранное · ${currentPage + 1}/${total}` : 'Моё избранное',
+      ...items.map((item, index) => `${index + 1}. ${mediaTitle(item)}`),
+      items.length ? undefined : 'Не удалось загрузить тайтлы на этой странице.',
+    ];
+    return this.bot.send(chatId, text.filter(Boolean).join('\n'), buttons);
   }
 
   private async continueWatching(userId: string, chatId: string) {
@@ -236,13 +419,44 @@ export class TelegramBotService {
     );
   }
 
-  private async handleCallback(chatId: string, id: string, data?: string) {
+  private async handleCallback(chatId: string, id: string, data?: string, messageId?: number) {
     if (data === 'menu') {
       await this.bot.answer(id);
       return this.sendMenu(chatId);
     }
     if (data === 'search') {
       return this.bot.answer(id, 'Напиши название. Например, «Разделение».');
+    }
+    if (data?.startsWith('card:')) {
+      const mediaRef = data.slice(5);
+      if (!MEDIA_REF_PATTERN.test(mediaRef))
+        return this.bot.answer(id, 'Попробуй найти тайтл заново.');
+      await this.bot.answer(id);
+      return this.showMediaCard(chatId, mediaRef);
+    }
+    if (data === 'watch') {
+      await this.bot.answer(id);
+      return this.bot.send(chatId, 'Что хочешь посмотреть?', [
+        Object.entries(watchTypes).map(([type, text]) => ({
+          text,
+          callback_data: `watch:${type}:0`,
+        })),
+        [menuButton],
+      ]);
+    }
+    const watch =
+      /^watch:(movie|series|anime):(genres|\d{1,6})(?::([a-f0-9]{16})(?::([a-f0-9]{12}))?)?$/.exec(
+        data ?? '',
+      );
+    if (watch) {
+      await this.bot.answer(id);
+      const [, type, page, seed, genreId] = watch;
+      return this.suggest(chatId, type as MediaRefType, { page, seed, genreId, messageId });
+    }
+    const favorites = /^favorites:(\d{1,6})$/.exec(data ?? '');
+    if (favorites) {
+      await this.bot.answer(id);
+      return this.showFavorites(chatId, Number(favorites[1]));
     }
     if (data === 'continue' || data === 'notifications') {
       await this.bot.answer(id);
