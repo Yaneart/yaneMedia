@@ -5,13 +5,8 @@ import {
   formatModerationDate,
   profileFieldLabels,
 } from '@/entities/moderation/model/moderationPresentation';
-import { ArrowRightIcon, Button, CommentIcon, Feedback, Spinner } from '@/shared';
-import {
-  adminLinkFocusClass,
-  adminQueryKey,
-  panelClass,
-  sectionHeadingClass,
-} from '../model/adminWorkspace';
+import { actionLink, ArrowRightIcon, Button, CommentIcon, Feedback, Spinner } from '@/shared';
+import { adminQueryKey, panelClass, sectionHeadingClass } from '../model/adminWorkspace';
 import { AdminEmptyState } from './AdminEmptyState';
 import { AdminHistorySkeleton } from './AdminSkeletons';
 
@@ -34,7 +29,7 @@ export function AdminProfileChangeRequests({ accountKey }: { accountKey: string 
         <Feedback
           tone="error"
           actions={
-            <Button variant="ghost" onClick={() => void query.refetch()}>
+            <Button variant="subtle" onClick={() => void query.refetch()}>
               Повторить
             </Button>
           }
@@ -72,7 +67,7 @@ export function AdminProfileChangeRequests({ accountKey }: { accountKey: string 
               </p>
               <Link
                 to={`?tab=users&${new URLSearchParams({ user: request.userId, request: request.id })}`}
-                className={`inline-flex min-h-11 items-center gap-2 rounded-control border border-context-border px-3 text-sm font-semibold text-accent-text hover:bg-interactive-hover ${adminLinkFocusClass}`}
+                className={actionLink.subtle}
               >
                 Рассмотреть в профиле <ArrowRightIcon aria-hidden="true" className="size-4" />
               </Link>
@@ -82,15 +77,11 @@ export function AdminProfileChangeRequests({ accountKey }: { accountKey: string 
       )}
       {query.hasNextPage && (
         <Button
-          variant="secondary"
+          variant="subtle"
           disabled={query.isFetchingNextPage}
           onClick={() => void query.fetchNextPage()}
         >
-          {query.isFetchingNextPage ? (
-            <Spinner size="small" label="Загружаем ещё заявки" />
-          ) : (
-            'Показать ещё'
-          )}
+          {query.isFetchingNextPage ? <Spinner label="Загружаем ещё заявки" /> : 'Показать ещё'}
         </Button>
       )}
     </section>

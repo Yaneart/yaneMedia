@@ -72,7 +72,7 @@ export function ReviewSpoiler({ reviewId, content, hidden, variant }: ReviewSpoi
         Текст появится только после подтверждения. Выбор действует в текущем просмотре.
       </p>
       <Button
-        variant="secondary"
+        variant="subtle"
         size="medium"
         className="mt-4"
         disabled={state.status === 'loading'}

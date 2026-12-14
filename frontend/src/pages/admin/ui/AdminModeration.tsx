@@ -14,7 +14,15 @@ import {
   reportReasonLabels,
   profileFieldLabels,
 } from '@/entities/moderation/model/moderationPresentation';
-import { ArrowRightIcon, Button, CommentIcon, Feedback, ShieldIcon, Spinner } from '@/shared';
+import {
+  actionLink,
+  ArrowRightIcon,
+  Button,
+  CommentIcon,
+  Feedback,
+  ShieldIcon,
+  Spinner,
+} from '@/shared';
 import {
   adminLinkFocusClass,
   adminQueryKey,
@@ -100,10 +108,7 @@ function TargetPreview({
         </div>
       )}
       {!archived && context && (
-        <Link
-          to={context}
-          className={`inline-flex min-h-10 items-center gap-1.5 text-sm font-semibold text-accent-text hover:underline ${adminLinkFocusClass}`}
-        >
+        <Link to={context} className={actionLink.text}>
           {preview.reviewId && (preview.visibility === 'published' || preview.kind === 'comment')
             ? 'Открыть рецензию'
             : 'Открыть произведение'}
@@ -169,7 +174,7 @@ function ReportGroup({
               user: first.target.userId,
               ...(first.target.field ? { field: first.target.field } : {}),
             })}`}
-            className={`inline-flex min-h-11 w-fit items-center gap-1.5 rounded-control border border-context-border px-3 text-sm font-semibold text-accent-text hover:bg-interactive-hover ${adminLinkFocusClass}`}
+            className={`w-fit ${actionLink.subtle}`}
           >
             К модерации профиля
             <ArrowRightIcon aria-hidden="true" className="size-4" />
@@ -238,13 +243,13 @@ function ReportGroup({
                 className={`mt-auto grid gap-1 border-t border-context-border/70 pt-2 sm:gap-2 [&>button]:min-h-11 [&>button]:px-1 [&>button]:py-1 [&>button]:text-sm [&>button]:leading-tight ${showInlineHide ? 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(min-content,1fr)]' : 'grid-cols-2'}`}
               >
                 {showInlineHide && (
-                  <Button size="custom" onClick={hideAndClose}>
+                  <Button variant="danger" size="custom" onClick={hideAndClose}>
                     {hideLabel}
                   </Button>
                 )}
                 <Button
+                  variant="subtle"
                   size="custom"
-                  variant="secondary"
                   aria-label="Закрыть жалобу"
                   onClick={() =>
                     decide({
@@ -260,8 +265,8 @@ function ReportGroup({
                   Закрыть
                 </Button>
                 <Button
+                  variant="danger"
                   size="custom"
-                  variant="ghost"
                   onClick={() =>
                     decide({
                       title: 'Отклонить жалобу?',
@@ -282,7 +287,7 @@ function ReportGroup({
       </ul>
       {canHide && useGroupAction && (
         <div className="border-t border-context-border/70 pt-3 xl:col-span-full">
-          <Button size="medium" className="min-h-11" onClick={hideAndClose}>
+          <Button variant="danger" onClick={hideAndClose}>
             {hideLabel}
           </Button>
         </div>
@@ -374,7 +379,7 @@ export function AdminModeration({
         <Feedback
           tone="error"
           actions={
-            <Button size="medium" variant="ghost" onClick={() => void active.refetch()}>
+            <Button variant="subtle" onClick={() => void active.refetch()}>
               Повторить
             </Button>
           }
@@ -412,8 +417,7 @@ export function AdminModeration({
             >
               <TargetPreview preview={preview} kind={preview.kind} showVisibility={false} />
               <Button
-                size="medium"
-                className="min-h-10 self-start"
+                className="self-start"
                 onClick={() =>
                   decide({
                     title: 'Вернуть публикацию?',
@@ -439,8 +443,7 @@ export function AdminModeration({
           ))}
       {active.hasNextPage && (
         <Button
-          size="medium"
-          variant="secondary"
+          variant="subtle"
           disabled={active.isFetchingNextPage}
           onClick={() => void active.fetchNextPage()}
         >

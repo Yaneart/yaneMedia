@@ -123,7 +123,11 @@ export function KidsPinSettings({
             />
             {error && <Feedback tone="error">{error}</Feedback>}
             <div className="flex flex-wrap gap-2">
-              <Button type="submit" disabled={pending || (!removing && pin.length !== 4)}>
+              <Button
+                variant={removing ? 'danger' : 'primary'}
+                type="submit"
+                disabled={pending || (!removing && pin.length !== 4)}
+              >
                 {removing
                   ? pending
                     ? 'Удаляем…'
@@ -132,7 +136,7 @@ export function KidsPinSettings({
                     ? 'Сохраняем…'
                     : 'Сохранить PIN'}
               </Button>
-              <Button variant="ghost" disabled={pending} onClick={closeEditor}>
+              <Button variant="text" disabled={pending} onClick={closeEditor}>
                 Отмена
               </Button>
             </div>
@@ -142,7 +146,7 @@ export function KidsPinSettings({
             {feedback && <Feedback tone="success">{feedback}</Feedback>}
             <div className="flex flex-wrap gap-2">
               <Button
-                variant="secondary"
+                variant="subtle"
                 disabled={status.isFetching}
                 onClick={() => {
                   if (status.isError) {
@@ -163,7 +167,7 @@ export function KidsPinSettings({
               </Button>
               {status.data?.configured && !status.isError && (
                 <Button
-                  variant="ghost"
+                  variant="danger"
                   disabled={status.isFetching}
                   onClick={() => {
                     setFeedback('');

@@ -104,7 +104,7 @@ export function FavoritesPage() {
           description="Добавляйте произведения из каталогов или со страницы просмотра — всё выбранное будет собрано в одном месте."
           icon={<FavoriteIcon className="size-7" />}
           action={
-            <Button className="rounded-pill" onClick={() => navigate('/search')}>
+            <Button onClick={() => navigate('/search')}>
               <SearchIcon className="size-4" />
               Найти что посмотреть
             </Button>
@@ -144,7 +144,7 @@ export function FavoritesPage() {
               : `По запросу «${query.trim()}» совпадений нет.`
           }
           action={
-            <Button variant="secondary" onClick={() => setQuery('')}>
+            <Button variant="subtle" onClick={() => setQuery('')}>
               Сбросить поиск
             </Button>
           }

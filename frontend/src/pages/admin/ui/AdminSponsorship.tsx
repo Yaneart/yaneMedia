@@ -72,7 +72,7 @@ export function AdminSponsorship({
               />
             </div>
             <Button
-              variant="secondary"
+              variant="subtle"
               onClick={() =>
                 decide({
                   title: `${action} «Спонсор»?`,
@@ -89,7 +89,7 @@ export function AdminSponsorship({
         )}
         {sponsor && (
           <Button
-            variant="ghost"
+            variant="danger"
             onClick={() =>
               decide({
                 title: 'Снять статус «Спонсор»?',

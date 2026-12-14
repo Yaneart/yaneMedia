@@ -30,7 +30,7 @@ export function LibraryDataNotice({
       tone={refreshFailed ? 'error' : 'info'}
       className="mb-5"
       actions={
-        <Button size="small" variant="secondary" onClick={onRetry}>
+        <Button variant="subtle" onClick={onRetry}>
           {refreshFailed ? 'Повторить' : 'Обновить'}
         </Button>
       }

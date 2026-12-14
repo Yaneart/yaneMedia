@@ -20,7 +20,7 @@ import {
   matchesLibraryQuery,
   useLibraryMedia,
 } from '@/widgets/library-page';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 const openingDateFormatter = new Intl.DateTimeFormat('ru-RU', {
@@ -32,28 +32,20 @@ const openingTimeFormatter = new Intl.DateTimeFormat('ru-RU', {
   minute: '2-digit',
 });
 
-function HistoryUndoCountdown({ expiresAt }: { expiresAt: number }) {
-  const [secondsLeft, setSecondsLeft] = useState(() =>
-    Math.max(1, Math.ceil((expiresAt - Date.now()) / 1_000)),
-  );
+function HistoryUndoProgress({ expiresAt }: { expiresAt: number }) {
+  const bar = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
-    const updateCountdown = () => {
-      setSecondsLeft(Math.max(1, Math.ceil((expiresAt - Date.now()) / 1_000)));
-    };
-
-    updateCountdown();
-    const intervalId = window.setInterval(updateCountdown, 100);
-
-    return () => window.clearInterval(intervalId);
+    const animation = bar.current?.animate(
+      [{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }],
+      { duration: Math.max(0, expiresAt - Date.now()), fill: 'forwards' },
+    );
+    return () => animation?.cancel();
   }, [expiresAt]);
 
   return (
-    <span
-      aria-hidden="true"
-      className="inline-grid size-7 shrink-0 place-items-center rounded-full border border-action/40 bg-action/10 text-xs font-semibold tabular-nums text-action"
-    >
-      {secondsLeft}
+    <span aria-hidden="true" className="absolute inset-x-4 bottom-0 h-0.5 motion-reduce:hidden">
+      <span ref={bar} className="block h-full origin-left rounded-full bg-accent-text" />
     </span>
   );
 }
@@ -155,7 +147,7 @@ export function HistoryPage() {
                 Открыто: {displayedHistoryCount}
               </p>
               {canManageHistory && (
-                <Button size="small" variant="secondary" onClick={clearHistory}>
+                <Button variant="danger" onClick={clearHistory}>
                   Очистить
                 </Button>
               )}
@@ -169,22 +161,29 @@ export function HistoryPage() {
       </p>
 
       {canUndoClearHistory && (
-        <Feedback
-          tone="success"
-          className="mb-5"
-          actions={
-            <>
-              {clearHistoryUndoExpiresAt && (
-                <HistoryUndoCountdown expiresAt={clearHistoryUndoExpiresAt} />
-              )}
-              <Button size="small" variant="secondary" onClick={undoClearHistory}>
-                Отменить
-              </Button>
-            </>
-          }
-        >
-          История очищена.
-        </Feedback>
+        <div className="pointer-events-none fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+5rem)] z-30 flex justify-center lg:right-4 lg:bottom-10 lg:left-64">
+          <div className="pointer-events-auto relative max-w-full rounded-2xl shadow-overlay ring-1 ring-text-primary/10">
+            <Feedback
+              tone="success"
+              className="w-fit max-w-full"
+              actions={
+                <Button
+                  variant="bare"
+                  size="custom"
+                  className="min-h-8 text-sm text-accent-text hover:text-text-primary"
+                  onClick={undoClearHistory}
+                >
+                  Отменить
+                </Button>
+              }
+            >
+              История очищена
+            </Feedback>
+            {clearHistoryUndoExpiresAt && (
+              <HistoryUndoProgress expiresAt={clearHistoryUndoExpiresAt} />
+            )}
+          </div>
+        </div>
       )}
 
       {historyMedia.length > 0 && (
@@ -203,7 +202,7 @@ export function HistoryPage() {
           tone="error"
           className="mb-5"
           actions={
-            <Button size="small" variant="secondary" onClick={retryHistory}>
+            <Button variant="subtle" onClick={retryHistory}>
               Повторить
             </Button>
           }
@@ -241,7 +240,7 @@ export function HistoryPage() {
           description="Открывайте страницы фильмов, сериалов и аниме — недавние произведения будут сохраняться автоматически."
           icon={<HistoryIcon className="size-7" />}
           action={
-            <Button className="rounded-pill" onClick={() => navigate('/search')}>
+            <Button onClick={() => navigate('/search')}>
               <SearchIcon className="size-4" />
               Найти что посмотреть
             </Button>
@@ -277,9 +276,9 @@ export function HistoryPage() {
                 </p>
                 {canManageHistory && (
                   <Button
-                    size="small"
-                    variant="ghost"
-                    className="min-h-8 shrink-0 px-2 text-text-secondary"
+                    variant="danger"
+                    size="custom"
+                    className="min-h-11 shrink-0 px-2 text-sm"
                     disabled={!canRemoveOpening}
                     aria-label={`Удалить «${media.title}» из истории`}
                     onClick={() => handleRemoveOpening(storedRefs, media.title)}
@@ -301,7 +300,7 @@ export function HistoryPage() {
               : `По запросу «${query.trim()}» совпадений нет.`
           }
           action={
-            <Button variant="secondary" onClick={() => setQuery('')}>
+            <Button variant="subtle" onClick={() => setQuery('')}>
               Сбросить поиск
             </Button>
           }

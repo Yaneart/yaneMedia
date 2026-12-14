@@ -16,6 +16,7 @@ import {
 } from '@/features/social-access';
 import { ThemeToggle } from '@/features/theme';
 import {
+  actionLink,
   ArrowRightIcon,
   Button,
   CommentIcon,
@@ -178,6 +179,7 @@ function PrivateProfileView({
   return (
     <AccountSurface>
       <ProfileHeader
+        compact={editing}
         profile={profile}
         initial={getProfileInitial(profile.displayName, profile.handle)}
         headingRef={headingRef}
@@ -206,21 +208,23 @@ function PrivateProfileView({
             </Button>
             <Link
               to={createPublicProfilePath(profile.handle)}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-control px-3 text-sm font-semibold text-accent-text hover:bg-watermark/15 focus-visible:outline-2 focus-visible:outline-action sm:border sm:border-context-border sm:bg-surface sm:text-text-primary"
+              className={actionLink.subtle}
               onFocus={loadPublicProfilePage}
               onPointerEnter={loadPublicProfilePage}
             >
               Как видят другие
-              <ArrowRightIcon aria-hidden="true" className="size-4 text-accent-text" />
+              <ArrowRightIcon aria-hidden="true" className="size-4" />
             </Link>
           </>
         }
       >
-        <dl aria-label="Ваша активность" className="grid gap-2 sm:grid-cols-3">
-          <CountCard count={profile.counts.ratings} label="Оценки" icon={StarIcon} />
-          <CountCard count={profile.counts.reviews} label="Рецензии" icon={ProfileIcon} />
-          <CountCard count={profile.counts.comments} label="Комментарии" icon={CommentIcon} />
-        </dl>
+        {!editing && (
+          <dl aria-label="Ваша активность" className="grid gap-2 sm:grid-cols-3">
+            <CountCard count={profile.counts.ratings} label="Оценки" icon={StarIcon} />
+            <CountCard count={profile.counts.reviews} label="Рецензии" icon={ProfileIcon} />
+            <CountCard count={profile.counts.comments} label="Комментарии" icon={CommentIcon} />
+          </dl>
+        )}
       </ProfileHeader>
 
       <section
@@ -236,7 +240,7 @@ function PrivateProfileView({
       <ModerationInbox key={accountKey} accountKey={accountKey} />
 
       <div
-        className={`grid gap-3 wide:gap-5 ${editing ? 'items-start xl:grid-cols-[minmax(0,3fr)_minmax(320px,2fr)]' : 'xl:auto-rows-fr xl:grid-cols-2 xl:has-[#kids-pin_form]:auto-rows-auto'}`}
+        className={`grid gap-3 wide:gap-5 ${editing ? 'xl:grid-cols-[minmax(0,3fr)_minmax(320px,2fr)]' : 'xl:grid-cols-2'}`}
       >
         {editing ? (
           <ProfileEditForm
@@ -310,7 +314,7 @@ function ProfileAccount({ profile }: { profile: PrivateProfile }) {
             </div>
             <Link
               to={routePaths.forgotPassword}
-              className="inline-flex min-h-10 items-center gap-2 justify-self-start text-sm font-semibold text-accent-text hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/30"
+              className={`${actionLink.text} justify-self-start`}
             >
               <ShieldIcon aria-hidden="true" className="size-4" />
               Сменить пароль

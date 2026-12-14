@@ -67,7 +67,7 @@ function PlaybackAdStatistics({ accountKey }: { accountKey: string }) {
         <h3 className="text-lg font-semibold text-text-primary">Статистика роликов</h3>
         <Button
           size="medium"
-          variant="secondary"
+          variant="subtle"
           aria-label="Обновить статистику"
           disabled={report.isFetching || remove.isPending}
           onClick={() => {
@@ -180,7 +180,7 @@ function PlaybackAdStatistics({ accountKey }: { accountKey: string }) {
                   <td role="cell" className="p-1 text-right max-xl:col-span-full">
                     <Button
                       size="medium"
-                      variant="ghost"
+                      variant="danger"
                       aria-label={`Удалить статистику: ${name}, ${placement}`}
                       disabled={remove.isPending}
                       onClick={() => {
@@ -333,7 +333,7 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
                 <div className="flex flex-wrap gap-2">
                   <Button
                     size="medium"
-                    variant="secondary"
+                    variant="subtle"
                     onClick={() => {
                       setEditedClips([...clips, { videoUrl: '', clickUrl: '' }]);
                       save.reset();
@@ -341,11 +341,7 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
                   >
                     Добавить ссылку
                   </Button>
-                  <Button
-                    size="medium"
-                    variant="secondary"
-                    onClick={() => fileInput.current?.click()}
-                  >
+                  <Button size="medium" variant="subtle" onClick={() => fileInput.current?.click()}>
                     <MoviesIcon aria-hidden="true" className="size-4" />
                     Выбрать MP4
                   </Button>
@@ -411,7 +407,7 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
                   <div className="flex flex-wrap items-center gap-1 sm:col-span-2 2xl:col-span-1">
                     <Button
                       size="medium"
-                      variant="secondary"
+                      variant="subtle"
                       iconOnly
                       aria-label={`Поднять ролик ${index + 1}`}
                       title={`Поднять ролик ${index + 1}`}
@@ -422,7 +418,7 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
                     </Button>
                     <Button
                       size="medium"
-                      variant="secondary"
+                      variant="subtle"
                       iconOnly
                       aria-label={`Опустить ролик ${index + 1}`}
                       title={`Опустить ролик ${index + 1}`}
@@ -433,7 +429,7 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
                     </Button>
                     <Button
                       size="medium"
-                      variant="ghost"
+                      variant="danger"
                       iconOnly
                       aria-label={`Удалить ролик ${index + 1}`}
                       title={`Удалить ролик ${index + 1}`}
@@ -473,7 +469,7 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
         <Feedback
           tone="error"
           actions={
-            <Button size="medium" variant="secondary" onClick={() => void query.refetch()}>
+            <Button size="medium" variant="subtle" onClick={() => void query.refetch()}>
               Повторить
             </Button>
           }

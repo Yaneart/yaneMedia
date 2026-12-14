@@ -4,6 +4,7 @@ import { GlobalRegistrator } from '@happy-dom/global-registrator';
 GlobalRegistrator.register();
 const { act } = await import('react');
 const { cleanup, fireEvent, render, waitFor } = await import('@testing-library/react');
+const { MediaGrid } = await import('../src/shared/ui/MediaGrid');
 const { VirtualGrid } = await import('../src/shared/ui/VirtualGrid');
 const { Select } = await import('../src/shared/ui/Select');
 
@@ -145,6 +146,26 @@ const items = Array.from({ length: 100 }, (_, index) => (
     <button>Save {index}</button>
   </article>
 ));
+
+test('media grid skips virtual rows for short lists and restores them as the list grows', async () => {
+  const grid = (count: number) => (
+    <main>
+      <MediaGrid virtualized style={{ gridTemplateColumns: '280px 280px', gridAutoFlow: 'row' }}>
+        {items.slice(0, count)}
+      </MediaGrid>
+    </main>
+  );
+  const view = render(grid(8));
+  expect(view.container.querySelector('[data-virtual-grid]')).toBeNull();
+  expect(view.container.querySelectorAll('article')).toHaveLength(8);
+  view.rerender(grid(100));
+  await waitFor(() =>
+    expect(view.container.querySelector('[data-virtual-count="100"]')).not.toBeNull(),
+  );
+  view.rerender(grid(8));
+  expect(view.container.querySelector('[data-virtual-grid]')).toBeNull();
+  expect(view.container.querySelectorAll('article')).toHaveLength(8);
+});
 
 function Grid({ enabled = true, horizontal = false }: { enabled?: boolean; horizontal?: boolean }) {
   return (

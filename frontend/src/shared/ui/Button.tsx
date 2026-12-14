@@ -1,6 +1,8 @@
 import type { ComponentPropsWithRef } from 'react';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'bare';
+import { variantClasses } from './buttonStyles';
+
+export type ButtonVariant = keyof typeof variantClasses;
 
 export type ButtonSize = 'small' | 'medium' | 'large' | 'custom';
 
@@ -8,14 +10,6 @@ export type ButtonProps = ComponentPropsWithRef<'button'> & {
   variant?: ButtonVariant;
   size?: ButtonSize;
   iconOnly?: boolean;
-};
-
-const variantClasses: Record<ButtonVariant, string> = {
-  primary: 'bg-action text-action-text hover:opacity-90',
-  secondary:
-    'border border-border bg-control text-text-primary hover:border-text-secondary hover:bg-control-hover',
-  ghost: 'bg-transparent text-text-secondary hover:bg-interactive-hover hover:text-text-primary',
-  bare: '',
 };
 
 const sizeClasses: Record<ButtonSize, string> = {

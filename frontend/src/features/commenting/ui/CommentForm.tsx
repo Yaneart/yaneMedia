@@ -72,10 +72,10 @@ export function CommentForm({
           {Array.from(body).length}/{commentBodyLimit}
         </span>
         <div className="flex gap-2">
-          <Button type="submit" size="small" disabled={pending}>
+          <Button type="submit" disabled={pending}>
             {pending ? pendingLabel : idleLabel}
           </Button>
-          <Button variant="ghost" size="small" disabled={pending} onClick={onCancel}>
+          <Button variant="text" disabled={pending} onClick={onCancel}>
             Отмена
           </Button>
         </div>

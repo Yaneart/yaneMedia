@@ -7,6 +7,7 @@ import type { ReviewSort } from '@/entities/review';
 import { SocialLoginLink } from '@/features/social-access';
 import { mediaReviewsQueryOptions, type SocialViewer } from '@/features/social-data';
 import {
+  actionLink,
   Button,
   ErrorState,
   InfiniteScroll,
@@ -49,21 +50,15 @@ function EmptyReviews({
           : 'Станьте первым зрителем, который поделится развёрнутым мнением.'}
       </p>
       {authStatus === 'error' ? (
-        <Button className="mt-5" variant="secondary" onClick={onRetryAuth}>
+        <Button variant="subtle" className="mt-5" onClick={onRetryAuth}>
           Повторить проверку сессии
         </Button>
       ) : isGuest ? (
-        <SocialLoginLink
-          intent="review"
-          className="mt-5 inline-flex min-h-10 items-center justify-center rounded-control bg-action px-4 text-sm font-semibold text-action-text transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-action/20 focus-visible:outline-none motion-reduce:transition-none"
-        >
+        <SocialLoginLink intent="review" className={`mt-5 ${actionLink.primary}`}>
           Войти и написать
         </SocialLoginLink>
       ) : (
-        <a
-          href="#review-editor"
-          className="mt-5 inline-flex min-h-10 items-center justify-center rounded-control bg-action px-4 text-sm font-semibold text-action-text transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-action/20 focus-visible:outline-none motion-reduce:transition-none"
-        >
+        <a href="#review-editor" className={`mt-5 ${actionLink.primary}`}>
           Написать первую рецензию
         </a>
       )}

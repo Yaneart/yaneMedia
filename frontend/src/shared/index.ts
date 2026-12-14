@@ -51,6 +51,7 @@ export {
 export type { IconProps } from './ui/Icons';
 
 export { Button } from './ui/Button';
+export { actionLink } from './ui/buttonStyles';
 export type { ButtonProps, ButtonSize, ButtonVariant } from './ui/Button';
 export { InfiniteScroll } from './ui/InfiniteScroll';
 export { Feedback } from './ui/Feedback';

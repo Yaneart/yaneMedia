@@ -3,6 +3,7 @@ import { routePaths } from '@/app/router/routes';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import { createSocialLoginSearch } from '@/features/social-access';
 import {
+  actionLink,
   Button,
   CommentIcon,
   Feedback,
@@ -47,7 +48,7 @@ export function AdminPage() {
       <Feedback
         tone="error"
         actions={
-          <Button variant="ghost" onClick={() => void refresh()}>
+          <Button variant="subtle" onClick={() => void refresh()}>
             Повторить
           </Button>
         }
@@ -92,10 +93,7 @@ export function AdminPage() {
             Админка
           </h1>
         </div>
-        <Link
-          to={routePaths.profile}
-          className={`inline-flex min-h-11 items-center gap-2 rounded-control border border-context-border bg-surface px-3 font-semibold text-text-primary hover:bg-interactive-hover sm:px-4 ${adminLinkFocusClass}`}
-        >
+        <Link to={routePaths.profile} className={actionLink.subtle}>
           <LeftIcon aria-hidden="true" className="size-5 text-accent-text" />В профиль
         </Link>
       </header>

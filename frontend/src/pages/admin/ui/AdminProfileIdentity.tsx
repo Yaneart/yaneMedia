@@ -177,7 +177,7 @@ export function AdminProfileIdentity({
       )}
       <div className="flex flex-wrap gap-2">
         <Button
-          variant="secondary"
+          variant="subtle"
           disabled={activeAction === 'edit' && (!value.trim() || Boolean(nameError))}
           onClick={apply}
         >
@@ -189,7 +189,7 @@ export function AdminProfileIdentity({
         </Button>
         {request && (
           <Button
-            variant="ghost"
+            variant="danger"
             onClick={() =>
               confirm(
                 { field, action: 'reject' },

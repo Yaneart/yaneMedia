@@ -67,11 +67,11 @@ export function SponsorProfile({
         setOpen(next);
         if (!next && legacyOpen) onCloseLegacy();
       }}
-      trigger={<SponsorBadge expandable />}
+      trigger={<SponsorBadge />}
       triggerLabel="Спонсор"
       triggerVariant="bare"
       triggerSize="custom"
-      triggerClassName="group min-h-11 rounded-pill hover:brightness-110"
+      triggerClassName="group -mx-1.5 size-11 rounded-full"
       align="start"
       restoreFocusOnClose
       focusPanelOnOpen

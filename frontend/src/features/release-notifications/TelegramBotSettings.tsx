@@ -3,9 +3,14 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { accountQueryKey } from '@/entities/auth';
 import { apiRequest } from '@/shared/api';
-import { Button, Feedback } from '@/shared';
+import { actionLink, Button, Feedback, Select } from '@/shared';
 
-type Mode = 'off' | 'instant' | 'daily';
+const modes = [
+  { value: 'off', label: 'Выключены' },
+  { value: 'instant', label: 'Сразу при появлении напоминания' },
+  { value: 'daily', label: 'Сводка после 20:00 МСК' },
+] as const;
+type Mode = (typeof modes)[number]['value'];
 type Settings = { available: boolean; connected: boolean; mode: Mode; botUrl?: string };
 const path = '/telegram-bot/settings';
 const csrf = { 'X-YaneMedia-CSRF': '1' };
@@ -69,7 +74,7 @@ export function TelegramBotSettings({
         className="mt-2"
         tone="error"
         actions={
-          <Button variant="secondary" size="small" onClick={() => void settings.refetch()}>
+          <Button variant="subtle" onClick={() => void settings.refetch()}>
             Повторить
           </Button>
         }
@@ -84,24 +89,87 @@ export function TelegramBotSettings({
     <div
       id="telegram-bot"
       ref={section}
-      className="mt-2 grid min-w-0 scroll-mt-24 gap-2 rounded-control border border-border p-3"
+      className="@container mt-2 grid min-w-0 scroll-mt-24 gap-3 rounded-control border border-border bg-surface-elevated/55 p-3"
     >
-      <h3 className="text-sm font-semibold text-text-primary">Бот в Telegram</h3>
-      {settings.data.connected ? (
-        <>
-          <label className="grid gap-1 text-sm text-text-primary">
-            Уведомления в Telegram
-            <select
-              className="min-w-0 rounded-control border border-border bg-control p-2"
-              value={settings.data.mode}
+      <div className="flex flex-col gap-3 @md:flex-row @md:items-center">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-watermark/10 text-accent-text">
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 fill-current">
+              <path d="M21.8 4.4 18.6 20c-.2 1-1 1.2-1.8.6l-7-5.2c-.6-.5-.5-.9 0-1.4l7.5-7c.4-.4.1-.6-.4-.3L7.2 13l-4.9-1.5c-1-.3-1-1 .2-1.5l17.8-6.9c1-.4 1.7.1 1.5 1.3Z" />
+            </svg>
+          </span>
+          <div>
+            <h3 className="text-sm font-semibold text-text-primary">Бот в Telegram</h3>
+            <p className="text-sm text-balance text-text-secondary">
+              {settings.data.connected
+                ? 'Чат подключён'
+                : linkUrl
+                  ? 'Нажмите «Запустить». Ссылка действует 10 минут.'
+                  : 'Поиск тайтлов и уведомления о релизах в личном чате.'}
+            </p>
+          </div>
+        </div>
+        {!settings.data.connected &&
+          (linkUrl ? (
+            <div className="flex items-center gap-1">
+              <a
+                className={`${actionLink.subtle} flex-1 whitespace-nowrap`}
+                href={linkUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Открыть Telegram
+              </a>
+              <Button
+                variant="ghost"
+                iconOnly
+                aria-label="Создать новую ссылку"
+                title="Создать новую ссылку"
+                disabled={change.isPending}
+                onClick={() => change.mutate('link')}
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  className="size-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6" />
+                </svg>
+              </Button>
+            </div>
+          ) : (
+            <Button
+              variant="subtle"
               disabled={change.isPending}
-              onChange={(event) => change.mutate(event.currentTarget.value as Mode)}
+              onClick={() => change.mutate('link')}
             >
-              <option value="off">Выключены</option>
-              <option value="instant">Сразу при появлении напоминания</option>
-              <option value="daily">Сводка после 20:00 МСК</option>
-            </select>
-          </label>
+              Подключить Telegram
+            </Button>
+          ))}
+      </div>
+      {settings.data.connected && (
+        <>
+          <fieldset className="min-w-0 text-sm text-text-primary" disabled={change.isPending}>
+            <legend className="mb-1">Уведомления в Telegram</legend>
+            <Select
+              aria-label="Уведомления в Telegram"
+              className="w-full"
+              value={settings.data.mode}
+              options={modes}
+              placeholder="Выберите режим"
+              allowEmpty={false}
+              matchMenuWidth
+              onChange={(value) => {
+                const mode = modes.find((option) => option.value === value);
+                if (mode) change.mutate(mode.value);
+              }}
+            />
+          </fieldset>
           {!releaseEnabled && settings.data.mode !== 'off' && (
             <p className="text-sm text-text-secondary">
               Включите уведомления о релизах из избранного выше.
@@ -109,7 +177,7 @@ export function TelegramBotSettings({
           )}
           <div className="flex flex-wrap items-center gap-2">
             <a
-              className="text-sm font-semibold text-text-primary underline"
+              className={actionLink.subtle}
               href={settings.data.botUrl}
               target="_blank"
               rel="noopener noreferrer"
@@ -117,45 +185,13 @@ export function TelegramBotSettings({
               Открыть бота
             </a>
             <Button
-              variant="secondary"
-              size="small"
+              variant="danger"
               disabled={change.isPending}
               onClick={() => change.mutate('disconnect')}
             >
               Отключить чат
             </Button>
           </div>
-        </>
-      ) : (
-        <>
-          <p className="text-sm text-text-secondary">
-            Подключите личный чат, чтобы искать тайтлы, продолжать просмотр и получать релизы из
-            избранного.
-          </p>
-          {linkUrl && (
-            <>
-              <a
-                className="text-sm font-semibold text-text-primary underline"
-                href={linkUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Открыть Telegram и нажать «Запустить»
-              </a>
-              <p className="text-sm text-text-secondary">
-                Ссылка действует 10 минут. Откройте её в своём Telegram.
-              </p>
-            </>
-          )}
-          <Button
-            className="justify-self-start"
-            variant="secondary"
-            size="small"
-            disabled={change.isPending}
-            onClick={() => change.mutate('link')}
-          >
-            {linkUrl ? 'Создать новую ссылку' : 'Подключить Telegram'}
-          </Button>
         </>
       )}
       {change.isError && (

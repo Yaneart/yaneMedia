@@ -129,16 +129,10 @@ export function ContentReportForm({ target, onCancel, onUnauthorized }: ContentR
         </Feedback>
       )}
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button type="submit" size="small" disabled={mutation.isPending}>
+        <Button type="submit" disabled={mutation.isPending}>
           {mutation.isPending ? 'Отправляем…' : 'Отправить жалобу'}
         </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="small"
-          disabled={mutation.isPending}
-          onClick={onCancel}
-        >
+        <Button variant="text" type="button" disabled={mutation.isPending} onClick={onCancel}>
           Отмена
         </Button>
       </div>

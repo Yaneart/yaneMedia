@@ -70,14 +70,13 @@ function PublicProfileView({
   ];
 
   return (
-    <section className="relative isolate profile-page-layout mx-auto overflow-hidden rounded-card border border-context-border bg-linear-to-br from-watermark/38 via-watermark/26 to-watermark/32 p-2 shadow-surface sm:p-3 wide:p-4">
+    <section className="social-page relative isolate overflow-clip p-2 sm:p-3 wide:p-4">
       <title>{`${profile.displayName} (@${profile.handle}) — yaneMedia`}</title>
       <meta name="description" content={description} />
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
         {watermarks.map((className) => (
           <YaneMark key={className} className={`absolute ${className} text-watermark`} />
         ))}
-        <div className="absolute inset-0 bg-linear-to-br from-transparent via-transparent to-watermark/8" />
       </div>
       <div className="relative z-10 space-y-3 wide:space-y-5">
         <PublicProfileHeader profile={profile} isOwner={isOwner} />

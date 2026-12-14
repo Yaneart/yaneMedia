@@ -242,7 +242,7 @@ export function ProfileEditForm({ accountKey, profile, settings, onClose }: Prof
     <section
       id="profile-edit"
       aria-labelledby="profile-settings-heading"
-      className="min-w-0 rounded-card border border-border bg-surface/40 p-3 sm:p-4 xl:p-5 wide:p-6"
+      className="flex min-w-0 flex-col rounded-card border border-border bg-surface/40 p-3 sm:p-4 xl:p-5 wide:p-6"
     >
       <div>
         <h2
@@ -252,13 +252,17 @@ export function ProfileEditForm({ accountKey, profile, settings, onClose }: Prof
         >
           Редактирование профиля
         </h2>
-        <p className="mt-2 max-w-3xl text-body text-text-secondary">
+        <p className="mt-2 text-body text-balance text-text-secondary">
           Эти данные видны на вашей публичной странице. Email и история просмотра всегда остаются
           приватными.
         </p>
       </div>
 
-      <form className="mt-4 grid gap-3 wide:mt-5 wide:gap-4" noValidate onSubmit={handleSubmit}>
+      <form
+        className="mt-4 flex grow flex-col gap-3 wide:mt-5 wide:gap-4"
+        noValidate
+        onSubmit={handleSubmit}
+      >
         <div className="grid gap-4 sm:grid-cols-2">
           <Input
             label="Имя"
@@ -308,7 +312,7 @@ export function ProfileEditForm({ accountKey, profile, settings, onClose }: Prof
           </p>
         )}
 
-        <div className="flex flex-col gap-2">
+        <div className="flex grow flex-col gap-2">
           <div className="flex items-center justify-between gap-4">
             <label htmlFor="profile-bio" className="text-sm font-medium text-text-primary">
               Описание
@@ -328,7 +332,7 @@ export function ProfileEditForm({ accountKey, profile, settings, onClose }: Prof
             aria-invalid={formErrors.bio ? true : undefined}
             aria-describedby={formErrors.bio ? 'profile-bio-error' : 'profile-bio-hint'}
             className={[
-              'w-full resize-y rounded-control border bg-control px-3 py-2.5 text-sm text-text-primary',
+              'w-full grow resize-y rounded-control border bg-control px-3 py-2.5 text-sm text-text-primary',
               'placeholder:text-text-secondary hover:bg-control-hover focus:bg-control-hover',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/20',
               'disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50',
@@ -348,7 +352,9 @@ export function ProfileEditForm({ accountKey, profile, settings, onClose }: Prof
         </div>
 
         <fieldset className="grid gap-2">
-          <legend className="text-sm font-medium text-text-primary">Публичность коллекций</legend>
+          <legend className="mb-2 text-sm font-medium text-text-primary">
+            Публичность коллекций
+          </legend>
           <div className="grid gap-2 sm:grid-cols-2">
             <PrivacySwitch
               name="ratingsPublic"
@@ -377,27 +383,16 @@ export function ProfileEditForm({ accountKey, profile, settings, onClose }: Prof
           </div>
         </fieldset>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/70 pt-3 [&>*]:min-h-11 max-sm:[&>*]:w-full wide:[&>*]:min-h-12">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/70 pt-3 max-sm:[&>*]:w-full">
           {(submitError || submitSuccess) && (
             <Feedback tone={submitError ? 'error' : 'success'} className="max-w-full">
               {submitError ?? submitSuccess}
             </Feedback>
           )}
-          <Button
-            type="button"
-            variant="secondary"
-            size="small"
-            disabled={isSubmitting}
-            onClick={onClose}
-          >
+          <Button type="button" variant="text" disabled={isSubmitting} onClick={onClose}>
             Отмена
           </Button>
-          <Button
-            type="submit"
-            size="small"
-            disabled={isSubmitting}
-            className="min-w-36 shrink-0 shadow-sm shadow-action/15 hover:shadow-md hover:shadow-watermark/25 hover:ring-2 hover:ring-watermark/40 wide:min-w-44"
-          >
+          <Button type="submit" disabled={isSubmitting} className="min-w-36 shrink-0 wide:min-w-44">
             {!isSubmitting && <CheckIcon aria-hidden="true" className="size-4" />}
             {isSubmitting ? 'Сохраняем…' : 'Сохранить'}
           </Button>

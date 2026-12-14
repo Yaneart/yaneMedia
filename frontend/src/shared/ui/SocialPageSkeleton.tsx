@@ -43,7 +43,7 @@ export function SocialPageSkeleton({ variant }: SocialPageSkeletonProps) {
       <section
         aria-label="Загружаем страницу"
         aria-busy="true"
-        className="relative isolate profile-page-layout mx-auto overflow-hidden rounded-card border border-context-border bg-linear-to-br from-watermark/38 via-watermark/26 to-watermark/32 p-2 shadow-surface sm:p-3 wide:p-4"
+        className="social-page relative isolate overflow-clip p-2 sm:p-3 wide:p-4"
       >
         <div
           aria-hidden="true"
@@ -56,7 +56,7 @@ export function SocialPageSkeleton({ variant }: SocialPageSkeletonProps) {
         </div>
         <div className="relative z-10 space-y-3 wide:space-y-5">
           <ProfileHeaderSkeleton />
-          <div className="grid gap-3 xl:auto-rows-fr xl:grid-cols-2 wide:gap-5">
+          <div className="grid gap-3 xl:grid-cols-2 wide:gap-5">
             {[2, 1, 2, 2].map((rows, card) => (
               <div
                 key={card}
@@ -79,7 +79,7 @@ export function SocialPageSkeleton({ variant }: SocialPageSkeletonProps) {
       <section
         aria-label="Загружаем страницу"
         aria-busy="true"
-        className="review-page-layout relative isolate mx-auto overflow-hidden rounded-card border border-context-border bg-linear-to-br from-watermark/38 via-watermark/26 to-watermark/32 p-2 shadow-surface sm:p-3"
+        className="social-page relative isolate overflow-clip p-2 sm:p-3 wide:p-4 review-page-layout mx-auto"
       >
         <div
           aria-hidden="true"
@@ -125,14 +125,13 @@ export function SocialPageSkeleton({ variant }: SocialPageSkeletonProps) {
       <section
         aria-label="Загружаем страницу"
         aria-busy="true"
-        className="relative isolate profile-page-layout mx-auto overflow-hidden rounded-card border border-context-border bg-linear-to-br from-watermark/38 via-watermark/26 to-watermark/32 p-2 shadow-surface sm:p-3 wide:p-4"
+        className="social-page relative isolate overflow-clip p-2 sm:p-3 wide:p-4"
       >
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
         >
           <YaneMarkField />
-          <div className="absolute inset-0 bg-linear-to-br from-transparent via-transparent to-watermark/8" />
         </div>
         <div className="relative z-10 space-y-3 wide:space-y-5">
           <ProfileHeaderSkeleton publicPage />
@@ -162,7 +161,7 @@ export function SocialPageSkeleton({ variant }: SocialPageSkeletonProps) {
     <section
       aria-label="Загружаем страницу"
       aria-busy="true"
-      className="mx-auto max-w-[1600px] rounded-card border border-context-border bg-linear-to-br from-watermark/38 via-watermark/26 to-watermark/32 p-2 shadow-surface sm:p-3"
+      className="social-page relative isolate overflow-clip p-2 sm:p-3 wide:p-4"
     >
       <div className="rounded-card border border-context-border/80 bg-surface/35 p-3 sm:p-4">
         <div className="flex flex-col items-start gap-4 sm:flex-row">

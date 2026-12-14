@@ -103,9 +103,11 @@ test('links a bot from profile, saves digest preference and disconnects the chat
   expect(link.getAttribute('href')).toBe(linkUrl);
   settings = { ...settings, connected: true };
   await client.refetchQueries();
-  const mode = await view.findByRole('combobox', { name: 'Уведомления в Telegram' });
-  fireEvent.change(mode, { target: { value: 'daily' } });
-  await waitFor(() => expect((mode as HTMLSelectElement).value).toBe('daily'), {
+  const mode = await view.findByRole('button', { name: 'Уведомления в Telegram' });
+  fireEvent.click(mode);
+  expect(await view.findAllByRole('option')).toHaveLength(3);
+  fireEvent.click(await view.findByRole('option', { name: 'Сводка после 20:00 МСК' }));
+  await waitFor(() => expect(mode.textContent).toContain('Сводка после 20:00 МСК'), {
     container: view.container,
   });
   expect(await view.findByText(/Включите уведомления о релизах/)).toBeTruthy();

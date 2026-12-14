@@ -39,7 +39,7 @@ export function ReleaseNotificationSettings({ accountKey }: { accountKey: string
           <Feedback
             tone="error"
             actions={
-              <Button variant="secondary" size="small" onClick={() => void setting.refetch()}>
+              <Button variant="subtle" onClick={() => void setting.refetch()}>
                 Повторить
               </Button>
             }

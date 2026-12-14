@@ -218,10 +218,9 @@ export function ProfileAvatarEditor({ accountKey, profile }: ProfileAvatarEditor
           </Feedback>
         )}
 
-        <div className="mt-3 grid gap-2 [&_button]:min-h-11">
+        <div className="mt-3 grid gap-2">
           <Button
-            variant="secondary"
-            size="small"
+            variant="subtle"
             disabled={action !== null}
             onClick={() => inputRef.current?.click()}
           >
@@ -234,30 +233,16 @@ export function ProfileAvatarEditor({ accountKey, profile }: ProfileAvatarEditor
 
           {selectedFile ? (
             <div className="grid grid-cols-2 gap-2">
-              <Button
-                size="small"
-                disabled={action !== null || hasImageError}
-                onClick={handleUpload}
-              >
+              <Button disabled={action !== null || hasImageError} onClick={handleUpload}>
                 {action === 'upload' ? 'Загрузка…' : 'Загрузить'}
               </Button>
-              <Button
-                variant="secondary"
-                size="small"
-                disabled={action !== null}
-                onClick={cancelSelection}
-              >
+              <Button variant="text" disabled={action !== null} onClick={cancelSelection}>
                 Сбросить выбор
               </Button>
             </div>
           ) : (
             profile.avatarUrl && (
-              <Button
-                variant="ghost"
-                size="small"
-                disabled={action !== null}
-                onClick={handleDelete}
-              >
+              <Button variant="danger" disabled={action !== null} onClick={handleDelete}>
                 <DeleteIcon aria-hidden="true" className="size-4" />
                 {action === 'delete' ? 'Удаляем…' : 'Удалить аватар'}
               </Button>

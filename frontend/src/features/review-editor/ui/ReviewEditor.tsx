@@ -40,10 +40,6 @@ import {
 } from '../model/reviewForm';
 
 const emptyDraft: ReviewDraft = { title: '', body: '', isSpoiler: false };
-const editorButtonClass =
-  'shadow-sm transition-[background-color,border-color,box-shadow,transform] hover:-translate-y-0.5 hover:shadow-md hover:shadow-action/15 hover:ring-2 hover:ring-watermark/35 motion-reduce:transform-none';
-const editorDestructiveButtonClass =
-  'shadow-sm transition-[background-color,border-color,box-shadow,transform] hover:-translate-y-0.5 hover:shadow-md hover:shadow-error/15 hover:ring-2 hover:ring-error/25 motion-reduce:transform-none';
 
 function toDraft(review: OwnReviewDetail | null): ReviewDraft {
   return review
@@ -363,7 +359,7 @@ function ReviewForm({
         </ConfirmDialog>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button type="submit" disabled={busy || !isDirty} className={editorButtonClass}>
+        <Button type="submit" disabled={busy || !isDirty}>
           {saveMutation.isPending
             ? 'Сохраняем…'
             : review
@@ -372,14 +368,13 @@ function ReviewForm({
         </Button>
         {review && (
           <Button
+            variant="danger"
             type="button"
-            variant="secondary"
             disabled={busy}
             onClick={() => {
               deleteMutation.reset();
               setConfirmingDelete(true);
             }}
-            className={`border-error/50 bg-error/5 text-error hover:border-error/70 hover:bg-error/10 ${editorDestructiveButtonClass}`}
           >
             Удалить рецензию
           </Button>
@@ -454,12 +449,7 @@ export function ReviewEditor({ media }: { media: MediaSummary }) {
             <Feedback
               tone="error"
               actions={
-                <Button
-                  variant="secondary"
-                  size="small"
-                  onClick={() => void refresh()}
-                  className={editorButtonClass}
-                >
+                <Button variant="subtle" onClick={() => void refresh()}>
                   Повторить
                 </Button>
               }
@@ -478,10 +468,8 @@ export function ReviewEditor({ media }: { media: MediaSummary }) {
               tone="error"
               actions={
                 <Button
-                  variant="secondary"
-                  size="small"
+                  variant="subtle"
                   onClick={() => void Promise.all([profileQuery.refetch(), reviewQuery.refetch()])}
-                  className={editorButtonClass}
                 >
                   Повторить
                 </Button>
@@ -496,8 +484,8 @@ export function ReviewEditor({ media }: { media: MediaSummary }) {
           ) : (
             <>
               <Button
+                variant="subtle"
                 type="button"
-                variant="secondary"
                 aria-expanded={isFormOpen}
                 aria-controls="review-form"
                 onClick={() => setIsFormOpen((open) => !open)}

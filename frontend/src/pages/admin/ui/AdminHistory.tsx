@@ -30,7 +30,7 @@ export function AdminHistory({ accountKey, userId }: { accountKey: string; userI
         <Feedback
           tone="error"
           actions={
-            <Button size="medium" variant="ghost" onClick={() => void query.refetch()}>
+            <Button variant="subtle" onClick={() => void query.refetch()}>
               Повторить
             </Button>
           }
@@ -85,8 +85,7 @@ export function AdminHistory({ accountKey, userId }: { accountKey: string; userI
       )}
       {query.hasNextPage && (
         <Button
-          size="medium"
-          variant="secondary"
+          variant="subtle"
           disabled={query.isFetchingNextPage}
           onClick={() => void query.fetchNextPage()}
         >

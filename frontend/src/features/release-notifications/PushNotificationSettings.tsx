@@ -10,7 +10,7 @@ export function PushNotificationSettings({ accountKey }: { accountKey: string })
         className="mt-2"
         tone="error"
         actions={
-          <Button variant="secondary" size="small" onClick={() => void settings.refetch()}>
+          <Button variant="subtle" onClick={() => void settings.refetch()}>
             Повторить
           </Button>
         }

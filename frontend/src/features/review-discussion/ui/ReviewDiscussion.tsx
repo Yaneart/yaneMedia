@@ -217,7 +217,7 @@ function CommentItem({
                 {comment.viewerActions.canDelete && (
                   <button
                     role="menuitem"
-                    className="flex min-h-10 w-full items-center gap-2 rounded-control px-3 text-left text-sm font-medium text-error hover:bg-error/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/20"
+                    className="flex min-h-10 w-full items-center gap-2 rounded-control px-3 text-left text-sm font-medium text-text-secondary hover:bg-error/5 hover:text-error focus-visible:text-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/20"
                     onClick={() => {
                       setMenuOpen(false);
                       deleteMutation.reset();
@@ -244,7 +244,7 @@ function CommentItem({
                 {comment.viewerActions.canModerate && (
                   <button
                     role="menuitem"
-                    className="flex min-h-10 w-full items-center gap-2 rounded-control px-3 text-left text-sm font-medium text-error hover:bg-error/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/20"
+                    className="flex min-h-10 w-full items-center gap-2 rounded-control px-3 text-left text-sm font-medium text-text-secondary hover:bg-error/5 hover:text-error focus-visible:text-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/20"
                     onClick={() => {
                       setMenuOpen(false);
                       setModerating(true);
@@ -504,11 +504,7 @@ export function ReviewDiscussion({ review }: DiscussionProps) {
               <span className="text-caption text-text-secondary">
                 {Array.from(body).length}/{commentBodyLimit}
               </span>
-              <Button
-                type="submit"
-                disabled={createMutation.isPending}
-                className="min-w-36 shadow-sm shadow-action/15 hover:shadow-md hover:shadow-watermark/25 hover:ring-2 hover:ring-watermark/40"
-              >
+              <Button type="submit" disabled={createMutation.isPending} className="min-w-36">
                 {createMutation.isPending ? 'Отправляем…' : 'Отправить'}
               </Button>
             </div>
@@ -528,7 +524,7 @@ export function ReviewDiscussion({ review }: DiscussionProps) {
             tone="error"
             className="mt-5"
             actions={
-              <Button variant="secondary" size="small" onClick={() => void refresh()}>
+              <Button variant="subtle" onClick={() => void refresh()}>
                 Повторить
               </Button>
             }
@@ -540,7 +536,7 @@ export function ReviewDiscussion({ review }: DiscussionProps) {
             tone="error"
             className="mt-5"
             actions={
-              <Button variant="secondary" size="small" onClick={() => void profileQuery.refetch()}>
+              <Button variant="subtle" onClick={() => void profileQuery.refetch()}>
                 Повторить
               </Button>
             }
@@ -577,7 +573,7 @@ export function ReviewDiscussion({ review }: DiscussionProps) {
             <Feedback
               tone="error"
               actions={
-                <Button variant="secondary" size="small" onClick={() => void query.refetch()}>
+                <Button variant="subtle" onClick={() => void query.refetch()}>
                   Повторить
                 </Button>
               }

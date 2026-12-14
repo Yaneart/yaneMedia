@@ -49,7 +49,7 @@ export function TelegramButton({
         status.data?.enabled && (
           <Button
             type="button"
-            variant="secondary"
+            variant={mode === 'link' ? 'subtle' : 'secondary'}
             disabled={pending || disabled}
             onClick={async () => {
               if (pending) return;

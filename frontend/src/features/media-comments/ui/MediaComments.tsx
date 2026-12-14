@@ -142,20 +142,18 @@ function CommentCard({
         <CommentAuthor author={comment.author} />
         <div className="flex flex-wrap justify-end gap-1">
           {comment.viewerActions.canReply && (
-            <Button variant="ghost" size="small" onClick={() => setReplying((value) => !value)}>
+            <Button variant="text" onClick={() => setReplying((value) => !value)}>
               Ответить
             </Button>
           )}
           {comment.viewerActions.canEdit && (
-            <Button variant="ghost" size="small" onClick={() => setEditing(true)}>
+            <Button variant="text" onClick={() => setEditing(true)}>
               Изменить
             </Button>
           )}
           {comment.viewerActions.canDelete && (
             <Button
-              variant="ghost"
-              size="small"
-              className="text-error"
+              variant="danger"
               aria-haspopup="dialog"
               onClick={() => {
                 deleteMutation.reset();
@@ -166,18 +164,12 @@ function CommentCard({
             </Button>
           )}
           {comment.viewerActions.canReport && (
-            <Button variant="ghost" size="small" onClick={() => setReporting(true)}>
+            <Button variant="text" onClick={() => setReporting(true)}>
               Пожаловаться
             </Button>
           )}
           {comment.viewerActions.canModerate && (
-            <Button
-              variant="ghost"
-              size="small"
-              className="text-error whitespace-nowrap"
-              aria-haspopup="dialog"
-              onClick={() => setModerating(true)}
-            >
+            <Button variant="danger" aria-haspopup="dialog" onClick={() => setModerating(true)}>
               <ShieldIcon className="size-4" aria-hidden="true" />
               Скрыть как модератор
             </Button>
@@ -447,7 +439,7 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
                 <span className="text-caption text-text-secondary">
                   {Array.from(body).length}/{commentBodyLimit}
                 </span>
-                <Button type="submit" size="small" disabled={createMutation.isPending}>
+                <Button type="submit" disabled={createMutation.isPending}>
                   {createMutation.isPending ? 'Отправляем…' : 'Опубликовать'}
                 </Button>
               </div>
@@ -466,7 +458,7 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
             <Feedback
               tone="error"
               actions={
-                <Button variant="secondary" size="small" onClick={() => void refresh()}>
+                <Button variant="subtle" onClick={() => void refresh()}>
                   Повторить
                 </Button>
               }
@@ -477,11 +469,7 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
             <Feedback
               tone="error"
               actions={
-                <Button
-                  variant="secondary"
-                  size="small"
-                  onClick={() => void profileQuery.refetch()}
-                >
+                <Button variant="subtle" onClick={() => void profileQuery.refetch()}>
                   Повторить
                 </Button>
               }
@@ -511,7 +499,7 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
             <Feedback
               tone="error"
               actions={
-                <Button variant="secondary" size="small" onClick={() => void query.refetch()}>
+                <Button variant="subtle" onClick={() => void query.refetch()}>
                   Повторить
                 </Button>
               }

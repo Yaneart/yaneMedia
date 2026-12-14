@@ -33,6 +33,7 @@ import {
 } from '@/features/social-access';
 import { ReviewDiscussion } from '@/features/review-discussion';
 import {
+  actionLink,
   Feedback,
   ConfirmDialog,
   Button,
@@ -54,9 +55,6 @@ import {
 } from '../model/reviewPagePresentation';
 
 type DisplayReview = ReviewDetail | OwnReviewDetail;
-
-const reviewActionClassName =
-  'inline-flex min-h-9 items-center gap-2 rounded-control border border-border bg-surface-elevated/70 px-3 text-sm font-semibold shadow-sm transition-[background-color,border-color,box-shadow] hover:border-watermark/50 hover:bg-watermark/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/20 motion-reduce:transition-none';
 
 const reviewWatermarks = [
   '-left-10 top-12 size-48 rotate-[18deg] opacity-[0.24]',
@@ -132,7 +130,7 @@ function ReportReview({ reviewId }: { reviewId: string }) {
 
   if (!open) {
     return (
-      <Button variant="ghost" size="small" onClick={() => setOpen(true)}>
+      <Button variant="text" onClick={() => setOpen(true)}>
         <ShieldIcon className="size-4" aria-hidden="true" />
         Пожаловаться
       </Button>
@@ -203,20 +201,12 @@ function ReviewActions({ review }: { review: DisplayReview }) {
     <div className="mt-8 border-t border-border pt-5">
       <div className="flex flex-wrap items-center gap-2">
         {review.viewerActions.canEdit && (
-          <Link
-            to={`${mediaPath(review)}#review-editor`}
-            className="inline-flex min-h-9 items-center rounded-control border border-border bg-control px-3 text-sm font-semibold text-text-primary hover:border-text-secondary hover:bg-control-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/20"
-          >
+          <Link to={`${mediaPath(review)}#review-editor`} className={actionLink.subtle}>
             Редактировать
           </Link>
         )}
         {review.viewerActions.canDelete && (
-          <Button
-            variant="bare"
-            size="small"
-            className={`${reviewActionClassName} text-error hover:text-error`}
-            onClick={() => setConfirmingDelete(true)}
-          >
+          <Button variant="danger" onClick={() => setConfirmingDelete(true)}>
             <DeleteIcon className="size-4" aria-hidden="true" />
             Удалить
           </Button>
@@ -224,27 +214,19 @@ function ReviewActions({ review }: { review: DisplayReview }) {
         {review.viewerActions.canReport && <ReportReview reviewId={review.reviewId} />}
         {review.viewerActions.canModerate &&
           !('publicationState' in review && review.publicationState === 'moderation-hidden') && (
-            <Button
-              variant="bare"
-              size="small"
-              className={`${reviewActionClassName} text-error whitespace-nowrap hover:text-error`}
-              onClick={() => setModerating(true)}
-            >
+            <Button variant="danger" onClick={() => setModerating(true)}>
               <ShieldIcon className="size-4" aria-hidden="true" />
               Скрыть как модератор
             </Button>
           )}
         {authState.status === 'guest' && (
-          <SocialLoginLink
-            intent="report"
-            className="inline-flex min-h-9 items-center gap-2 rounded-control px-3 text-sm font-semibold text-text-secondary hover:bg-interactive-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/20"
-          >
+          <SocialLoginLink intent="report" className={actionLink.text}>
             <ShieldIcon className="size-4" aria-hidden="true" />
             Войти, чтобы пожаловаться
           </SocialLoginLink>
         )}
         {authState.status === 'error' && (
-          <Button variant="secondary" size="small" onClick={() => void refresh()}>
+          <Button variant="subtle" onClick={() => void refresh()}>
             Повторить проверку сессии
           </Button>
         )}
@@ -258,7 +240,7 @@ function ReviewActions({ review }: { review: DisplayReview }) {
             </p>
           )}
         {authState.status === 'authenticated' && profileQuery.isError && (
-          <Button variant="secondary" size="small" onClick={() => void profileQuery.refetch()}>
+          <Button variant="subtle" onClick={() => void profileQuery.refetch()}>
             Повторить проверку доступа
           </Button>
         )}
@@ -310,7 +292,7 @@ function ReviewContent({ review }: { review: DisplayReview }) {
   return (
     <>
       <title>{`${review.title} — yaneMedia`}</title>
-      <section className="review-page-layout relative isolate mx-auto overflow-hidden rounded-card border border-context-border bg-linear-to-br from-watermark/38 via-watermark/26 to-watermark/32 p-2 shadow-surface sm:p-3">
+      <section className="social-page relative isolate overflow-clip p-2 sm:p-3 wide:p-4 review-page-layout mx-auto">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
@@ -318,7 +300,6 @@ function ReviewContent({ review }: { review: DisplayReview }) {
           {reviewWatermarks.map((className) => (
             <YaneMark key={className} className={`absolute ${className} text-watermark`} />
           ))}
-          <div className="absolute inset-0 bg-linear-to-br from-transparent via-transparent to-watermark/8" />
         </div>
         <article className="relative z-10 space-y-3">
           <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_calc(var(--spacing)*72)]">

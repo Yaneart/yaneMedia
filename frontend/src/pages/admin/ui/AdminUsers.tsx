@@ -19,7 +19,7 @@ import {
   ProfileSearchField,
   useProfileSearchDraft,
 } from '@/entities/profile';
-import { ArrowRightIcon, Button, Feedback, ProfileIcon, Select } from '@/shared';
+import { actionLink, ArrowRightIcon, Button, Feedback, ProfileIcon, Select } from '@/shared';
 import {
   adminLinkFocusClass,
   adminQueryKey,
@@ -101,8 +101,7 @@ function UserActions({
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
-            size="medium"
-            variant="secondary"
+            variant="subtle"
             onClick={() =>
               decide({
                 title: 'Ограничить публикации?',
@@ -118,8 +117,7 @@ function UserActions({
           </Button>
           {restricted && (
             <Button
-              size="medium"
-              variant="ghost"
+              variant="text"
               onClick={() =>
                 decide({
                   title: 'Снять ограничение?',
@@ -154,8 +152,7 @@ function UserActions({
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
-            size="medium"
-            variant="secondary"
+            variant="danger"
             disabled={fieldMissing}
             onClick={() =>
               decide({
@@ -200,7 +197,7 @@ function UserActions({
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
-            variant="secondary"
+            variant="danger"
             onClick={() =>
               decide({
                 title: `${banLabel}?`,
@@ -216,7 +213,7 @@ function UserActions({
           </Button>
           {banned && (
             <Button
-              variant="ghost"
+              variant="text"
               onClick={() =>
                 decide({
                   title: 'Разблокировать аккаунт?',
@@ -372,7 +369,7 @@ export function AdminUsers({ accountKey }: { accountKey: string }) {
               <Feedback
                 tone="error"
                 actions={
-                  <Button variant="ghost" onClick={() => void selected.refetch()}>
+                  <Button variant="subtle" onClick={() => void selected.refetch()}>
                     Повторить
                   </Button>
                 }
@@ -397,10 +394,7 @@ export function AdminUsers({ accountKey }: { accountKey: string }) {
                         <p className="wrap-anywhere text-sm text-text-secondary">@{user.handle}</p>
                       </div>
                     </div>
-                    <Link
-                      to={createPublicProfilePath(user.handle)}
-                      className={`inline-flex min-h-11 items-center gap-2 rounded-control border border-context-border px-3 text-sm font-semibold text-accent-text hover:bg-interactive-hover ${adminLinkFocusClass}`}
-                    >
+                    <Link to={createPublicProfilePath(user.handle)} className={actionLink.subtle}>
                       Открыть профиль
                       <ArrowRightIcon aria-hidden="true" className="size-4" />
                     </Link>
