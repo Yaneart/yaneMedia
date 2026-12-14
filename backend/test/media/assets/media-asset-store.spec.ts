@@ -225,7 +225,14 @@ describe('MediaAssetStore', () => {
     expect(await sharp(large!.path).metadata()).toMatchObject({ width: 512, height: 768 });
     expect(await store.getCardPoster(original.objectKey, '1024')).toBeUndefined();
     expect(await store.listStoredAssets()).toHaveLength(1);
-    expect(await readdir(join(root, 'posters'))).toHaveLength(3);
+    const telegram = await store.getTelegramPoster(original.objectKey);
+    expect(telegram?.mimeType).toBe('image/jpeg');
+    expect(await sharp(telegram!.path).metadata()).toMatchObject({
+      format: 'jpeg',
+      width: 640,
+      height: 960,
+    });
+    expect(await readdir(join(root, 'posters'))).toHaveLength(4);
     expect(await store.clear()).toBe(1);
     expect(await readdir(join(root, 'posters'))).toEqual([]);
   });

@@ -1,9 +1,20 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { BotUpdate } from './telegram-bot.service';
 
-export type BotButton = { text: string } & ({ url: string } | { callback_data: string });
+export type BotButton = { text: string; style?: 'primary' } & (
+  | { url: string }
+  | { callback_data: string }
+  | {
+      switch_inline_query_chosen_chat: {
+        query: string;
+        allow_user_chats: boolean;
+        allow_group_chats: boolean;
+        allow_channel_chats: boolean;
+      };
+    }
+);
 
 export class TelegramBotError extends Error {
   constructor(
@@ -16,6 +27,8 @@ export class TelegramBotError extends Error {
 
 @Injectable()
 export class TelegramBotApi {
+  private readonly logger = new Logger(TelegramBotApi.name);
+
   constructor(private readonly config: ConfigService) {}
 
   get username() {
@@ -64,23 +77,57 @@ export class TelegramBotApi {
   }
 
   async send(chatId: string, message: string, buttons: BotButton[][] = [], editMessageId?: number) {
+    const heading = message.split('\n', 1)[0];
     await this.request(editMessageId === undefined ? 'sendMessage' : 'editMessageText', {
       chat_id: chatId,
       text: message,
+      entities: heading ? [{ type: 'bold', offset: 0, length: heading.length }] : [],
       link_preview_options: { is_disabled: true },
       ...(editMessageId === undefined ? { protect_content: true } : { message_id: editMessageId }),
       ...(buttons.length ? { reply_markup: { inline_keyboard: buttons } } : {}),
     });
   }
 
+  async sendPoster(chatId: string, photo: string, caption: string, buttons: BotButton[][]) {
+    try {
+      await this.request(
+        'sendPhoto',
+        {
+          chat_id: chatId,
+          photo,
+          caption,
+          protect_content: true,
+          caption_entities: [{ type: 'bold', offset: 0, length: caption.split('\n', 1)[0].length }],
+          reply_markup: { inline_keyboard: buttons },
+        },
+        AbortSignal.timeout(15000),
+      );
+    } catch (error) {
+      // Telegram can reject a remote image it cannot download.
+      if (!(error instanceof TelegramBotError) || error.status !== 400) throw error;
+      await this.send(chatId, caption, buttons);
+    }
+  }
+
   async answer(id: string, text?: string) {
     await this.request('answerCallbackQuery', { callback_query_id: id, text });
+  }
+
+  async answerInline(id: string, results: object[]) {
+    try {
+      await this.request('answerInlineQuery', { inline_query_id: id, results, cache_time: 30 });
+      if (results.length) this.logger.log(`Inline answer accepted (${results.length} results)`);
+    } catch (error) {
+      if (error instanceof TelegramBotError)
+        this.logger.warn(`Inline answer failed (HTTP ${error.status})`);
+      throw error;
+    }
   }
 
   async getUpdates(offset: number | undefined, signal: AbortSignal) {
     const updates = await this.request<Array<BotUpdate & { update_id: number }>>(
       'getUpdates',
-      { offset, timeout: 25, allowed_updates: ['message', 'callback_query'] },
+      { offset, timeout: 25, allowed_updates: ['message', 'callback_query', 'inline_query'] },
       AbortSignal.any([signal, AbortSignal.timeout(35_000)]),
     );
     if (!Array.isArray(updates)) throw new TelegramBotError(502);
@@ -88,7 +135,13 @@ export class TelegramBotApi {
   }
 
   private async request<T>(
-    method: 'sendMessage' | 'editMessageText' | 'answerCallbackQuery' | 'getUpdates',
+    method:
+      | 'sendPhoto'
+      | 'sendMessage'
+      | 'editMessageText'
+      | 'answerCallbackQuery'
+      | 'getUpdates'
+      | 'answerInlineQuery',
     body: object,
     signal = AbortSignal.timeout(5_000),
   ) {

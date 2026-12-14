@@ -121,14 +121,13 @@ export class TelegramBotDelivery implements OnApplicationBootstrap, OnModuleDest
       `);
       if (!rows.length) return;
       const shown = rows.slice(0, 10);
-      const lines = shown.map((release, index) => {
+      const lines = shown.map((release) => {
         const title = release.title.slice(0, 250);
         const label =
           release.event === 'episode-tomorrow'
             ? `завтра выйдет серия ${release.episode}`
             : 'дата премьеры';
-        const prefix = daily ? `${index + 1}. ` : '';
-        return `${prefix}${title} · ${label} · ${release.releaseDate.split('-').reverse().join('.')}`;
+        return `${title} · ${label} · ${release.releaseDate.split('-').reverse().join('.')}`;
       });
       if (daily) {
         lines.unshift(
@@ -139,17 +138,17 @@ export class TelegramBotDelivery implements OnApplicationBootstrap, OnModuleDest
       }
       if (rows.length > shown.length)
         lines.push(`Ещё ${rows.length - shown.length} в уведомлениях сайта.`);
-      const buttons = shown.map((release, index) => [
+      const buttons = shown.map((release) => [
         {
           text: daily
-            ? `Открыть ${index + 1}`
+            ? release.title + (release.episode ? ' · серия ' + release.episode : '')
             : release.episode
               ? 'Открыть серию'
               : 'Открыть фильм',
           url: this.bot.mediaUrl(release.slug, release.episode, release.season),
         },
         {
-          text: 'Отключить для тайтла',
+          text: 'Не напоминать',
           callback_data: this.bot.action(userId, 'mute:' + release.mediaRef),
         },
       ]);

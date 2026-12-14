@@ -108,7 +108,11 @@ export class PublicSearchPages {
         page = await this.sectionPage(section as SearchSection, params);
       } else if (/^\/media\/[^/]+$/i.test(normalizedPath)) {
         const locator = decodeURIComponent(normalizedPath.slice('/media/'.length));
-        const mediaPage = await this.mediaPage(locator, params.get('share') === 'telegram');
+        const telegram =
+          params.get('share') === 'telegram' ||
+          /TelegramBot/i.test(request.headers['user-agent'] ?? '');
+        response.vary('User-Agent');
+        const mediaPage = await this.mediaPage(locator, telegram);
         if (mediaPage.canonical !== this.origin + path) {
           response.redirect(308, mediaPage.canonical + queryString);
           return;

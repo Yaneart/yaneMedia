@@ -33,8 +33,57 @@ it('edits an existing Telegram message when its ID is supplied', async () => {
       chat_id: '123',
       message_id: 42,
       text: 'Варианты',
+      entities: [{ type: 'bold', offset: 0, length: 8 }],
       link_preview_options: { is_disabled: true },
       reply_markup: { inline_keyboard: buttons },
+    });
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
+it('sends a protected photo and preserves the card if Telegram rejects its poster', async () => {
+  const api = new TelegramBotApi(new ConfigService({ TELEGRAM_BOT_TOKEN: 'fixture' }));
+  const fetch = jest
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response(null, { status: 400 }))
+    .mockResolvedValueOnce(Response.json({ ok: true, result: true }));
+  const buttons = [[{ text: 'Меню', callback_data: 'menu' }]];
+  try {
+    await api.sendPoster('123', 'https://example.com/image.jpg', 'Дюна\nФильм', buttons);
+    expect(fetch.mock.calls[0][0]).toBe('https://api.telegram.org/botfixture/sendPhoto');
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toMatchObject({
+      protect_content: true,
+      caption: 'Дюна\nФильм',
+      caption_entities: [{ type: 'bold', offset: 0, length: 4 }],
+      reply_markup: { inline_keyboard: buttons },
+    });
+    expect(fetch.mock.lastCall?.[0]).toBe('https://api.telegram.org/botfixture/sendMessage');
+    expect(JSON.parse(String(fetch.mock.lastCall?.[1]?.body))).toMatchObject({
+      text: 'Дюна\nФильм',
+      reply_markup: { inline_keyboard: buttons },
+    });
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
+it('subscribes to inline updates and answers through Telegram', async () => {
+  const api = new TelegramBotApi(new ConfigService({ TELEGRAM_BOT_TOKEN: 'fixture' }));
+  const fetch = jest
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ ok: true, result: [] }))
+    .mockResolvedValueOnce(Response.json({ ok: true, result: true }));
+  try {
+    await api.getUpdates(undefined, new AbortController().signal);
+    expect(JSON.parse(String(fetch.mock.lastCall?.[1]?.body)).allowed_updates).toContain(
+      'inline_query',
+    );
+    await api.answerInline('query', []);
+    expect(fetch.mock.lastCall?.[0]).toBe('https://api.telegram.org/botfixture/answerInlineQuery');
+    expect(JSON.parse(String(fetch.mock.lastCall?.[1]?.body))).toMatchObject({
+      inline_query_id: 'query',
+      results: [],
     });
   } finally {
     fetch.mockRestore();
@@ -144,6 +193,107 @@ describeDb('Telegram bot with PostgreSQL', () => {
     }
   });
 
+  it('returns public inline cards for title searches and exact shares without account actions', async () => {
+    const inline = jest.spyOn(api, 'answerInline').mockResolvedValue(undefined);
+    const query = (query: string) =>
+      webhook.webhook(secret, { inline_query: { id: 'inline', query, offset: '' } });
+    await query('Тестовый сериал');
+    expect(searchMedia).toHaveBeenLastCalledWith({ title: 'Тестовый сериал', limit: 10 });
+    expect(inline).toHaveBeenLastCalledWith('inline', [
+      expect.objectContaining({
+        type: 'article',
+        input_message_content: expect.objectContaining({
+          message_text: expect.stringContaining(searchItem.title),
+        }),
+      }),
+    ]);
+    const poster = '/api/v1/media/assets/poster/' + 'a'.repeat(64) + '.webp';
+    resolveMediaRefs.mockResolvedValueOnce({
+      items: [{ ...searchItem, poster: { url: poster }, rating: { value: 8.2, scale: 10 } }],
+    });
+    await query('card:' + mediaRef);
+    expect(resolveMediaRefs).toHaveBeenLastCalledWith([mediaRef]);
+    expect(inline.mock.lastCall?.[1]).toEqual([
+      expect.objectContaining({
+        type: 'article',
+        title: 'Тестовый сериал (2022)',
+        description: 'Сериал · Драма · ★ 8.2/10',
+        thumbnail_url: 'https://example.com' + poster + '/telegram-v1.jpg',
+        input_message_content: {
+          message_text:
+            'Тестовый сериал (2022)\nСериал · Драма · ★ 8.2/10\n\nОписание тестового сериала.',
+          entities: expect.arrayContaining([
+            expect.objectContaining({
+              type: 'text_link',
+              url: 'https://example.com/media/' + slug,
+            }),
+          ]),
+          link_preview_options: {
+            url: 'https://example.com' + poster + '/telegram-v1.jpg',
+            prefer_large_media: true,
+            show_above_text: true,
+          },
+        },
+        reply_markup: {
+          inline_keyboard: [
+            [expect.objectContaining({ url: 'https://example.com/media/' + slug })],
+            [
+              expect.objectContaining({
+                switch_inline_query_chosen_chat: expect.objectContaining({
+                  query: 'Тестовый сериал (2022)',
+                }),
+              }),
+            ],
+          ],
+        },
+      }),
+    ]);
+    expect(listMediaRefs).not.toHaveBeenCalled();
+    searchMedia.mockResolvedValueOnce([
+      { ...searchItem, poster: { url: 'https://image.tmdb.org/t/p/original/example.jpg' } },
+      { ...searchItem, mediaRef: movieRef, poster: { url: 'https://unknown.example/test.jpg' } },
+    ]);
+    await query('Дюна');
+    expect(inline.mock.lastCall?.[1]).toMatchObject([
+      { type: 'photo', photo_url: 'https://image.tmdb.org/t/p/w500/example.jpg' },
+      { type: 'article' },
+    ]);
+    const external = { url: 'https://image.tmdb.org/t/p/original/birdman.jpg' };
+    const birdman = { ...searchItem, title: 'Бёрдмэн', year: 2014, poster: external };
+    searchMedia.mockResolvedValueOnce([
+      birdman,
+      { ...birdman, title: 'Другой фильм', mediaRef: movieRef },
+    ]);
+    await query('Бёрдмэн (2014)');
+    expect(searchMedia).toHaveBeenLastCalledWith({ title: 'Бёрдмэн', year: 2014, limit: 10 });
+    expect(inline.mock.lastCall?.[1]).toMatchObject([
+      {
+        title: 'Бёрдмэн (2014)',
+        type: 'article',
+        thumbnail_url: 'https://image.tmdb.org/t/p/w500/birdman.jpg',
+      },
+    ]);
+    resolveMediaRefs.mockResolvedValueOnce({ items: [{ ...birdman, poster: { url: poster } }] });
+    getSummaryByRef.mockResolvedValueOnce({ summary: birdman });
+    await query('card:' + mediaRef);
+    expect(inline.mock.lastCall?.[1]).toMatchObject([
+      { type: 'article', thumbnail_url: 'https://image.tmdb.org/t/p/w500/birdman.jpg' },
+    ]);
+    searchMedia.mockResolvedValueOnce([birdman, birdman]);
+    await query('Бёрдмэн');
+    expect(inline.mock.lastCall?.[1]).toMatchObject([{ type: 'article', title: 'Бёрдмэн (2014)' }]);
+    searchMedia.mockResolvedValueOnce(
+      Array.from({ length: 10 }, (_, i) => ({ ...birdman, mediaRef: 'tmdb:' + (i + 1) })),
+    );
+    await query('Матрица');
+    expect(inline.mock.lastCall?.[1]).toHaveLength(10);
+    for (const result of inline.mock.lastCall![1])
+      expect(result).toMatchObject({ type: 'photo', caption: expect.any(String) });
+    await query('card:invalid');
+    expect(inline).toHaveBeenLastCalledWith('inline', []);
+    inline.mockRestore();
+  });
+
   it('authenticates webhook, binds each chat once and scopes commands and delivery to the linked member', async () => {
     const [owner, other] = userIds;
     const from = { id: Number(chatId), is_bot: false };
@@ -161,12 +311,10 @@ describeDb('Telegram bot with PostgreSQL', () => {
 
     await webhook.webhook(secret, message('/start'));
     expect(send.mock.lastCall?.[1]).toBe(
-      'Напиши название фильма, сериала или аниме.\n' +
-        'Пришлю ссылки на\u00a0yaneMedia.\n\n' +
-        'Для примера отправь\u00a0«Разделение».',
+      'yaneMedia\n\nНапиши название фильма, сериала или аниме.\nНапример, «Разделение».',
     );
     expect(send.mock.lastCall?.[2]?.map(([button]) => button)).toEqual([
-      { text: 'Что посмотреть?', callback_data: 'watch' },
+      { text: 'Что посмотреть?', callback_data: 'watch', style: 'primary' },
       { text: 'Моё избранное', callback_data: 'favorites:0' },
       { text: 'Продолжить просмотр', callback_data: 'continue' },
       { text: 'Уведомления', callback_data: 'notifications' },
@@ -186,8 +334,9 @@ describeDb('Telegram bot with PostgreSQL', () => {
     ]);
     await webhook.webhook(secret, callback('watch:series:0'));
     expect(getCatalog).toHaveBeenLastCalledWith('series');
-    const firstSuggestions = send.mock.lastCall![1];
-    expect(firstSuggestions.match(/Вариант \d\nОписание \d/g)).toHaveLength(3);
+    const labels = () => send.mock.lastCall![2]!.map(([button]) => button.text).join('\n');
+    const firstSuggestions = labels();
+    expect(firstSuggestions.match(/Вариант \d/g)).toHaveLength(3);
     const nextSuggestions = send.mock.lastCall![2]![3][0];
     expect(nextSuggestions).toEqual({
       text: 'Ещё варианты',
@@ -196,15 +345,15 @@ describeDb('Telegram bot with PostgreSQL', () => {
     if (!('callback_data' in nextSuggestions)) throw new Error('Expected a pagination callback');
     await webhook.webhook(secret, callback(nextSuggestions.callback_data, 42));
     expect(send.mock.lastCall?.[3]).toBe(42);
-    const remaining = send.mock.lastCall![1];
+    const remaining = labels();
     expect(remaining.match(/Вариант \d/g)).toHaveLength(1);
     for (const { title } of suggestions) {
       expect([firstSuggestions, remaining].filter((page) => page.includes(title))).toHaveLength(1);
     }
     await webhook.webhook(secret, callback('watch:series:0:0000000000000000'));
-    const firstOrder = send.mock.lastCall![1];
+    const firstOrder = labels();
     await webhook.webhook(secret, callback('watch:series:0:1111111111111111'));
-    expect(send.mock.lastCall?.[1]).not.toBe(firstOrder);
+    expect(labels()).not.toBe(firstOrder);
     await webhook.webhook(secret, callback('watch:series:genres', 42));
     expect(send.mock.lastCall?.[1]).toBe('Выбери жанр');
     expect(send.mock.lastCall?.[3]).toBe(42);
@@ -212,7 +361,7 @@ describeDb('Telegram bot with PostgreSQL', () => {
     if (!comedy || !('callback_data' in comedy)) throw new Error('Expected the comedy filter');
     expect(Buffer.byteLength(comedy.callback_data)).toBeLessThanOrEqual(64);
     await webhook.webhook(secret, callback(comedy.callback_data, 42));
-    expect(send.mock.lastCall?.[1]).toBe('Жанр · Комедия\n\n1. Вариант 1\nОписание 1');
+    expect(send.mock.lastCall?.[1]).toBe('Сериалы · Комедия');
     expect(send.mock.lastCall?.[3]).toBe(42);
     await webhook.webhook(secret, callback('favorites:0'));
     expect(send.mock.lastCall?.[1]).toContain('Подключи аккаунт');
@@ -223,11 +372,32 @@ describeDb('Telegram bot with PostgreSQL', () => {
     await webhook.webhook(secret, message('Несуществующий фильм 2026'));
     expect(send.mock.lastCall?.[1]).toContain('отправь его без года');
     expect(send.mock.lastCall?.[2]).toEqual([[menuButton]]);
+    const photo = jest.spyOn(api, 'sendPoster').mockResolvedValue(undefined);
+    const poster = { url: 'https://image.tmdb.org/t/p/original/test.jpg' };
+    const rated = { ...searchItem, poster, rating: { value: 8.2, scale: 10 } };
+    searchMedia.mockResolvedValueOnce([rated]);
+    await webhook.webhook(secret, message('Тестовый сериал'));
+    expect(photo).toHaveBeenCalledWith(
+      chatId,
+      'https://image.tmdb.org/t/p/w500/test.jpg',
+      expect.stringContaining('Сериал · Драма · ★ 8.2/10'),
+      expect.arrayContaining([[menuButton]]),
+    );
+    resolveMediaRefs.mockResolvedValueOnce({ items: [searchItem] });
+    getSummaryByRef.mockResolvedValueOnce({ summary: rated });
+    await webhook.webhook(secret, callback('card:' + mediaRef));
+    expect(photo.mock.calls[1]).toEqual(photo.mock.calls[0]);
+    photo.mockRestore();
+    searchMedia.mockResolvedValueOnce([
+      searchItem,
+      { ...searchItem, year: 2024, mediaRef: movieRef },
+    ]);
     await webhook.webhook(secret, message('Тестовый сериал'));
     expect(searchMedia).toHaveBeenLastCalledWith({ title: 'Тестовый сериал', limit: 5 });
-    expect(send.mock.lastCall?.[1]).toBe('Выбери, что открыть');
+    expect(send.mock.lastCall?.[1]).toBe('Результаты поиска');
     expect(send.mock.lastCall?.[2]).toEqual([
       [{ text: 'Тестовый сериал (2022)', callback_data: 'card:' + mediaRef }],
+      [{ text: 'Тестовый сериал (2024)', callback_data: 'card:' + movieRef }],
       [menuButton],
     ]);
     resolveMediaRefs.mockResolvedValueOnce({ items: [searchItem] });
@@ -237,9 +407,17 @@ describeDb('Telegram bot with PostgreSQL', () => {
       'Тестовый сериал (2022)\nСериал · Драма\n\nОписание тестового сериала.',
     );
     expect(send.mock.lastCall?.[2]).toEqual([
+      [{ text: 'Открыть в yaneMedia', style: 'primary', url: `https://example.com/media/${slug}` }],
       [
-        { text: 'Открыть на сайте', url: `https://example.com/media/${slug}` },
-        { text: 'Поделиться', url: expect.stringMatching(/^https:\/\/t\.me\/share\/url\?/) },
+        {
+          text: 'Поделиться',
+          switch_inline_query_chosen_chat: {
+            query: 'Тестовый сериал (2022)',
+            allow_user_chats: true,
+            allow_group_chats: true,
+            allow_channel_chats: true,
+          },
+        },
       ],
       [
         {
@@ -249,14 +427,13 @@ describeDb('Telegram bot with PostgreSQL', () => {
       ],
       [menuButton],
     ]);
-    const shareButton = send.mock.lastCall![2]![0][1];
-    if (!('url' in shareButton)) throw new Error('Expected a share URL');
-    const share = new URL(shareButton.url);
-    expect(share.searchParams.get('url')).toBe(`https://example.com/media/${slug}?share=telegram`);
-    expect(share.searchParams.get('text')).toBe('Тестовый сериал (2022)');
     await webhook.webhook(secret, callback('card:' + mediaRef));
     expect(send.mock.lastCall?.[2]?.[0]).toEqual([
-      { text: 'Открыть на сайте', url: `https://example.com/media/${mediaRef}` },
+      {
+        text: 'Открыть в yaneMedia',
+        style: 'primary',
+        url: `https://example.com/media/${mediaRef}`,
+      },
     ]);
     await webhook.webhook(secret, callback('notifications'));
     expect(send.mock.lastCall?.[2]?.[0][0]).toMatchObject({
@@ -279,7 +456,12 @@ describeDb('Telegram bot with PostgreSQL', () => {
     expect(await accounts.connect(chatId, otherLink)).toBe(false);
 
     await webhook.webhook(secret, callback(comedy.callback_data, 42));
-    const saveSuggestion = send.mock.lastCall?.[2]?.[0].find(
+    expect(send.mock.lastCall?.[2]?.[0]).toEqual([
+      { text: 'Вариант 1', callback_data: 'card:' + mediaRef },
+    ]);
+    resolveMediaRefs.mockResolvedValueOnce({ items: [searchItem] });
+    await webhook.webhook(secret, callback('card:' + mediaRef));
+    const saveSuggestion = send.mock.lastCall?.[2]?.[1].find(
       (button) => button.text === 'В избранное',
     );
     expect(saveSuggestion).toEqual({
@@ -297,16 +479,20 @@ describeDb('Telegram bot with PostgreSQL', () => {
     expect(send.mock.lastCall?.[1]).toContain('В избранном пока ничего нет');
     const refs = [mediaRef, ...Array.from({ length: 5 }, (_, index) => `ref-${index + 1}`)];
     listMediaRefs.mockResolvedValueOnce(refs);
-    resolveMediaRefs.mockResolvedValueOnce({ items: [{ title: 'Сохранённый сериал', slug }] });
+    resolveMediaRefs.mockResolvedValueOnce({ items: [searchItem] });
     await webhook.webhook(secret, callback('favorites:0'));
     expect(resolveMediaRefs).toHaveBeenLastCalledWith(refs.slice(0, 5));
-    expect(send.mock.lastCall?.[1]).toContain('Моё избранное · 1/2\n1. Сохранённый сериал');
+    expect(send.mock.lastCall?.[1]).toBe('Моё избранное · 1/2');
+    expect(send.mock.lastCall?.[2]?.[0]).toEqual([
+      { text: 'Тестовый сериал (2022)', callback_data: 'card:' + mediaRef },
+    ]);
     expect(send.mock.lastCall?.[2]?.[1][0]).toEqual({
       text: 'Дальше',
       callback_data: 'favorites:1',
     });
     listMediaRefs.mockResolvedValueOnce(refs);
-    await webhook.webhook(secret, callback('favorites:1'));
+    await webhook.webhook(secret, callback('favorites:1', 42));
+    expect(send.mock.lastCall?.[3]).toBe(42);
     expect(resolveMediaRefs).toHaveBeenLastCalledWith(refs.slice(5));
     expect(send.mock.lastCall?.[2]?.[0][0]).toEqual({
       text: 'Назад',
@@ -319,7 +505,7 @@ describeDb('Telegram bot with PostgreSQL', () => {
     await webhook.webhook(secret, callback('card:' + mediaRef));
     const save = api.action(owner, 'save:' + mediaRef);
     expect(Buffer.byteLength(save)).toBeLessThanOrEqual(64);
-    expect(send.mock.lastCall?.[2]?.[1]).toEqual([{ text: 'В избранное', callback_data: save }]);
+    expect(send.mock.lastCall?.[2]?.[1][0]).toEqual({ text: 'В избранное', callback_data: save });
     await webhook.webhook(secret, callback(api.action(other, 'save:' + mediaRef)));
     expect(addMediaRefs).not.toHaveBeenCalled();
     await webhook.webhook(secret, callback(save));
@@ -336,7 +522,15 @@ describeDb('Telegram bot with PostgreSQL', () => {
     expect(send.mock.lastCall?.[2]).toEqual([[menuButton]]);
 
     await db.insert(favorites).values({ userId: owner, mediaRef });
-    await webhook.webhook(secret, callback(api.action(owner, 'mode:instant')));
+    resolveMediaRefs.mockResolvedValueOnce({
+      items: [{ ...searchItem, rating: { value: 8.2, scale: 10 } }],
+    });
+    await webhook.webhook(secret, callback('card:' + mediaRef));
+    expect(send.mock.lastCall?.[1]).toContain('✓ В избранном');
+    expect(send.mock.lastCall?.[2]?.[1]).toEqual([expect.objectContaining({ text: 'Поделиться' })]);
+    await webhook.webhook(secret, callback(api.action(owner, 'mode:instant'), 42));
+    expect(send.mock.lastCall?.[3]).toBe(42);
+    expect(send.mock.lastCall?.[2]?.[0][0]).toMatchObject({ text: '✓ Сразу', style: 'primary' });
     const moscowDate = new Intl.DateTimeFormat('sv-SE', {
       timeZone: 'Europe/Moscow',
       dateStyle: 'short',
@@ -367,7 +561,7 @@ describeDb('Telegram bot with PostgreSQL', () => {
     await delivery['deliver']();
     expect(send).toHaveBeenCalledTimes(1);
     await webhook.webhook(secret, message('/notifications'));
-    expect(send.mock.lastCall?.[1]).toContain('Сводка с завтрашними сериями');
+    expect(send.mock.lastCall?.[1]).toContain('Сводка — после 20:00 МСК');
     expect(send.mock.lastCall?.[2]?.at(-1)).toEqual([menuButton]);
     expect(send.mock.lastCall?.[2]?.[1][0]).toMatchObject({
       callback_data: api.action(owner, 'unmute:' + mediaRef),
@@ -391,6 +585,9 @@ describeDb('Telegram bot with PostgreSQL', () => {
     await delivery['deliver'](digestTime);
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.lastCall?.[1]).toContain('Завтра выйдут серии из избранного');
+    expect(send.mock.lastCall?.[2]?.map(([button]) => button.text)).toEqual(
+      expect.arrayContaining(['Тестовый сериал · серия 5', 'Тестовый сериал · серия 6']),
+    );
     expect(send.mock.lastCall?.[1]).toContain('завтра выйдет серия 5');
     expect(send.mock.lastCall?.[1]).toContain('завтра выйдет серия 6');
     expect(send.mock.lastCall?.[2]).toHaveLength(2);

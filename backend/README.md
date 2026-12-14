@@ -45,6 +45,8 @@ API: **[localhost:3000/api/v1](http://localhost:3000/api/v1)**. Проверка
 
 ## Бот yaneMedia в Telegram
 
+Для кнопки «Поделиться» и поиска по названию в других чатах включите /setinline в @BotFather и задайте подсказку «Найти фильм, сериал или аниме…». При использовании webhook повторно зарегистрируйте его с inline_query. Для отправки постеров Telegram нужен публичный доступ к HTTPS-адресу сайта.
+
 В личном чате отправьте название для поиска или откройте главное меню командой `/start` или `/menu`. Поиск работает без аккаунта. Чтобы сохранять тайтлы в избранное, использовать `/continue` и `/notifications`, подключите бота по одноразовой ссылке из «Профиль → Уведомления». Для штатного меню Telegram зарегистрируйте через `/setcommands` в BotFather команды `/menu`, `/continue` и `/notifications`.
 
 В серверном `.env` задайте `TELEGRAM_BOT_TOKEN` (токен Bot API из BotFather), `TELEGRAM_BOT_USERNAME` (без `@`), `TELEGRAM_BOT_WEBHOOK_SECRET` (32–256 символов из букв ASCII, цифр, `_` и `-`) и `TELEGRAM_BOT_SITE_ORIGIN` (HTTPS-адрес сайта без завершающего слеша). Примените миграции через `bun run db:migrate` и перезапустите backend.
@@ -52,7 +54,7 @@ API: **[localhost:3000/api/v1](http://localhost:3000/api/v1)**. Проверка
 По умолчанию бот принимает обновления через webhook. После запуска зарегистрируйте его. Команда для среды с Bun, из каталога `backend`, читает токен и секрет из `.env` и выводит только результат операции. По умолчанию URL строится из адреса сайта. Если API доступен на другом домене, задайте `TELEGRAM_BOT_WEBHOOK_URL` в окружении команды.
 
 ```sh
-bun --env-file=.env -e 'const { TELEGRAM_BOT_TOKEN: token, TELEGRAM_BOT_WEBHOOK_SECRET: secret_token, TELEGRAM_BOT_SITE_ORIGIN: site, TELEGRAM_BOT_WEBHOOK_URL: endpoint } = process.env; if (!token || !secret_token || !site) process.exit(1); try { const r = await fetch("https://api.telegram.org/bot" + token + "/setWebhook", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: endpoint ?? site + "/api/v1/telegram-bot/webhook", secret_token, allowed_updates: ["message", "callback_query"] }) }); if (!r.ok || !(await r.json()).ok) throw Error(); console.log("Webhook registered"); } catch { console.error("Webhook registration failed"); process.exit(1); }'
+bun --env-file=.env -e 'const { TELEGRAM_BOT_TOKEN: token, TELEGRAM_BOT_WEBHOOK_SECRET: secret_token, TELEGRAM_BOT_SITE_ORIGIN: site, TELEGRAM_BOT_WEBHOOK_URL: endpoint } = process.env; if (!token || !secret_token || !site) process.exit(1); try { const r = await fetch("https://api.telegram.org/bot" + token + "/setWebhook", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: endpoint ?? site + "/api/v1/telegram-bot/webhook", secret_token, allowed_updates: ["message", "callback_query", "inline_query"] }) }); if (!r.ok || !(await r.json()).ok) throw Error(); console.log("Webhook registered"); } catch { console.error("Webhook registration failed"); process.exit(1); }'
 ```
 
 Для разработки используйте отдельного бота и публичный HTTPS-адрес тестового API. Telegram отправляет обновления на зарегистрированный endpoint и передаёт секрет в заголовке. [Документация Bot API](https://core.telegram.org/bots/api#setwebhook)

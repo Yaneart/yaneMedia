@@ -49,8 +49,9 @@ describe('public search pages', () => {
 
   afterEach(() => jest.restoreAllMocks());
 
-  async function request(url: string) {
+  async function request(url: string, userAgent = '') {
     const response = {
+      vary: jest.fn().mockReturnThis(),
       status: jest.fn().mockReturnThis(),
       set: jest.fn().mockReturnThis(),
       type: jest.fn().mockReturnThis(),
@@ -60,7 +61,7 @@ describe('public search pages', () => {
     const next = jest.fn();
     const path = url.split('?')[0];
     await pages.handle(
-      { method: 'GET', path, url } as Request,
+      { method: 'GET', path, url, headers: { 'user-agent': userAgent } } as Request,
       response as unknown as Response,
       next,
     );
@@ -97,6 +98,9 @@ describe('public search pages', () => {
   it('uses the poster in Telegram shares and preserves the canonical media page', async () => {
     const regular = await request('/media/example');
     expect(regular.body).toContain(`property="og:image" content="${origin}${work.backdrop.url}"`);
+    const preview = await request('/media/example', 'TelegramBot (like TwitterBot)');
+    expect(preview.response.vary).toHaveBeenCalledWith('User-Agent');
+    expect(preview.body).toContain(`property="og:image" content="${origin}${work.poster.url}"`);
     const shared = await request('/media/example?share=telegram');
     expect(shared.body).toContain(`property="og:image" content="${origin}${work.poster.url}"`);
     expect(shared.body).toContain(`rel="canonical" href="${origin}/media/example"`);

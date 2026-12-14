@@ -53,6 +53,8 @@ const MEDIA_ASSET_WEBP_QUALITY = 82;
 const CARD_POSTER_WIDTHS = [192, 384, 512] as const;
 export const PLAYER_BACKDROP_WIDTHS = [640, 1280, 1920, 2560] as const;
 const HERO_BACKDROP_WIDTHS = [640, 960, 1280, 1920, 2560, 2880] as const;
+const TELEGRAM_POSTER_SUFFIX = 'telegram-v1';
+const variantExtension = (suffix: string) => (suffix === TELEGRAM_POSTER_SUFFIX ? 'jpg' : 'webp');
 const CARD_BACKDROP_SUFFIX = 'card-v1';
 const cardPosterSuffix = (width: number) => `card-v1-${width}`;
 const playerBackdropSuffix = (width: number) => `player-v1-${width}`;
@@ -204,6 +206,15 @@ export class MediaAssetStore implements OnModuleInit {
     return this.getVariant('poster', objectKey, cardPosterSuffix(width), { width });
   }
 
+  getTelegramPoster(objectKey: string) {
+    return this.getVariant(
+      'poster',
+      objectKey,
+      TELEGRAM_POSTER_SUFFIX,
+      MEDIA_ASSET_MAX_DIMENSIONS.poster,
+    );
+  }
+
   private async getVariant(
     kind: MediaAssetKind,
     objectKey: string,
@@ -216,7 +227,7 @@ export class MediaAssetStore implements OnModuleInit {
     const source = await this.getPublicAsset(kind, objectKey);
     if (!source) return undefined;
 
-    const path = `${source.path}.${suffix}.webp`;
+    const path = `${source.path}.${suffix}.${variantExtension(suffix)}`;
     let file = await stat(path).catch(() => undefined);
     if (!file?.isFile()) {
       let pending = this.pendingVariants.get(path);
@@ -237,7 +248,7 @@ export class MediaAssetStore implements OnModuleInit {
 
     return {
       path,
-      mimeType: 'image/webp',
+      mimeType: suffix === TELEGRAM_POSTER_SUFFIX ? 'image/jpeg' : 'image/webp',
       byteSize: file.size,
       etag: `"${objectKey}-${suffix}"`,
     };
@@ -251,10 +262,14 @@ export class MediaAssetStore implements OnModuleInit {
   ): Promise<void> {
     const temporary = `${path}.${randomUUID()}.tmp`;
     try {
-      await sharp(await readFile(sourcePath))
-        .resize({ ...dimensions, fit: 'inside', withoutEnlargement: true })
-        .webp(encoding)
-        .toFile(temporary);
+      const image = sharp(await readFile(sourcePath)).resize({
+        ...dimensions,
+        fit: 'inside',
+        withoutEnlargement: true,
+      });
+      if (path.endsWith('.jpg')) image.jpeg({ quality: 86 });
+      else image.webp(encoding);
+      await image.toFile(temporary);
       await access(sourcePath);
       await rename(temporary, path);
     } finally {
@@ -296,10 +311,10 @@ export class MediaAssetStore implements OnModuleInit {
             ...PLAYER_BACKDROP_WIDTHS.map(playerBackdropSuffix),
             ...HERO_BACKDROP_WIDTHS.map(heroBackdropSuffix),
           ]
-        : CARD_POSTER_WIDTHS.map(cardPosterSuffix);
+        : [...CARD_POSTER_WIDTHS.map(cardPosterSuffix), TELEGRAM_POSTER_SUFFIX];
     await Promise.all(
       variants.map(async (suffix) => {
-        const variant = `${path}.${suffix}.webp`;
+        const variant = `${path}.${suffix}.${variantExtension(suffix)}`;
         await this.pendingVariants.get(variant)?.catch(() => undefined);
         await unlink(variant).catch((error: NodeJS.ErrnoException) => {
           if (error.code !== 'ENOENT') throw error;

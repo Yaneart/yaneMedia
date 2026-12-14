@@ -37,6 +37,12 @@ describe('media asset HTTP contract', () => {
                     }
                   : undefined,
               ),
+            getTelegramPoster: (objectKey: string) =>
+              Promise.resolve(
+                objectKey === OBJECT_KEY
+                  ? { path, mimeType: 'image/jpeg', byteSize: BODY.length, etag: '"telegram-v1"' }
+                  : undefined,
+              ),
             getCardPoster: (objectKey: string, width: string) =>
               Promise.resolve(
                 objectKey === OBJECT_KEY && width === '192'
@@ -80,6 +86,15 @@ describe('media asset HTTP contract', () => {
   afterAll(async () => {
     await app.close();
     await rm(root, { recursive: true, force: true });
+  });
+
+  it('serves the JPEG variant on the public Telegram poster URL', async () => {
+    const result = await fetch(
+      origin + '/api/v1/media/assets/poster/' + OBJECT_KEY + '/telegram-v1.jpg',
+    );
+    expect(result.status).toBe(200);
+    expect(result.headers.get('content-type')).toBe('image/jpeg');
+    expect(Buffer.from(await result.arrayBuffer())).toEqual(BODY);
   });
 
   it('serves the exact bytes with immutable metadata and supports conditional GET', async () => {
