@@ -127,8 +127,8 @@ export class TelegramBotService {
       if (title.startsWith('card:')) {
         const ref = title.slice(5);
         if (!MEDIA_REF_PATTERN.test(ref)) return this.bot.answerInline(id, []);
-        items = (await this.catalog.resolveMediaRefs([ref])).items;
-        if (items[0]) items = [await this.cardArtwork(items[0])];
+        const card = (await this.resolveCards([ref])).get(ref);
+        items = card ? [card] : [];
       } else {
         const dated = /^(.+?)\s+\((\d{4})\)$/.exec(title);
         if (dated) {
@@ -141,16 +141,20 @@ export class TelegramBotService {
         } else {
           items = await this.media.searchMedia({ title, limit: 10 });
         }
+        const unique = [...new Map(items.map((item) => [item.mediaRef, item])).values()].slice(
+          0,
+          10,
+        );
+        items = await this.searchCards(unique);
       }
     } catch (error) {
       if (!(error instanceof BadRequestException || error instanceof ServiceUnavailableException))
         throw error;
       return this.bot.answerInline(id, []);
     }
-    const unique = new Map(items.map((item) => [item.mediaRef, item]));
     await this.bot.answerInline(
       id,
-      [...unique.values()].slice(0, 10).map((item) => this.inlineResult(item, unique.size === 1)),
+      items.map((item) => this.inlineResult(item, items.length === 1)),
     );
   }
 
@@ -293,7 +297,8 @@ export class TelegramBotService {
         [[menuButton]],
       );
 
-    if (matches.length === 1) return this.sendMediaCard(chatId, matches[0]);
+    if (matches.length === 1)
+      return this.sendMediaCard(chatId, (await this.searchCards(matches))[0]);
     return this.bot.send(chatId, 'Результаты поиска', [...this.titleRows(matches), [menuButton]]);
   }
 
@@ -308,13 +313,37 @@ export class TelegramBotService {
     });
   }
 
-  private async showMediaCard(chatId: string, mediaRef: string) {
-    const result = await this.catalog.resolveMediaRefs([mediaRef]).catch((error: unknown) => {
+  private async searchCards(items: MediaSummaryDto[]) {
+    // Only recheck the grid when search returned artwork from a different provider.
+    const refs = items
+      .filter((item) => {
+        if (!MEDIA_REF_PATTERN.test(item.mediaRef)) return false;
+        const source = item.type === 'anime' ? 'https://shikimori.io/' : 'https://image.tmdb.org/';
+        return items.length === 1 || !item.poster?.url.startsWith(source);
+      })
+      .map((item) => item.mediaRef);
+    if (!refs.length) return items;
+    const cards = await this.resolveCards(refs);
+    return items.map((item) => cards.get(item.mediaRef) ?? item);
+  }
+
+  private async resolveCards(refs: string[]) {
+    const result = await this.catalog.resolveMediaRefs(refs).catch((error: unknown) => {
       if (error instanceof BadRequestException || error instanceof ServiceUnavailableException)
         return null;
       throw error;
     });
-    const item = result?.items[0];
+    const cards = await Promise.all((result?.items ?? []).map((item) => this.cardArtwork(item)));
+    const byRef = new Map(cards.map((item) => [item.mediaRef, item]));
+    for (const { requestIndex, item } of result?.matches ?? []) {
+      const card = byRef.get(item.mediaRef);
+      if (card) byRef.set(refs[requestIndex], card);
+    }
+    return byRef;
+  }
+
+  private async showMediaCard(chatId: string, mediaRef: string) {
+    const item = (await this.resolveCards([mediaRef])).get(mediaRef);
     if (!item) {
       return this.bot.send(chatId, 'Не удалось загрузить карточку. Её можно открыть на сайте.', [
         [{ text: 'Открыть в yaneMedia', style: 'primary', url: this.bot.mediaUrl(mediaRef) }],
@@ -322,7 +351,7 @@ export class TelegramBotService {
       ]);
     }
 
-    return this.sendMediaCard(chatId, await this.cardArtwork(item));
+    return this.sendMediaCard(chatId, item);
   }
 
   private async cardArtwork(item: MediaSummaryDto) {

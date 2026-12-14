@@ -285,13 +285,72 @@ describeDb('Telegram bot with PostgreSQL', () => {
     searchMedia.mockResolvedValueOnce(
       Array.from({ length: 10 }, (_, i) => ({ ...birdman, mediaRef: 'tmdb:' + (i + 1) })),
     );
+    const lookups = resolveMediaRefs.mock.calls.length;
     await query('Матрица');
+    expect(resolveMediaRefs).toHaveBeenCalledTimes(lookups);
     expect(inline.mock.lastCall?.[1]).toHaveLength(10);
     for (const result of inline.mock.lastCall![1])
       expect(result).toMatchObject({ type: 'photo', caption: expect.any(String) });
     await query('card:invalid');
     expect(inline).toHaveBeenLastCalledWith('inline', []);
     inline.mockRestore();
+  });
+
+  it('uses the same anime card for chat, sharing and the inline grid', async () => {
+    const inline = jest.spyOn(api, 'answerInline').mockResolvedValue(undefined);
+    const photo = jest.spyOn(api, 'sendPoster').mockResolvedValue(undefined);
+    const hit = {
+      ...searchItem,
+      type: 'anime',
+      title: 'Дандадан',
+      year: 2024,
+      genres: ['мультфильм'],
+      rating: { value: 8.5, scale: 10 },
+      poster: { url: 'https://image.tmdb.org/t/p/original/test.jpg' },
+    };
+    const card = {
+      ...hit,
+      genres: ['Сёнен', 'Экшен'],
+      rating: { value: 8.4, scale: 10 },
+      poster: { url: '/api/v1/media/assets/poster/' + 'a'.repeat(64) + '.webp' },
+    };
+    const url = 'https://shikimori.io/uploads/poster/animes/57334/example.jpeg';
+    const from = { id: Number(chatId), is_bot: false };
+    const chat = { id: from.id, type: 'private' };
+    try {
+      for (let i = 0; i < 4; i++) {
+        resolveMediaRefs.mockResolvedValueOnce({
+          items: [card],
+          matches: [{ requestIndex: 0, item: card }],
+        });
+        getSummaryByRef.mockResolvedValueOnce({ summary: { ...card, poster: { url } } });
+      }
+      await webhook.webhook(secret, {
+        callback_query: { id: 'select', from, message: { chat }, data: 'card:' + mediaRef },
+      });
+      searchMedia.mockResolvedValueOnce([hit]);
+      await webhook.webhook(secret, { message: { from, chat, text: hit.title } });
+      expect(photo.mock.calls[0]).toEqual(photo.mock.calls[1]);
+      const [, poster, caption] = photo.mock.calls[0];
+      expect(poster).toBe(url);
+      expect(caption).toContain('Аниме · Сёнен · Экшен · ★ 8.4/10');
+      searchMedia.mockResolvedValueOnce([hit]);
+      await webhook.webhook(secret, {
+        inline_query: { id: 'share', query: 'Дандадан (2024)', offset: '' },
+      });
+      expect(inline.mock.lastCall?.[1]).toMatchObject([
+        { thumbnail_url: url, input_message_content: { message_text: caption } },
+      ]);
+      searchMedia.mockResolvedValueOnce([hit, { ...hit, mediaRef: movieRef, type: 'movie' }]);
+      await webhook.webhook(secret, {
+        inline_query: { id: 'grid', query: 'Дандадан', offset: '' },
+      });
+      expect(resolveMediaRefs).toHaveBeenLastCalledWith([mediaRef]);
+      expect(inline.mock.lastCall?.[1][0]).toMatchObject({ photo_url: url, caption });
+    } finally {
+      inline.mockRestore();
+      photo.mockRestore();
+    }
   });
 
   it('authenticates webhook, binds each chat once and scopes commands and delivery to the linked member', async () => {
