@@ -76,7 +76,7 @@ export function KidsPinSettings({
         </p>
         {!hasPassword ? null : action ? (
           <form
-            className="grid content-start gap-3"
+            className="@container grid content-start gap-3"
             onSubmit={async (event) => {
               event.preventDefault();
               if (pending) return;
@@ -102,25 +102,27 @@ export function KidsPinSettings({
               }
             }}
           >
-            {removing ? (
-              <p className="text-sm text-text-secondary">
-                Чтобы снова закрыть замок Kids, потребуется задать новый PIN-код.
-              </p>
-            ) : (
-              <KidsPinInput newPin value={pin} onChange={setPin} disabled={pending} />
-            )}
-            <Input
-              label="Пароль от аккаунта"
-              type="password"
-              autoComplete="current-password"
-              autoFocus={removing}
-              required
-              minLength={8}
-              maxLength={128}
-              value={password}
-              disabled={pending}
-              onChange={(event) => setPassword(event.currentTarget.value)}
-            />
+            <div className="grid gap-3 @lg:grid-cols-2 @lg:items-center">
+              {removing ? (
+                <p className="text-sm text-text-secondary">
+                  Чтобы снова закрыть замок Kids, потребуется задать новый PIN-код.
+                </p>
+              ) : (
+                <KidsPinInput newPin value={pin} onChange={setPin} disabled={pending} />
+              )}
+              <Input
+                label="Пароль от аккаунта"
+                type="password"
+                autoComplete="current-password"
+                autoFocus={removing}
+                required
+                minLength={8}
+                maxLength={128}
+                value={password}
+                disabled={pending}
+                onChange={(event) => setPassword(event.currentTarget.value)}
+              />
+            </div>
             {error && <Feedback tone="error">{error}</Feedback>}
             <div className="flex flex-wrap gap-2">
               <Button

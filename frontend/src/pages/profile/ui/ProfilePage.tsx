@@ -280,7 +280,7 @@ function ProfileAccount({ profile }: { profile: PrivateProfile }) {
   return (
     <section
       aria-labelledby="profile-account-heading"
-      className="grid min-w-0 grid-rows-[auto_1fr] gap-3 rounded-card border border-border bg-surface/40 p-3 sm:p-4 wide:p-5"
+      className="grid min-w-0 content-start gap-3 rounded-card border border-border bg-surface/40 p-3 sm:p-4 wide:p-5"
     >
       <div className="flex items-center justify-between gap-4">
         <h2 id="profile-account-heading" className="text-heading text-text-primary">

@@ -109,6 +109,25 @@ export function TelegramBotSettings({
             </p>
           </div>
         </div>
+        {settings.data.connected && (
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              className={actionLink.subtle}
+              href={settings.data.botUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Открыть бота
+            </a>
+            <Button
+              variant="danger"
+              disabled={change.isPending}
+              onClick={() => change.mutate('disconnect')}
+            >
+              Отключить чат
+            </Button>
+          </div>
+        )}
         {!settings.data.connected &&
           (linkUrl ? (
             <div className="flex items-center gap-1">
@@ -155,43 +174,28 @@ export function TelegramBotSettings({
       {settings.data.connected && (
         <>
           <fieldset className="min-w-0 text-sm text-text-primary" disabled={change.isPending}>
-            <legend className="mb-1">Уведомления в Telegram</legend>
-            <Select
-              aria-label="Уведомления в Telegram"
-              className="w-full"
-              value={settings.data.mode}
-              options={modes}
-              placeholder="Выберите режим"
-              allowEmpty={false}
-              matchMenuWidth
-              onChange={(value) => {
-                const mode = modes.find((option) => option.value === value);
-                if (mode) change.mutate(mode.value);
-              }}
-            />
+            <div className="flex flex-col gap-1 @md:flex-row @md:items-center @md:gap-3">
+              <span>Уведомления в Telegram</span>
+              <Select
+                aria-label="Уведомления в Telegram"
+                className="w-full @md:w-auto @md:flex-1"
+                value={settings.data.mode}
+                options={modes}
+                placeholder="Выберите режим"
+                allowEmpty={false}
+                matchMenuWidth
+                onChange={(value) => {
+                  const mode = modes.find((option) => option.value === value);
+                  if (mode) change.mutate(mode.value);
+                }}
+              />
+            </div>
           </fieldset>
           {!releaseEnabled && settings.data.mode !== 'off' && (
             <p className="text-sm text-text-secondary">
               Включите уведомления о релизах из избранного выше.
             </p>
           )}
-          <div className="flex flex-wrap items-center gap-2">
-            <a
-              className={actionLink.subtle}
-              href={settings.data.botUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Открыть бота
-            </a>
-            <Button
-              variant="danger"
-              disabled={change.isPending}
-              onClick={() => change.mutate('disconnect')}
-            >
-              Отключить чат
-            </Button>
-          </div>
         </>
       )}
       {change.isError && (
