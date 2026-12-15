@@ -1,0 +1,190 @@
+import type { INestApplication } from '@nestjs/common';
+import { SESSION_COOKIE_NAME } from '../../src/auth/session-cookie';
+import { FriendsService } from '../../src/friends/friends.service';
+
+type Account = { id: string; token: string };
+
+export function roomTests(
+  app: () => INestApplication,
+  [a, b, c]: Account[],
+  act: (actor: Account, target: Account, action: string) => Promise<number>,
+) {
+  let base: string;
+  let room: string;
+  const movie = { mediaRef: 'imdb:tt1234567', episode: null, control: 'owner' };
+  const play = { action: 'play', positionSeconds: 12.5 };
+
+  async function request(actor: Account, path: string, body?: unknown) {
+    return fetch(base + path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: {
+        cookie: SESSION_COOKIE_NAME + '=' + actor.token,
+        'x-yanemedia-csrf': '1',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+  }
+  async function post(actor: Account, action: string, body: unknown = {}, status = 200) {
+    const response = await request(actor, room + '/' + action, body);
+    expect(response.status).toBe(status);
+    if (status === 200) return response.json() as Promise<unknown>;
+  }
+  async function create(body: object = movie) {
+    const response = await request(a, '', { ...body, ownerId: b.id, members: [b.id] });
+    expect(response.status).toBe(201);
+    const state = (await response.json()) as { id: string };
+    room = '/' + state.id;
+    expect(state).toMatchObject({ ownerId: a.id, members: [a.id], ...body });
+  }
+  async function invite(user: Account) {
+    expect(await act(a, user, 'request')).toBe(204);
+    expect(await act(user, a, 'accept')).toBe(204);
+    const { invitationId } = (await post(a, 'invite', { userId: user.id })) as {
+      invitationId: string;
+    };
+    return { invitationId };
+  }
+  beforeEach(async () => {
+    base = (await app().getUrl()) + '/rooms';
+    room = '';
+  });
+  afterEach(async () => {
+    jest.restoreAllMocks();
+    if (room) await request(a, room + '/end', {});
+  });
+
+  it('requires session, CSRF, valid content and explicit control', async () => {
+    expect((await fetch(base, { method: 'POST' })).status).toBe(401);
+    expect(
+      (
+        await fetch(base, {
+          method: 'POST',
+          headers: { cookie: SESSION_COOKIE_NAME + '=' + a.token },
+        })
+      ).status,
+    ).toBe(403);
+    for (const bad of [
+      { mediaRef: 'bad' },
+      { episode: [] },
+      { episode: { episodeNumber: -1 } },
+      { control: 'admin' },
+    ])
+      expect((await request(a, '', { ...movie, ...bad })).status).toBe(400);
+    await create({ ...movie, episode: { seasonNumber: 1, episodeNumber: 2 } });
+    expect((await request(a, '', movie)).status).toBe(409);
+  });
+
+  it('binds one invitation to one friend and hides state and commands from outsiders', async () => {
+    await create();
+    await post(a, 'invite', { userId: b.id }, 403);
+    const ticket = await invite(b);
+    expect(await post(a, 'invite', { userId: b.id })).toMatchObject(ticket);
+    expect((await request(c, room)).status).toBe(404);
+    await post(c, 'join', ticket, 404);
+    await post(c, 'playback', play, 404);
+    await post(c, 'control', { control: 'all' }, 404);
+    for (const action of ['reconnect', 'leave', 'end']) await post(c, action, {}, 404);
+    expect(await post(b, 'join', ticket)).toMatchObject({ members: [a.id, b.id] });
+    expect(JSON.stringify(await (await request(b, room)).json())).not.toContain(
+      ticket.invitationId,
+    );
+    await post(b, 'leave', {}, 204);
+    await post(b, 'join', ticket, 404);
+    await post(b, 'reconnect', {}, 404);
+    await post(b, 'playback', play, 404);
+  });
+
+  it('restricts administration to the owner even under shared control', async () => {
+    await create();
+    await post(b, 'join', await invite(b));
+    await post(b, 'control', { control: 'all' }, 403);
+    await post(b, 'playback', { ...play, control: 'all', ownerId: b.id }, 403);
+    await post(a, 'control', { control: 'all' });
+    await post(b, 'end', {}, 403);
+    await post(b, 'invite', { userId: c.id }, 403);
+    await post(b, 'control', { control: 'owner' }, 403);
+    await post(b, 'playback', { ...play, action: 'end' }, 400);
+    await post(b, 'playback', play);
+    await post(b, 'playback', { action: 'seek', positionSeconds: 47 });
+    expect(await post(a, 'reconnect')).toMatchObject({
+      playback: { playing: true, positionSeconds: 47 },
+    });
+    await post(a, 'control', { control: 'owner' });
+    await post(b, 'playback', play, 403);
+    await post(a, 'playback', { ...play, action: 'pause' });
+    expect(await post(b, 'reconnect')).toMatchObject({ playback: { playing: false } });
+  });
+
+  it('ends immediately and invalidates outstanding invites and commands', async () => {
+    await create({ ...movie, control: 'all' });
+    await post(b, 'join', await invite(b));
+    const ticket = await invite(c);
+    await post(a, 'end', {}, 204);
+    await post(c, 'join', ticket, 404);
+    await post(b, 'playback', play, 404);
+    await post(a, 'reconnect', {}, 404);
+    expect((await request(b, room)).status).toBe(404);
+  });
+
+  it('only the owner renews the deadline and cannot revive an expired room', async () => {
+    const start = Date.now();
+    const now = jest.spyOn(Date, 'now').mockReturnValue(start);
+    await create();
+    await post(b, 'join', await invite(b));
+    now.mockReturnValue(start + 59000);
+    await post(a, 'reconnect');
+    now.mockReturnValue(start + 118000);
+    await post(b, 'reconnect');
+    now.mockReturnValue(start + 119000);
+    await post(a, 'reconnect', {}, 404);
+    expect((await request(b, room)).status).toBe(404);
+  });
+
+  it('evicts blocked guests in either direction and prevents readmission', async () => {
+    await create({ ...movie, control: 'all' });
+    await post(b, 'join', await invite(b));
+    await post(c, 'join', await invite(c));
+    expect(await act(b, c, 'block')).toBe(204);
+    await post(c, 'playback', play, 404);
+    await post(a, 'invite', { userId: c.id }, 403);
+    expect(await act(b, a, 'block')).toBe(204);
+    await post(b, 'reconnect', {}, 404);
+    expect(await post(a, 'reconnect')).toMatchObject({ members: [a.id] });
+    await post(a, 'leave', {}, 204);
+    expect((await request(a, room)).status).toBe(404);
+  });
+
+  it('invalidates pending invites even after restoring friendship', async () => {
+    await create();
+    const ticket = await invite(b);
+    await act(a, b, 'remove');
+    const next = await invite(b);
+    await post(b, 'join', ticket, 404);
+    await post(b, 'join', next);
+    await act(a, b, 'block');
+    expect((await request(b, room)).status).toBe(404);
+  });
+
+  it('expires an unused ticket even if the owner keeps the room alive', async () => {
+    const start = Date.now();
+    const now = jest.spyOn(Date, 'now').mockReturnValue(start);
+    await create();
+    const ticket = await invite(b);
+    for (let seconds = 50; seconds <= 600; seconds += 50) {
+      now.mockReturnValue(start + seconds * 1000);
+      await post(a, 'reconnect');
+    }
+    await post(b, 'join', ticket, 404);
+  });
+
+  it('rechecks closure after asynchronous admission checks', async () => {
+    await create();
+    const ticket = await invite(b);
+    jest.spyOn(app().get(FriendsService), 'canInvite').mockImplementationOnce(async () => {
+      await post(a, 'end', {}, 204);
+      return true;
+    });
+    await post(b, 'join', ticket, 404);
+  });
+}

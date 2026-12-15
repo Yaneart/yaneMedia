@@ -13,6 +13,7 @@ import { generateToken, hashToken } from '../../src/auth/token';
 import { DatabaseService } from '../../src/database/database.service';
 import { FriendsService } from '../../src/friends/friends.service';
 import { users } from '../../src/users/entities/user.entity';
+import { roomTests } from './rooms';
 
 // Run against a migrated disposable database with FRIENDS_TEST_DATABASE_URL.
 const url = process.env.FRIENDS_TEST_DATABASE_URL;
@@ -26,10 +27,10 @@ const url = process.env.FRIENDS_TEST_DATABASE_URL;
   type Account = { id: string; token: string };
 
   beforeAll(async () => {
-    const { FriendsModule } = jest.requireActual<typeof import('../../src/friends/friends.module')>(
-      '../../src/friends/friends.module',
+    const { RoomsModule } = jest.requireActual<typeof import('../../src/rooms/rooms.module')>(
+      '../../src/rooms/rooms.module',
     );
-    const module = await Test.createTestingModule({ imports: [FriendsModule] })
+    const module = await Test.createTestingModule({ imports: [RoomsModule] })
       .overrideProvider(DatabaseService)
       .useValue(new DatabaseService(new ConfigService({ DATABASE_URL: url })))
       .compile();
@@ -37,9 +38,7 @@ const url = process.env.FRIENDS_TEST_DATABASE_URL;
     friends = module.get(FriendsService);
     app = module.createNestApplication();
     app.use(cookieParser());
-    app.useGlobalPipes(
-      new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }),
-    );
+    app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true }));
     await app.listen(0, '127.0.0.1');
     base = (await app.getUrl()) + '/friends';
   });
@@ -81,6 +80,8 @@ const url = process.env.FRIENDS_TEST_DATABASE_URL;
     });
     return res.status;
   }
+  describe('Private rooms', () => roomTests(() => app, accounts, act));
+
   async function list(actor: Account) {
     const res = await fetch(base, { headers: { cookie: cookie(actor) } });
     expect(res.status).toBe(200);

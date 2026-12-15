@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { EventEmitter } from 'node:events';
 import { DatabaseService } from '../database/database.service';
 import { users } from '../users/entities/user.entity';
 import { FriendsSocket } from './friends.socket';
@@ -26,6 +27,8 @@ function between(first: string, second: string) {
 
 @Injectable()
 export class FriendsService {
+  readonly accessRevoked = new EventEmitter<{ pair: [string, string, 'block' | 'remove'] }>();
+
   constructor(
     private readonly database: DatabaseService,
     private readonly live: FriendsSocket,
@@ -145,6 +148,20 @@ export class FriendsService {
     return !!friend;
   }
 
+  async hasBlockWith(id: string, members: string[]) {
+    const [block] = await this.database.db
+      .select({ id: b.blockerId })
+      .from(b)
+      .where(
+        or(
+          and(eq(b.blockerId, id), inArray(b.blockedId, members)),
+          and(eq(b.blockedId, id), inArray(b.blockerId, members)),
+        ),
+      )
+      .limit(1);
+    return !!block;
+  }
+
   async change(
     id: string,
     target: string,
@@ -210,6 +227,8 @@ export class FriendsService {
               .where(action === 'remove' ? and(pair, isNotNull(f.acceptedAt)) : pending);
       if (!result.rowCount) throw new NotFoundException('Заявка или дружба не найдена');
     });
+    if (action === 'block' || action === 'remove')
+      this.accessRevoked.emit('pair', id, target, action);
     this.live.notify(id);
     this.live.notify(target);
   }
