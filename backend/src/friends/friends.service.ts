@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
 import { users } from '../users/entities/user.entity';
 import { friendships as f, userBlocks as b } from './friendship.entity';
@@ -28,11 +28,18 @@ export class FriendsService {
   constructor(private readonly database: DatabaseService) {}
 
   async list(id: string) {
-    const rows = await this.database.db
+    return { relationships: await this.relationships(id) };
+  }
+
+  private relationships(id: string) {
+    return this.database.db
       .select({
-        userId: sql<string>`case when ${f.requesterId} = ${id} then ${f.recipientId} else ${f.requesterId} end`,
+        userId:
+          sql<string>`case when ${f.requesterId} = ${id} then ${f.recipientId} else ${f.requesterId} end`.as(
+            'peer_id',
+          ),
         status: sql<string>`case when ${f.acceptedAt} is not null then 'friends'
-        when ${f.requesterId} = ${id} then 'outgoing' else 'incoming' end`,
+        when ${f.requesterId} = ${id} then 'outgoing' else 'incoming' end`.as('status'),
       })
       .from(f)
       .where(or(eq(f.requesterId, id), eq(f.recipientId, id)))
@@ -45,7 +52,30 @@ export class FriendsService {
           .from(b)
           .where(eq(b.blockerId, id)),
       );
-    return { relationships: rows };
+  }
+
+  async directory(id: string, handles?: string[]) {
+    const links = this.relationships(id).as('links');
+    const rows = await this.database.db
+      .select({
+        userId: users.id,
+        handle: users.handle,
+        displayName: users.displayName,
+        avatarAssetId: users.avatarAssetId,
+        isAdmin: sql<boolean>`${users.role} = 'admin'`,
+        status: sql<string>`coalesce(${links.status}, case when ${b.blockerId} is null then 'none' else 'unavailable' end)`,
+      })
+      .from(users)
+      .leftJoin(links, eq(links.userId, users.id))
+      .leftJoin(b, and(eq(b.blockerId, users.id), eq(b.blockedId, id)))
+      .where(
+        handles ? and(ne(users.id, id), inArray(users.handle, handles)) : isNotNull(links.userId),
+      )
+      .orderBy(users.displayName, users.handle);
+    return rows.map(({ avatarAssetId, ...person }) => ({
+      ...person,
+      avatarUrl: avatarAssetId ? `/api/v1/profile-assets/avatar_${avatarAssetId}.webp` : null,
+    }));
   }
 
   async canInvite(id: string, target: string): Promise<boolean> {

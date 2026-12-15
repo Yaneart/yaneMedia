@@ -20,7 +20,7 @@ import type {
   PublicProfileDto,
 } from './profileDto';
 
-function mapAvatarUrl(url: string | null): string | null {
+export function mapAvatarUrl(url: string | null): string | null {
   return url?.startsWith('/') ? new URL(url, API_BASE_URL).toString() : url;
 }
 

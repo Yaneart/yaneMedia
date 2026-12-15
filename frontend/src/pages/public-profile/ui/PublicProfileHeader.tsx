@@ -4,6 +4,9 @@ import { Link } from 'react-router';
 import { routePaths } from '@/app/router/routes';
 import type { PublicProfile } from '@/entities/profile';
 import { ProfileHeader } from '@/entities/profile/ui/ProfileHeader';
+import { FriendActions } from '@/features/friends/FriendActions';
+import { useFriends } from '@/features/friends/useFriends';
+import { Button } from '@/shared';
 import { CommentIcon, FavoriteIcon, ProfileIcon, StarIcon, type IconProps } from '@/shared';
 import { getProfileInitial } from '@/pages/profile/model/profilePresentation';
 import { formatProfileJoinedAt } from '../model/publicProfilePresentation';
@@ -35,6 +38,8 @@ function Count({
 }
 
 export function PublicProfileHeader({ profile, isOwner }: PublicProfileHeaderProps) {
+  const friends = useFriends(isOwner ? [] : [profile.handle]);
+  const person = friends.data?.[0];
   const counts = [
     { count: profile.counts.reviews, label: 'Рецензии', icon: ProfileIcon },
     { count: profile.counts.comments, label: 'Комментарии', icon: CommentIcon },
@@ -52,7 +57,7 @@ export function PublicProfileHeader({ profile, isOwner }: PublicProfileHeaderPro
       initial={getProfileInitial(profile.displayName, profile.handle)}
       detail={formatProfileJoinedAt(profile.joinedAt)}
       actions={
-        isOwner && (
+        isOwner ? (
           <Link
             to={`${routePaths.profile}?edit=profile`}
             className="inline-flex min-h-11 items-center justify-center gap-2 rounded-control border border-context-border bg-surface px-3 text-sm font-semibold text-text-primary hover:bg-watermark/15 focus-visible:outline-2 focus-visible:outline-action"
@@ -60,7 +65,13 @@ export function PublicProfileHeader({ profile, isOwner }: PublicProfileHeaderPro
             <ProfileIcon aria-hidden="true" className="size-4 text-accent-text" />
             Редактировать
           </Link>
-        )
+        ) : person ? (
+          <FriendActions key={person.userId + person.status} person={person} inProfile />
+        ) : friends.isError ? (
+          <Button variant="subtle" onClick={() => void friends.refetch()}>
+            Повторить загрузку друзей
+          </Button>
+        ) : null
       }
     >
       <dl

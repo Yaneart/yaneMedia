@@ -7,6 +7,7 @@ import { loadPublicProfilePage } from '@/app/router/socialRouteLoaders';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import type { PrivateProfile } from '@/entities/profile';
 import { ProfileHeader } from '@/entities/profile/ui/ProfileHeader';
+import { FriendsPanel } from './FriendsPanel';
 import { TelegramButton } from '@/features/auth-form';
 import { privateProfileQueryOptions, profileSettingsQueryOptions } from '@/features/social-data';
 import {
@@ -175,9 +176,38 @@ function PrivateProfileView({
     setSearch(next, { replace: true, preventScrollReset: true });
   }
   useRestoreSocialAction('profile', () => headingRef.current?.focus());
+  const friendsOpen = search.get('tab') === 'friends';
 
+  const tabs = (
+    <nav
+      aria-label="Вкладки профиля"
+      className="flex w-fit gap-1 rounded-full border border-context-border bg-surface-elevated p-1"
+    >
+      {[
+        { label: 'Профиль', to: routePaths.profile, active: !friendsOpen },
+        { label: 'Друзья', to: '?tab=friends', active: friendsOpen },
+      ].map(({ label, to, active }) => (
+        <Link
+          key={label}
+          to={to}
+          aria-current={active ? 'page' : undefined}
+          className="inline-flex min-h-10 items-center rounded-full px-4 text-sm font-semibold text-text-secondary hover:bg-watermark/10 focus-visible:outline-2 focus-visible:outline-action aria-[current=page]:bg-action aria-[current=page]:text-action-text"
+        >
+          {label}
+        </Link>
+      ))}
+    </nav>
+  );
+  if (friendsOpen)
+    return (
+      <AccountSurface>
+        {tabs}
+        <FriendsPanel />
+      </AccountSurface>
+    );
   return (
     <AccountSurface>
+      {tabs}
       <ProfileHeader
         compact={editing}
         profile={profile}

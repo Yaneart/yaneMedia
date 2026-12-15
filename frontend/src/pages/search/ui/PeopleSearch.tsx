@@ -1,14 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router';
-import { createPublicProfilePath } from '@/app/router/routes';
+import { useSearchParams } from 'react-router';
+import { PeopleCards } from '@/features/friends/PeopleCards';
+import { useFriends } from '@/features/friends/useFriends';
 import {
   ProfileSearchField,
   searchPublicProfiles,
-  AdminHeart,
   useProfileSearchDraft,
 } from '@/entities/profile';
-import { ArrowRightIcon, EmptyState, ErrorState, LoadingState, ProfileIcon } from '@/shared';
+import { Button, Feedback, EmptyState, ErrorState, LoadingState, ProfileIcon } from '@/shared';
 import { SearchHeader } from './SearchHeader';
 
 export function PeopleSearch({ tabs }: { tabs: ReactNode }) {
@@ -25,6 +25,7 @@ export function PeopleSearch({ tabs }: { tabs: ReactNode }) {
   const loading = isSearchDraftPending || (valid && query.isPending && !query.isPaused);
   const profiles = valid && !isSearchDraftPending ? query.data : undefined;
 
+  const friends = useFriends(profiles?.map((p) => p.handle) ?? []);
   return (
     <section className="space-y-4 sm:space-y-6">
       <SearchHeader
@@ -78,42 +79,19 @@ export function PeopleSearch({ tabs }: { tabs: ReactNode }) {
             </p>
           </div>
 
-          <ul className="grid gap-2 sm:grid-cols-2 sm:gap-3 xl:grid-cols-3">
-            {profiles.map((profile) => (
-              <li key={profile.handle} className="min-w-0">
-                <Link
-                  to={createPublicProfilePath(profile.handle)}
-                  className="group flex h-full items-center gap-3 rounded-card border border-context-border bg-surface-elevated p-3 transition-colors hover:border-action/50 hover:bg-watermark/10 focus-visible:outline-2 focus-visible:outline-action motion-reduce:transition-none sm:p-4"
-                >
-                  <span className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-full bg-watermark/15 text-accent-text ring-1 ring-context-border sm:size-12">
-                    {profile.avatarUrl ? (
-                      <img
-                        src={profile.avatarUrl}
-                        alt=""
-                        loading="lazy"
-                        className="size-full object-cover"
-                      />
-                    ) : (
-                      <ProfileIcon aria-hidden="true" className="size-5" />
-                    )}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-semibold wrap-anywhere text-text-primary">
-                      {profile.displayName}
-                      <AdminHeart isAdmin={profile.isAdmin} />
-                    </span>
-                    <span className="mt-0.5 block text-caption wrap-anywhere text-text-secondary">
-                      @{profile.handle}
-                    </span>
-                  </span>
-                  <ArrowRightIcon
-                    aria-hidden="true"
-                    className="size-4 shrink-0 text-text-secondary group-hover:text-accent-text group-focus-visible:text-accent-text"
-                  />
-                </Link>
-              </li>
-            ))}
-          </ul>
+          {friends.isError && (
+            <Feedback
+              tone="error"
+              actions={
+                <Button size="small" variant="subtle" onClick={() => void friends.refetch()}>
+                  Повторить
+                </Button>
+              }
+            >
+              Не удалось загрузить действия с друзьями.
+            </Feedback>
+          )}
+          <PeopleCards profiles={profiles} actions={friends.data} />
         </div>
       )}
     </section>

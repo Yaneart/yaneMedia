@@ -4,12 +4,10 @@ import { Test } from '@nestjs/testing';
 import cookieParser from 'cookie-parser';
 import { inArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { AuthRepository } from '../../src/auth/auth.repository';
 import { sessions } from '../../src/auth/entities/session.entity';
 import { SESSION_COOKIE_NAME } from '../../src/auth/session-cookie';
 import { generateToken, hashToken } from '../../src/auth/token';
 import { DatabaseService } from '../../src/database/database.service';
-import { FriendsController } from '../../src/friends/friends.controller';
 import { FriendsService } from '../../src/friends/friends.service';
 import { users } from '../../src/users/entities/user.entity';
 
@@ -25,18 +23,13 @@ const url = process.env.FRIENDS_TEST_DATABASE_URL;
   type Account = { id: string; token: string };
 
   beforeAll(async () => {
-    const module = await Test.createTestingModule({
-      controllers: [FriendsController],
-      providers: [
-        DatabaseService,
-        AuthRepository,
-        FriendsService,
-        {
-          provide: ConfigService,
-          useValue: new ConfigService({ DATABASE_URL: url, FRONTEND_ORIGIN: 'http://localhost' }),
-        },
-      ],
-    }).compile();
+    const { FriendsModule } = jest.requireActual<typeof import('../../src/friends/friends.module')>(
+      '../../src/friends/friends.module',
+    );
+    const module = await Test.createTestingModule({ imports: [FriendsModule] })
+      .overrideProvider(DatabaseService)
+      .useValue(new DatabaseService(new ConfigService({ DATABASE_URL: url })))
+      .compile();
     db = module.get(DatabaseService);
     friends = module.get(FriendsService);
     app = module.createNestApplication();
@@ -90,6 +83,38 @@ const url = process.env.FRIENDS_TEST_DATABASE_URL;
     expect(res.status).toBe(200);
     return ((await res.json()) as { relationships: unknown[] }).relationships;
   }
+
+  it('scopes the directory to the viewer and exposes only public card fields', async () => {
+    const handle = (user: Account) => 'wp_' + user.id.slice(0, 8);
+    const directory = async (actor: Account, targets: Account[] = []) => {
+      const query = targets.length ? '?handles=' + targets.map(handle).join(',') : '';
+      const res = await fetch(base + '/directory' + query, { headers: { cookie: cookie(actor) } });
+      expect(res.status).toBe(200);
+      return res.json() as Promise<unknown>;
+    };
+    expect((await fetch(base + '/directory')).status).toBe(401);
+    expect(
+      (await fetch(base + '/directory?handles=*', { headers: { cookie: cookie(a) } })).status,
+    ).toBe(400);
+    const card = {
+      userId: b.id,
+      handle: handle(b),
+      displayName: 'Test',
+      isAdmin: false,
+      avatarUrl: null,
+    };
+    expect(await directory(a, [a, b])).toEqual([{ ...card, status: 'none' }]);
+    await act(a, b, 'request');
+    expect(await directory(a)).toEqual([{ ...card, status: 'outgoing' }]);
+    expect(await directory(b, [a])).toMatchObject([{ status: 'incoming' }]);
+    expect(await directory(c)).toEqual([]);
+    await act(b, a, 'accept');
+    expect(await directory(a)).toEqual([{ ...card, status: 'friends' }]);
+    await act(a, b, 'block');
+    expect(await directory(a)).toEqual([{ ...card, status: 'blocked' }]);
+    expect(await directory(b)).toEqual([]);
+    expect(await directory(b, [a])).toMatchObject([{ status: 'unavailable' }]);
+  });
 
   it('requires a session, CSRF and a valid distinct target', async () => {
     expect((await fetch(base)).status).toBe(401);
