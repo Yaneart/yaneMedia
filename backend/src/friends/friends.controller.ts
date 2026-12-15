@@ -1,5 +1,5 @@
-import { Controller, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
-import { IsIn, IsOptional, IsUUID, Matches } from 'class-validator';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { IsArray, IsBoolean, IsIn, IsOptional, IsUUID, Matches } from 'class-validator';
 import type { AuthenticatedUser } from '../auth/auth-request';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { CsrfGuard } from '../auth/guards/csrf.guard';
@@ -10,6 +10,23 @@ class DirectoryQuery {
   @IsOptional()
   @Matches(/^[a-z0-9_]{3,30}(,[a-z0-9_]{3,30}){0,19}$/)
   handles?: string;
+}
+
+class VisibilityBody {
+  @IsBoolean()
+  visible!: boolean;
+}
+
+class ReadBody {
+  @IsArray()
+  @IsUUID('4', { each: true })
+  ids!: string[];
+}
+
+class ActionQuery {
+  @IsOptional()
+  @IsUUID()
+  notificationId?: string;
 }
 
 class FriendActionParams {
@@ -35,9 +52,35 @@ export class FriendsController {
     return this.friends.directory(user.id, query.handles?.split(','));
   }
 
+  @Get('inbox')
+  inbox(@CurrentUser() user: AuthenticatedUser) {
+    return this.friends.inbox(user.id);
+  }
+
+  @Post('visibility')
+  @HttpCode(204)
+  visibility(@CurrentUser() user: AuthenticatedUser, @Body() body: VisibilityBody) {
+    return this.friends.visibility(user.id, body.visible);
+  }
+
+  @Post('read')
+  @HttpCode(204)
+  read(@CurrentUser() user: AuthenticatedUser, @Body() body: ReadBody) {
+    return this.friends.read(user.id, body.ids);
+  }
+
   @Post(':userId/:action')
   @HttpCode(204)
-  change(@CurrentUser() user: AuthenticatedUser, @Param() params: FriendActionParams) {
-    return this.friends.change(user.id, params.userId.toLowerCase(), params.action);
+  change(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param() params: FriendActionParams,
+    @Query() query: ActionQuery,
+  ) {
+    return this.friends.change(
+      user.id,
+      params.userId.toLowerCase(),
+      params.action,
+      query.notificationId,
+    );
   }
 }

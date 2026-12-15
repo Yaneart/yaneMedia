@@ -24,6 +24,19 @@ export function FriendActions({
   const isFriend = status === 'friends';
   return (
     <div className="min-w-0 space-y-2">
+      {isFriend && person.online !== undefined && (
+        <span className="flex items-center gap-1.5 text-caption text-text-secondary">
+          <span
+            aria-hidden="true"
+            className={
+              person.online
+                ? 'size-2 rounded-full bg-success'
+                : 'size-2 rounded-full bg-text-secondary/50'
+            }
+          />
+          {person.online ? 'В сети' : 'Не в сети'}
+        </span>
+      )}
       <fieldset
         aria-label={`Дружба с @${handle}`}
         disabled={mutation.isPending}

@@ -3,12 +3,13 @@ import { AuthModule } from '../auth/auth.module';
 import { AppConfigModule } from '../config/config.module';
 import { DatabaseModule } from '../database/database.module';
 import { FriendsController } from './friends.controller';
+import { FriendsSocket } from './friends.socket';
 import { FriendsService } from './friends.service';
 
 @Module({
   imports: [AuthModule, AppConfigModule, DatabaseModule],
   controllers: [FriendsController],
-  providers: [FriendsService],
+  providers: [FriendsService, FriendsSocket],
   exports: [FriendsService],
 })
 export class FriendsModule {}

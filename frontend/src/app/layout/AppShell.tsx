@@ -23,6 +23,7 @@ import { SupportDialog, type SupportSource } from './support/SupportDialog';
 import { SupportCard } from './support/SupportCard';
 import { shouldShowSupport } from './support/supportStorage';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
+import { useFriendInbox, useFriendsLive } from '@/features/friends/useFriends';
 import { ReleaseNotificationBell } from '@/features/release-notifications/ReleaseNotificationBell';
 import { ReleaseNotificationsPanel } from '@/features/release-notifications/ReleaseNotificationsPanel';
 import { useReleaseInbox } from '@/features/release-notifications/useReleaseInbox';
@@ -61,19 +62,24 @@ export function AppShell() {
   const { state: auth } = useAuth();
   const accountKey = auth.status === 'authenticated' ? getAuthAccountKey(auth.user) : '';
   const inbox = useReleaseInbox(accountKey);
+  useFriendsLive(accountKey);
+  const friends = useFriendInbox();
+  const unreadFriends = friends.data?.items.filter((item) => !item.read) ?? [];
   const [notificationsAccount, setNotificationsAccount] = useState('');
   if (notificationsAccount && notificationsAccount !== accountKey) setNotificationsAccount('');
   const notificationsOpen = Boolean(accountKey && notificationsAccount === accountKey);
   const firstInboxPage = inbox.data?.pages[0];
   const latestDelivery = firstInboxPage?.latestDelivery;
   const bellProps = {
-    count: firstInboxPage?.unreadCount ?? 0,
-    latestId: latestDelivery
-      ? `${latestDelivery.id}/${latestDelivery.createdAt}`
-      : firstInboxPage && null,
+    count: (firstInboxPage?.unreadCount ?? 0) + unreadFriends.length,
+    latestId:
+      latestDelivery || unreadFriends.length
+        ? [latestDelivery?.id, latestDelivery?.createdAt, unreadFriends[0]?.id].join('/')
+        : firstInboxPage && null,
     expanded: notificationsOpen,
     onClick: () => {
       setNotificationsAccount(accountKey);
+      if (friends.isStale) void friends.refetch();
       if (inbox.isStale) void inbox.refetch();
     },
   };
@@ -118,6 +124,7 @@ export function AppShell() {
         <ReleaseNotificationsPanel
           key={accountKey}
           inbox={inbox}
+          friends={friends}
           open={notificationsOpen}
           onClose={() => setNotificationsAccount('')}
         />

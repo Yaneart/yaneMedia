@@ -1,9 +1,12 @@
-﻿import { type INestApplication, ValidationPipe } from '@nestjs/common';
+import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import cookieParser from 'cookie-parser';
 import { inArray } from 'drizzle-orm';
+import { once } from 'node:events';
+import { WebSocket } from 'ws';
 import { randomUUID } from 'node:crypto';
+import { AuthRepository } from '../../src/auth/auth.repository';
 import { sessions } from '../../src/auth/entities/session.entity';
 import { SESSION_COOKIE_NAME } from '../../src/auth/session-cookie';
 import { generateToken, hashToken } from '../../src/auth/token';
@@ -109,7 +112,7 @@ const url = process.env.FRIENDS_TEST_DATABASE_URL;
     expect(await directory(b, [a])).toMatchObject([{ status: 'incoming' }]);
     expect(await directory(c)).toEqual([]);
     await act(b, a, 'accept');
-    expect(await directory(a)).toEqual([{ ...card, status: 'friends' }]);
+    expect(await directory(a)).toEqual([{ ...card, status: 'friends', online: false }]);
     await act(a, b, 'block');
     expect(await directory(a)).toEqual([{ ...card, status: 'blocked' }]);
     expect(await directory(b)).toEqual([]);
@@ -185,6 +188,86 @@ const url = process.env.FRIENDS_TEST_DATABASE_URL;
     expect(await act(b, a, 'block')).toBe(204);
     expect(await act(b, a, 'accept')).toBe(404);
   });
+  async function post(actor: Account, path: string, body: object) {
+    return fetch(base + '/' + path, {
+      method: 'POST',
+      headers: {
+        cookie: cookie(actor),
+        'content-type': 'application/json',
+        'x-yanemedia-csrf': '1',
+      },
+      body: JSON.stringify(body),
+    });
+  }
+
+  it('binds decisions and read receipts to one delivery and recipient', async () => {
+    await act(a, b, 'request');
+    const [first] = (await friends.inbox(b.id)).items;
+    expect(first).toMatchObject({ userId: a.id, read: false, acceptedAt: null });
+    expect((await post(c, 'read', { ids: [first.id] })).status).toBe(204);
+    expect((await friends.inbox(b.id)).items[0].read).toBe(false);
+    await post(b, 'read', { ids: [first.id] });
+    expect((await friends.inbox(b.id)).items[0].read).toBe(true);
+    await act(a, b, 'cancel');
+    expect((await friends.inbox(b.id)).items).toEqual([]);
+    await act(a, b, 'request');
+    expect(await act(b, a, 'accept?notificationId=' + first.id)).toBe(404);
+    const [next] = (await friends.inbox(b.id)).items;
+    const accept = 'accept?notificationId=' + next.id;
+    expect(await act(b, a, accept)).toBe(204);
+    expect(await act(b, a, accept)).toBe(404);
+    expect((await friends.inbox(b.id)).items).toEqual([]);
+    const [accepted] = (await friends.inbox(a.id)).items;
+    expect(accepted.acceptedAt).toBeInstanceOf(Date);
+    expect(accepted.id).not.toBe(next.id);
+    await act(b, a, 'block');
+    expect((await friends.inbox(a.id)).items).toEqual([]);
+  });
+
+  const connect = (
+    account: Account,
+    origin = app.get(ConfigService).getOrThrow<string>('FRONTEND_ORIGIN'),
+  ) =>
+    new WebSocket(base.replace('http', 'ws').replace('/friends', '/api/v1/friends/live'), {
+      origin,
+      headers: { cookie: cookie(account) },
+    });
+
+  it('rejects invalid origin and absent sessions', async () => {
+    await expect(once(connect(a, 'https://other.example'), 'open')).rejects.toThrow('403');
+    await expect(once(connect({ ...a, token: generateToken() }), 'open')).rejects.toThrow('401');
+  });
+
+  it('limits presence to friends, respects privacy and revokes all tabs of the logged out session', async () => {
+    const tab = connect(a),
+      other = connect(a),
+      viewer = connect(b);
+    await Promise.all([tab, other, viewer].map((socket) => once(socket, 'open')));
+    try {
+      const changed = once(viewer, 'message');
+      await act(a, b, 'request');
+      await changed;
+      expect((await friends.directory(b.id))[0]).not.toHaveProperty('online');
+      await act(b, a, 'accept');
+      expect((await friends.directory(b.id))[0].online).toBe(true);
+      const closed = once(tab, 'close');
+      tab.close();
+      await closed;
+      expect((await friends.directory(b.id))[0].online).toBe(true);
+      expect((await post(a, 'visibility', { visible: false })).status).toBe(204);
+      expect((await friends.directory(b.id))[0]).not.toHaveProperty('online');
+      await post(a, 'visibility', { visible: true });
+      expect((await friends.directory(b.id))[0].online).toBe(true);
+      const revoked = once(other, 'close');
+      await app.get(AuthRepository).deleteByTokenHash(hashToken(a.token));
+      expect((await revoked)[0]).toBe(4001);
+      expect((await friends.directory(b.id))[0].online).toBe(false);
+    } finally {
+      for (const socket of [tab, other, viewer]) socket.terminate();
+      await app.get(AuthRepository).deleteByTokenHash(hashToken(b.token));
+    }
+  });
+
   it('cannot race a block with a request', async () => {
     const [, block] = await Promise.all([act(a, b, 'request'), act(b, a, 'block')]);
     expect(block).toBe(204);

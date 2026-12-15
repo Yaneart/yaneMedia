@@ -1,10 +1,12 @@
+import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getAuthAccountKey, useAuth } from '@/entities/auth';
+import { getAuthAccountKey, me, useAuth } from '@/entities/auth';
 import { mapAvatarUrl, type ProfileSearchResult } from '@/entities/profile/api/profileApi';
-import { apiRequest } from '@/shared/api';
+import { apiRequest, createApiUrl } from '@/shared/api';
 
 export type Person = ProfileSearchResult & {
   userId: string;
+  online?: boolean;
   status: 'friends' | 'incoming' | 'outgoing' | 'blocked' | 'none' | 'unavailable';
 };
 export type FriendAction =
@@ -27,7 +29,6 @@ export function useFriends(handles?: string[]) {
     enabled: !!key[1] && filter !== '',
     staleTime: 0,
     refetchOnWindowFocus: 'always',
-    refetchInterval: 30000,
     queryFn: async ({ signal }) => {
       const path = filter
         ? '/friends/directory?' + new URLSearchParams({ handles: filter })
@@ -38,16 +39,109 @@ export function useFriends(handles?: string[]) {
   });
 }
 
-export function useFriendAction(userId: string) {
+export type FriendNotice = {
+  id: string;
+  read: boolean;
+  userId: string;
+  displayName: string;
+  handle: string;
+  requestedAt: string;
+  acceptedAt: string | null;
+};
+
+export function useFriendInbox() {
+  const key = useFriendsKey();
+  return useQuery({
+    queryKey: [...key, 'notifications', 'inbox'],
+    enabled: !!key[1],
+    queryFn: ({ signal }) =>
+      apiRequest<{ visible: boolean; items: FriendNotice[] }>('/friends/inbox', {
+        credentials: 'include',
+        signal,
+      }),
+    staleTime: 15000,
+  });
+}
+
+export function useFriendSettings() {
+  const key = useFriendsKey();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { visible: boolean } | { ids: string[] }) =>
+      apiRequest<void>('visible' in body ? '/friends/visibility' : '/friends/read', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', 'X-YaneMedia-CSRF': '1' },
+        body: JSON.stringify(body),
+      }),
+    onSettled: () => client.invalidateQueries({ queryKey: key }),
+  });
+}
+
+export function useFriendsLive(accountKey: string) {
+  const client = useQueryClient();
+  const { refresh } = useAuth();
+  useEffect(() => {
+    if (!accountKey || typeof WebSocket === 'undefined') return;
+    const url = new URL(createApiUrl('/friends/live'), window.location.href);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    const queryKey = ['account', accountKey, 'friends'];
+    let socket: WebSocket;
+    let timer: number;
+    let stopped = false;
+    let delay = 1000;
+    const sync = () => {
+      void client.invalidateQueries({ queryKey });
+    };
+    async function reconnect() {
+      // Another tab may have logged out or switched accounts while offline.
+      const session = await me().catch(() => undefined);
+      if (stopped) return;
+      if (session && (!session.user || getAuthAccountKey(session.user) !== accountKey)) {
+        void refresh();
+        return;
+      }
+      connect();
+    }
+    function connect() {
+      socket = new WebSocket(url);
+      socket.onopen = () => {
+        delay = 1000;
+        sync();
+      };
+      socket.onmessage = sync;
+      socket.onclose = ({ code }) => {
+        if (stopped) return;
+        if (code === 4001) {
+          void refresh();
+          return;
+        }
+        timer = window.setTimeout(reconnect, delay);
+        delay = Math.min(delay * 2, 15000);
+      };
+    }
+    connect();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      socket.close();
+    };
+  }, [accountKey, client, refresh]);
+}
+
+export function useFriendAction(userId: string, notificationId?: string) {
   const key = useFriendsKey();
   const client = useQueryClient();
   return useMutation({
     mutationFn: (action: FriendAction) =>
-      apiRequest<void>(`/friends/${userId}/${action}`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'X-YaneMedia-CSRF': '1' },
-      }),
+      apiRequest<void>(
+        `/friends/${userId}/${action}${notificationId ? '?notificationId=' + notificationId : ''}`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'X-YaneMedia-CSRF': '1' },
+        },
+      ),
     onSettled: () => client.invalidateQueries({ queryKey: key }),
   });
 }

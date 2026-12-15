@@ -1,5 +1,6 @@
-﻿import { sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   index,
   pgTable,
@@ -20,6 +21,8 @@ export const friendships = pgTable(
   {
     requesterId: userId('requester_id'),
     recipientId: userId('recipient_id'),
+    notificationId: uuid('notification_id').defaultRandom().notNull(),
+    notificationRead: boolean('notification_read').default(false).notNull(),
     requestedAt: timestamp('requested_at', { withTimezone: true }).defaultNow().notNull(),
     acceptedAt: timestamp('accepted_at', { withTimezone: true }),
   },
@@ -33,6 +36,10 @@ export const friendships = pgTable(
     index('friendships_recipient').on(t.recipientId),
   ],
 );
+
+export const hiddenPresence = pgTable('hidden_presence', {
+  userId: userId('user_id').primaryKey(),
+});
 
 export const userBlocks = pgTable(
   'user_blocks',

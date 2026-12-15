@@ -7,7 +7,8 @@ import {
 import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
 import { users } from '../users/entities/user.entity';
-import { friendships as f, userBlocks as b } from './friendship.entity';
+import { FriendsSocket } from './friends.socket';
+import { friendships as f, hiddenPresence, userBlocks as b } from './friendship.entity';
 
 export const friendActions = [
   'request',
@@ -25,7 +26,60 @@ function between(first: string, second: string) {
 
 @Injectable()
 export class FriendsService {
-  constructor(private readonly database: DatabaseService) {}
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly live: FriendsSocket,
+  ) {}
+
+  async visibility(id: string, visible: boolean) {
+    if (visible) await this.database.db.delete(hiddenPresence).where(eq(hiddenPresence.userId, id));
+    else await this.database.db.insert(hiddenPresence).values({ userId: id }).onConflictDoNothing();
+    this.live.notify(id);
+    this.live.presenceChanged(id, true);
+  }
+
+  private deliveries(id: string) {
+    return or(
+      and(eq(f.recipientId, id), isNull(f.acceptedAt)),
+      and(eq(f.requesterId, id), isNotNull(f.acceptedAt)),
+    );
+  }
+
+  async inbox(id: string) {
+    const [hidden] = await this.database.db
+      .select()
+      .from(hiddenPresence)
+      .where(eq(hiddenPresence.userId, id));
+    const items = await this.database.db
+      .select({
+        id: f.notificationId,
+        read: f.notificationRead,
+        userId: users.id,
+        handle: users.handle,
+        displayName: users.displayName,
+        acceptedAt: f.acceptedAt,
+        requestedAt: f.requestedAt,
+      })
+      .from(f)
+      .innerJoin(
+        users,
+        eq(
+          users.id,
+          sql`case when ${f.acceptedAt} is null then ${f.requesterId} else ${f.recipientId} end`,
+        ),
+      )
+      .where(and(this.deliveries(id), or(isNull(f.acceptedAt), eq(f.notificationRead, false))))
+      .orderBy(sql`coalesce(${f.acceptedAt}, ${f.requestedAt}) desc`);
+    return { visible: !hidden, items };
+  }
+
+  async read(id: string, ids: string[]) {
+    await this.database.db
+      .update(f)
+      .set({ notificationRead: true })
+      .where(and(this.deliveries(id), inArray(f.notificationId, ids)));
+    this.live.notify(id);
+  }
 
   async list(id: string) {
     return { relationships: await this.relationships(id) };
@@ -59,6 +113,7 @@ export class FriendsService {
     const rows = await this.database.db
       .select({
         userId: users.id,
+        hidden: hiddenPresence.userId,
         handle: users.handle,
         displayName: users.displayName,
         avatarAssetId: users.avatarAssetId,
@@ -66,13 +121,17 @@ export class FriendsService {
         status: sql<string>`coalesce(${links.status}, case when ${b.blockerId} is null then 'none' else 'unavailable' end)`,
       })
       .from(users)
+      .leftJoin(hiddenPresence, eq(hiddenPresence.userId, users.id))
       .leftJoin(links, eq(links.userId, users.id))
       .leftJoin(b, and(eq(b.blockerId, users.id), eq(b.blockedId, id)))
       .where(
         handles ? and(ne(users.id, id), inArray(users.handle, handles)) : isNotNull(links.userId),
       )
       .orderBy(users.displayName, users.handle);
-    return rows.map(({ avatarAssetId, ...person }) => ({
+    return rows.map(({ avatarAssetId, hidden, ...person }) => ({
+      ...(person.status === 'friends' && !hidden
+        ? { online: this.live.online(person.userId) }
+        : {}),
       ...person,
       avatarUrl: avatarAssetId ? `/api/v1/profile-assets/avatar_${avatarAssetId}.webp` : null,
     }));
@@ -86,7 +145,12 @@ export class FriendsService {
     return !!friend;
   }
 
-  async change(id: string, target: string, action: (typeof friendActions)[number]) {
+  async change(
+    id: string,
+    target: string,
+    action: (typeof friendActions)[number],
+    notificationId?: string,
+  ) {
     if (id === target) throw new BadRequestException('Выберите другого пользователя');
     const outgoing = between(id, target);
     const incoming = between(target, id);
@@ -126,17 +190,27 @@ export class FriendsService {
         if (!result.rowCount) throw new ConflictException('Заявка или дружба уже существует');
         return;
       }
-      const pending = and(action === 'cancel' ? outgoing : incoming, isNull(f.acceptedAt));
+      const pending = and(
+        action === 'cancel' ? outgoing : incoming,
+        isNull(f.acceptedAt),
+        notificationId ? eq(f.notificationId, notificationId) : undefined,
+      );
       const result =
         action === 'accept'
           ? await tx
               .update(f)
-              .set({ acceptedAt: sql`now()` })
+              .set({
+                acceptedAt: sql`now()`,
+                notificationId: sql`gen_random_uuid()`,
+                notificationRead: false,
+              })
               .where(pending)
           : await tx
               .delete(f)
               .where(action === 'remove' ? and(pair, isNotNull(f.acceptedAt)) : pending);
       if (!result.rowCount) throw new NotFoundException('Заявка или дружба не найдена');
     });
+    this.live.notify(id);
+    this.live.notify(target);
   }
 }

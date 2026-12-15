@@ -2,13 +2,15 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { routePaths } from '@/app/router/routes';
 import { PeopleCards } from '@/features/friends/PeopleCards';
-import { useFriends } from '@/features/friends/useFriends';
+import { useFriends, useFriendInbox, useFriendSettings } from '@/features/friends/useFriends';
 import { actionLink, ErrorState, Feedback, LoadingState, SearchInput } from '@/shared';
 
 export function FriendsPanel() {
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState('');
   const query = useFriends();
+  const inbox = useFriendInbox();
+  const visibility = useFriendSettings();
   if (query.isError && !query.data)
     return (
       <ErrorState
@@ -31,7 +33,12 @@ export function FriendsPanel() {
       rows: friends,
       empty: 'Пока нет друзей. Найдите знакомых по имени или @адресу.',
     },
-    { id: 'online', label: 'В сети', rows: [], empty: 'Статусы друзей пока недоступны.' },
+    {
+      id: 'online',
+      label: 'В сети',
+      rows: friends.filter((p) => p.online),
+      empty: 'Сейчас никого из друзей нет в сети.',
+    },
     {
       id: 'requests',
       label: 'Заявки',
@@ -67,6 +74,25 @@ export function FriendsPanel() {
           Найти людей
         </Link>
       </div>
+      {inbox.data && (
+        <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm text-text-secondary">
+          <input
+            type="checkbox"
+            className="size-4 shrink-0 accent-action"
+            checked={
+              visibility.isPending && 'visible' in visibility.variables
+                ? visibility.variables.visible
+                : inbox.data.visible
+            }
+            disabled={visibility.isPending}
+            onChange={(e) => visibility.mutate({ visible: e.target.checked })}
+          />
+          Показывать друзьям, когда я в сети
+        </label>
+      )}
+      {(inbox.isError || visibility.isError) && (
+        <Feedback tone="error">Не удалось обновить видимость статуса.</Feedback>
+      )}
       <div role="group" aria-label="Списки друзей" className="flex flex-wrap gap-1">
         {sections.map(({ id, label, rows }) => (
           <button
@@ -80,7 +106,7 @@ export function FriendsPanel() {
             }}
           >
             {label}
-            {id !== 'online' && <span className="tabular-nums">{rows.length}</span>}
+            <span className="tabular-nums">{rows.length}</span>
           </button>
         ))}
       </div>

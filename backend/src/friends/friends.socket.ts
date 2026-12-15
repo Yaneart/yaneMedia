@@ -1,0 +1,153 @@
+import { Injectable, Logger, type OnModuleInit, type OnModuleDestroy } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { HttpAdapterHost } from '@nestjs/core';
+import { parse } from 'cookie';
+import { and, eq, isNotNull, or } from 'drizzle-orm';
+import type { IncomingMessage, Server } from 'node:http';
+import type { Duplex } from 'node:stream';
+import { WebSocket, WebSocketServer } from 'ws';
+import { AuthRepository } from '../auth/auth.repository';
+import { SessionGuard } from '../auth/guards/session.guard';
+import { SESSION_COOKIE_NAME } from '../auth/session-cookie';
+import { hashToken, isToken } from '../auth/token';
+import { DatabaseService } from '../database/database.service';
+import { friendships as f, hiddenPresence } from './friendship.entity';
+
+type Connection = {
+  socket: WebSocket;
+  hash: string;
+  alive: boolean;
+  grace?: NodeJS.Timeout;
+};
+
+@Injectable()
+export class FriendsSocket implements OnModuleInit, OnModuleDestroy {
+  private readonly server = new WebSocketServer({ noServer: true, maxPayload: 256 });
+  private readonly peers = new Map<string, Set<Connection>>();
+  private timer?: NodeJS.Timeout;
+  private http?: Server;
+
+  constructor(
+    private readonly host: HttpAdapterHost,
+    private readonly config: ConfigService,
+    private readonly guard: SessionGuard,
+    private readonly auth: AuthRepository,
+    private readonly database: DatabaseService,
+  ) {}
+
+  onModuleInit() {
+    this.http = this.host.httpAdapter.getHttpServer() as Server;
+    this.http.on('upgrade', this.upgrade);
+    this.auth.loggedOut.on('session', this.logout);
+    this.timer = setInterval(() => this.heartbeat(), 15000);
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.timer);
+    this.http?.off('upgrade', this.upgrade);
+    this.auth.loggedOut.off('session', this.logout);
+    for (const peers of this.peers.values())
+      for (const peer of peers) {
+        clearTimeout(peer.grace);
+        peer.socket.terminate();
+      }
+    this.peers.clear();
+    this.server.close();
+  }
+
+  private upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const token = parse(request.headers.cookie ?? '')[SESSION_COOKIE_NAME];
+    if (
+      request.url !== '/api/v1/friends/live' ||
+      request.headers.origin !== this.config.getOrThrow<string>('FRONTEND_ORIGIN') ||
+      !isToken(token)
+    ) {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      return;
+    }
+    socket.on('error', () => socket.destroy());
+    void this.guard
+      .findUser(token)
+      .then((user) => {
+        if (!user) {
+          socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+          return;
+        }
+        this.server.handleUpgrade(request, socket, head, (ws) => {
+          const peer: Connection = { socket: ws, hash: hashToken(token), alive: true };
+          const peers = this.peers.get(user.id) ?? new Set<Connection>();
+          peers.add(peer);
+          this.peers.set(user.id, peers);
+          ws.on('error', () => ws.terminate());
+          ws.on('pong', () => {
+            peer.alive = true;
+          });
+          ws.on('close', () => {
+            if (this.peers.get(user.id)?.has(peer))
+              peer.grace = setTimeout(() => this.remove(user.id, peer), 10000);
+          });
+          if (peers.size === 1) this.presenceChanged(user.id);
+        });
+      })
+      .catch(() => socket.destroy());
+  };
+
+  private logout = (hash: string) => {
+    for (const [id, peers] of this.peers)
+      for (const peer of peers) if (peer.hash === hash) this.remove(id, peer);
+  };
+
+  private remove(id: string, peer: Connection) {
+    const peers = this.peers.get(id);
+    if (!peers?.delete(peer)) return;
+    clearTimeout(peer.grace);
+    peer.socket.close(4001);
+    if (!peers.size) {
+      this.peers.delete(id);
+      this.presenceChanged(id);
+    }
+  }
+
+  private heartbeat() {
+    const checked = new Set<string>();
+    for (const peers of this.peers.values())
+      for (const peer of peers) {
+        if (peer.socket.readyState !== WebSocket.OPEN) continue;
+        if (!peer.alive) peer.socket.terminate();
+        else {
+          peer.alive = false;
+          peer.socket.ping();
+        }
+        if (checked.has(peer.hash)) continue;
+        checked.add(peer.hash);
+        void this.auth
+          .findUserBySessionHash(peer.hash, new Date())
+          .then((user) => {
+            if (!user) this.logout(peer.hash);
+          })
+          .catch(() => this.logout(peer.hash));
+      }
+  }
+
+  online(id: string) {
+    return this.peers.has(id);
+  }
+
+  notify(id: string) {
+    for (const peer of this.peers.get(id) ?? [])
+      if (peer.socket.readyState === WebSocket.OPEN) peer.socket.send('refresh');
+  }
+
+  presenceChanged(id: string, visibilityChanged = false) {
+    void this.database.db
+      .select({ from: f.requesterId, to: f.recipientId, hidden: hiddenPresence.userId })
+      .from(f)
+      .leftJoin(hiddenPresence, eq(hiddenPresence.userId, id))
+      .where(and(isNotNull(f.acceptedAt), or(eq(f.requesterId, id), eq(f.recipientId, id))))
+      .then((rows) => {
+        for (const row of rows)
+          if (visibilityChanged || !row.hidden) this.notify(row.from === id ? row.to : row.from);
+      })
+      .catch((error: unknown) => Logger.error(error, FriendsSocket.name));
+  }
+}

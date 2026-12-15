@@ -1,6 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../database/database.service';
+import { EventEmitter } from 'node:events';
 import { NewSession, Session, sessions } from './entities/session.entity';
 import { type User, users } from '../users/entities/user.entity';
 import { and, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
@@ -16,6 +17,7 @@ import { isUniqueViolation } from '../database/is-unique-violation';
 
 @Injectable()
 export class AuthRepository {
+  readonly loggedOut = new EventEmitter<{ session: [string] }>();
   constructor(private readonly databaseService: DatabaseService) {}
 
   async findOrCreateTelegramUser(subject: string, displayName: string): Promise<User> {
@@ -132,6 +134,7 @@ export class AuthRepository {
       if (!session) return;
       await stopUserTorrentSessions(tx, session.userId, new Date());
     });
+    this.loggedOut.emit('session', tokenHash);
   }
 
   async deleteExpiredByTokenHash(tokenHash: string, now = new Date()): Promise<void> {

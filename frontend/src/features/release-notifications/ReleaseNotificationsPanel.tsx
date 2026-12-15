@@ -2,6 +2,12 @@ import { useMutation } from '@tanstack/react-query';
 import BellIcon from '@mingcute/react/core-regular/notification';
 import { type MouseEvent, useEffect, useId, useRef, useState } from 'react';
 import { createPath, useLocation, useNavigate } from 'react-router';
+import {
+  useFriendAction,
+  useFriendSettings,
+  type FriendNotice,
+  type useFriendInbox,
+} from '@/features/friends/useFriends';
 import { MediaLink } from '@/entities/media';
 import { mapMediaArtwork } from '@/entities/media/api/mapMediaSummary';
 import { Button, DeleteIcon, Feedback, Skeleton, YaneMark } from '@/shared';
@@ -136,12 +142,66 @@ function NotificationRow({
   );
 }
 
+function FriendNotification({ item }: { item: FriendNotice }) {
+  const action = useFriendAction(item.userId, item.id);
+  const read = useFriendSettings();
+  const date = item.acceptedAt ?? item.requestedAt;
+  return (
+    <li
+      className={`space-y-2 rounded-control border p-3 text-sm ${item.read ? 'border-border bg-background/50' : 'border-context-border bg-watermark/15'}`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 wrap-anywhere">
+          <strong>{item.displayName}</strong>{' '}
+          <span className="text-text-secondary">@{item.handle}</span>
+          <p>
+            {item.acceptedAt ? 'Заявка принята. Теперь вы друзья.' : 'Хочет добавить вас в друзья'}
+          </p>
+        </div>
+        <time
+          className="text-caption text-text-secondary"
+          dateTime={date}
+          title={fullDate.format(new Date(date))}
+        >
+          {time.format(new Date(date))}
+        </time>
+      </div>
+      {item.acceptedAt ? (
+        <Button
+          variant="subtle"
+          size="small"
+          disabled={read.isPending}
+          onClick={() => read.mutate({ ids: [item.id] })}
+        >
+          Понятно
+        </Button>
+      ) : (
+        <fieldset disabled={action.isPending} className="flex flex-wrap gap-2">
+          <Button size="small" onClick={() => action.mutate('accept')}>
+            Принять
+          </Button>
+          <Button size="small" variant="subtle" onClick={() => action.mutate('decline')}>
+            Отклонить
+          </Button>
+        </fieldset>
+      )}
+      {(action.isError || read.isError) && (
+        <Feedback compact tone="error">
+          Не удалось обновить уведомление.
+        </Feedback>
+      )}
+    </li>
+  );
+}
+
 export function ReleaseNotificationsPanel({
   inbox,
+  friends,
   open,
   onClose,
 }: {
   inbox: ReturnType<typeof useReleaseInbox>;
+  friends: ReturnType<typeof useFriendInbox>;
   open: boolean;
   onClose: () => void;
 }) {
@@ -214,8 +274,12 @@ export function ReleaseNotificationsPanel({
 
   const pages = inbox.data?.pages ?? [];
   const groups = groupNotifications(pages.flatMap((page) => page.items));
-  const unread = pages[0]?.unreadCount ?? 0;
-  const busy = read.isPending || clear.isPending || undo.isPending;
+  const notices = friends.data?.items ?? [];
+  const ids = notices.filter((item) => !item.read).map((item) => item.id);
+  const friendRead = useFriendSettings();
+  const releasesUnread = pages[0]?.unreadCount ?? 0;
+  const unread = releasesUnread + ids.length;
+  const busy = friendRead.isPending || read.isPending || clear.isPending || undo.isPending;
   const runAction = (action: () => void) => {
     setError('');
     heading.current?.focus();
@@ -280,15 +344,20 @@ export function ReleaseNotificationsPanel({
               aria-label="Отметить все прочитанными"
               title="Отметить все прочитанными"
               disabled={!unread || busy}
-              onClick={() => runAction(() => read.mutate(undefined))}
+              onClick={() =>
+                runAction(() => {
+                  if (releasesUnread) read.mutate(undefined);
+                  if (ids.length) friendRead.mutate({ ids });
+                })
+              }
             >
               <CheckIcon aria-hidden="true" className="size-5" />
             </Button>
             <Button
               iconOnly
               variant="ghost"
-              aria-label="Очистить все"
-              title="Очистить все"
+              aria-label="Очистить уведомления о релизах"
+              title="Очистить уведомления о релизах"
               disabled={!groups.length || busy || Boolean(undoToken)}
               onClick={() => runAction(() => clear.mutate())}
             >
@@ -314,6 +383,21 @@ export function ReleaseNotificationsPanel({
         </Button>
 
         <div className="yane-content-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5">
+          {(friends.isError || friendRead.isError) && (
+            <Feedback tone="error" compact>
+              Не удалось обновить уведомления о дружбе.
+            </Feedback>
+          )}
+          {notices.length > 0 && (
+            <section>
+              <h3 className="mb-2 text-caption font-semibold text-text-secondary">Друзья</h3>
+              <ul className="space-y-2">
+                {notices.map((item) => (
+                  <FriendNotification key={item.id} item={item} />
+                ))}
+              </ul>
+            </section>
+          )}
           {inbox.isPending && (
             <div aria-busy="true" aria-label="Загружаем уведомления" className="space-y-2">
               {[1, 2, 3].map((key) => (
@@ -333,11 +417,16 @@ export function ReleaseNotificationsPanel({
               Не удалось загрузить уведомления.
             </Feedback>
           )}
-          {!inbox.isPending && !inbox.isError && !groups.length && (
-            <p className="rounded-control border border-border p-4 text-sm text-text-secondary">
-              Пока нет уведомлений.
-            </p>
-          )}
+          {!friends.isPending &&
+            !friends.isError &&
+            !notices.length &&
+            !inbox.isPending &&
+            !inbox.isError &&
+            !groups.length && (
+              <p className="rounded-control border border-border p-4 text-sm text-text-secondary">
+                Пока нет уведомлений.
+              </p>
+            )}
           {groups.map(([day, group]) => (
             <section key={day}>
               <h3 className="mb-2 text-caption font-semibold text-text-secondary">{group.label}</h3>
@@ -387,7 +476,7 @@ export function ReleaseNotificationsPanel({
             )}
             {undoToken && (
               <div className="flex items-center justify-between gap-2" role="status">
-                <span className="text-sm text-text-secondary">Уведомления очищены</span>
+                <span className="text-sm text-text-secondary">Уведомления о релизах очищены</span>
                 <Button
                   size="small"
                   variant="secondary"

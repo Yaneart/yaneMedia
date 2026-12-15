@@ -47,6 +47,7 @@ export async function bootstrap(applicationModule: Type) {
   app.use(
     [
       '/api/v1/auth',
+      '/api/v1/friends',
       '/api/v1/favorites',
       '/api/v1/history',
       '/api/v1/continue-watching',

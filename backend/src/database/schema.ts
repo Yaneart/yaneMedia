@@ -69,4 +69,4 @@ export {
   torrentSessionProbes,
   torrentIdempotency,
 } from '../torrent/torrent-session.entity';
-export { friendships, userBlocks } from '../friends/friendship.entity';
+export { friendships, hiddenPresence, userBlocks } from '../friends/friendship.entity';
