@@ -1,0 +1,170 @@
+﻿import { type INestApplication, ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import cookieParser from 'cookie-parser';
+import { inArray } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { AuthRepository } from '../../src/auth/auth.repository';
+import { sessions } from '../../src/auth/entities/session.entity';
+import { SESSION_COOKIE_NAME } from '../../src/auth/session-cookie';
+import { generateToken, hashToken } from '../../src/auth/token';
+import { DatabaseService } from '../../src/database/database.service';
+import { FriendsController } from '../../src/friends/friends.controller';
+import { FriendsService } from '../../src/friends/friends.service';
+import { users } from '../../src/users/entities/user.entity';
+
+// Run against a migrated disposable database with FRIENDS_TEST_DATABASE_URL.
+const url = process.env.FRIENDS_TEST_DATABASE_URL;
+(url ? describe : describe.skip)('Friends HTTP / PostgreSQL', () => {
+  let app: INestApplication;
+  let db: DatabaseService;
+  let friends: FriendsService;
+  let base: string;
+  const accounts = Array.from({ length: 3 }, () => ({ id: randomUUID(), token: generateToken() }));
+  const [a, b, c] = accounts;
+  type Account = { id: string; token: string };
+
+  beforeAll(async () => {
+    const module = await Test.createTestingModule({
+      controllers: [FriendsController],
+      providers: [
+        DatabaseService,
+        AuthRepository,
+        FriendsService,
+        {
+          provide: ConfigService,
+          useValue: new ConfigService({ DATABASE_URL: url, FRONTEND_ORIGIN: 'http://localhost' }),
+        },
+      ],
+    }).compile();
+    db = module.get(DatabaseService);
+    friends = module.get(FriendsService);
+    app = module.createNestApplication();
+    app.use(cookieParser());
+    app.useGlobalPipes(
+      new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }),
+    );
+    await app.listen(0, '127.0.0.1');
+    base = (await app.getUrl()) + '/friends';
+  });
+
+  beforeEach(async () => {
+    await db.db.insert(users).values(
+      accounts.map(({ id }) => ({
+        id,
+        handle: 'wp_' + id.slice(0, 8),
+        displayName: 'Test',
+        emailVerifiedAt: new Date(),
+      })),
+    );
+    await db.db.insert(sessions).values(
+      accounts.map(({ id, token }) => ({
+        userId: id,
+        tokenHash: hashToken(token),
+        expiresAt: new Date(Date.now() + 60000),
+      })),
+    );
+  });
+  afterEach(async () => {
+    await db.db.delete(users).where(
+      inArray(
+        users.id,
+        accounts.map((u) => u.id),
+      ),
+    );
+  });
+  afterAll(async () => {
+    await app.close();
+  });
+
+  const cookie = (u: Account) => SESSION_COOKIE_NAME + '=' + u.token;
+  async function act(actor: Account, target: Account, action: string) {
+    const res = await fetch(base + '/' + target.id + '/' + action, {
+      method: 'POST',
+      headers: { cookie: cookie(actor), 'x-yanemedia-csrf': '1' },
+    });
+    return res.status;
+  }
+  async function list(actor: Account) {
+    const res = await fetch(base, { headers: { cookie: cookie(actor) } });
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { relationships: unknown[] }).relationships;
+  }
+
+  it('requires a session, CSRF and a valid distinct target', async () => {
+    expect((await fetch(base)).status).toBe(401);
+    expect(
+      (
+        await fetch(base + '/' + b.id + '/request', {
+          method: 'POST',
+          headers: { cookie: cookie(a) },
+        })
+      ).status,
+    ).toBe(403);
+    expect(await act(a, { ...a, id: a.id.toUpperCase() }, 'request')).toBe(400);
+    expect(await act(a, { ...b, id: 'bad' }, 'request')).toBe(400);
+    expect(await act(a, { ...b, id: randomUUID() }, 'request')).toBe(404);
+    expect(await act(a, b, 'unknown')).toBe(400);
+  });
+  it('restricts pending actions to the right party and state', async () => {
+    expect(await act(a, b, 'request')).toBe(204);
+    expect(await list(a)).toEqual([{ userId: b.id, status: 'outgoing' }]);
+    expect(await list(b)).toEqual([{ userId: a.id, status: 'incoming' }]);
+    expect(await list(c)).toEqual([]);
+    expect(await friends.canInvite(a.id, b.id)).toBe(false);
+    for (const action of ['accept', 'decline', 'cancel', 'remove']) {
+      expect(await act(c, a, action)).toBe(404);
+    }
+    expect(await act(a, b, 'accept')).toBe(404);
+    expect(await act(a, b, 'decline')).toBe(404);
+    expect(await act(b, a, 'cancel')).toBe(404);
+    expect(await act(b, a, 'remove')).toBe(404);
+    expect(await act(a, b, 'cancel')).toBe(204);
+    expect(await act(b, a, 'accept')).toBe(404);
+    expect(await act(a, b, 'request')).toBe(204);
+    expect(await act(b, a, 'decline')).toBe(204);
+    expect(await list(a)).toEqual([]);
+  });
+  it('serializes duplicate and opposite requests', async () => {
+    const codes = await Promise.all([
+      act(a, b, 'request'),
+      act(a, b, 'request'),
+      act(b, a, 'request'),
+    ]);
+    expect(codes.sort()).toEqual([204, 409, 409]);
+    const [sender, receiver] =
+      ((await list(a)) as { status: string }[])[0].status === 'incoming' ? [b, a] : [a, b];
+    expect(await act(receiver, sender, 'accept')).toBe(204);
+    expect(await act(receiver, sender, 'accept')).toBe(404);
+    expect(await act(sender, receiver, 'cancel')).toBe(404);
+    expect(await list(a)).toEqual([{ userId: b.id, status: 'friends' }]);
+    expect(await friends.canInvite(b.id, a.id)).toBe(true);
+    expect(await act(a, b, 'remove')).toBe(204);
+    expect(await list(b)).toEqual([]);
+  });
+  it('keeps independent blocks and never restores friendship', async () => {
+    expect(await act(a, b, 'request')).toBe(204);
+    expect(await act(b, a, 'accept')).toBe(204);
+    expect(await act(b, a, 'block')).toBe(204);
+    expect(await friends.canInvite(a.id, b.id)).toBe(false);
+    expect(await friends.canInvite(b.id, a.id)).toBe(false);
+    expect(await list(a)).toEqual([]);
+    expect(await list(b)).toEqual([{ userId: a.id, status: 'blocked' }]);
+    expect(await act(a, b, 'block')).toBe(204);
+    expect(await act(a, b, 'unblock')).toBe(204);
+    expect(await act(a, b, 'request')).toBe(409);
+    expect(await act(b, a, 'request')).toBe(409);
+    expect(await act(b, a, 'unblock')).toBe(204);
+    expect(await list(b)).toEqual([]);
+    expect(await act(a, b, 'request')).toBe(204);
+    expect(await act(b, a, 'block')).toBe(204);
+    expect(await act(b, a, 'accept')).toBe(404);
+  });
+  it('cannot race a block with a request', async () => {
+    const [, block] = await Promise.all([act(a, b, 'request'), act(b, a, 'block')]);
+    expect(block).toBe(204);
+    expect(await list(a)).toEqual([]);
+    expect(await act(b, a, 'accept')).toBe(404);
+    expect(await act(a, b, 'request')).toBe(409);
+  });
+});
