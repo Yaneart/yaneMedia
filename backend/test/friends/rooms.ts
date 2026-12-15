@@ -171,11 +171,63 @@ export function roomTests(
     const now = jest.spyOn(Date, 'now').mockReturnValue(start);
     await create();
     const ticket = await invite(b);
+    const link = await post(a, 'link');
     for (let seconds = 50; seconds <= 600; seconds += 50) {
       now.mockReturnValue(start + seconds * 1000);
       await post(a, 'reconnect');
     }
     await post(b, 'join', ticket, 404);
+    await post(b, 'join', link, 404);
+    expect(await (await request(a, '')).json()).toMatchObject({
+      rooms: [{ sent: [], outcomes: { [b.id]: 'expired' } }],
+    });
+    expect(await (await request(b, '')).json()).toEqual({ rooms: [], invitations: [] });
+  });
+
+  it('lists private invitations, declines once and rejects superseded tickets', async () => {
+    const episode = { seasonNumber: 2, episodeNumber: 3 };
+    await create({ ...movie, episode, title: 'Series' });
+    const ticket = await invite(b);
+    const list = async (user: Account) => (await request(user, '')).json() as Promise<unknown>;
+    expect(await list(c)).toEqual({ rooms: [], invitations: [] });
+    expect(await list(b)).toMatchObject({
+      rooms: [],
+      invitations: [{ ...ticket, episode, title: 'Series', sender: { userId: a.id } }],
+    });
+    expect(await list(a)).toMatchObject({ rooms: [{ sent: [b.id] }] });
+    await post(c, 'decline', ticket, 404);
+    await post(b, 'decline', ticket, 204);
+    expect(await list(a)).toMatchObject({
+      rooms: [{ sent: [], outcomes: { [b.id]: 'declined' } }],
+    });
+    expect(await list(b)).toMatchObject({ invitations: [] });
+    await post(a, 'invite', { userId: b.id });
+    await post(b, 'decline', ticket, 404);
+    await post(b, 'join', ticket, 404);
+  });
+
+  it('restricts reusable links to friends and checks revocation during entry', async () => {
+    await create();
+    const link = await post(a, 'link');
+    await post(c, 'join', link, 403);
+    await invite(b);
+    await post(b, 'join', link);
+    expect(await (await request(b, '')).json()).toMatchObject({
+      rooms: [{ owner: false }],
+      invitations: [],
+    });
+    await post(b, 'link', {}, 403);
+    await post(b, 'revoke', {}, 403);
+    await post(b, 'leave', {}, 204);
+    jest.spyOn(app().get(FriendsService), 'canInvite').mockImplementationOnce(async () => {
+      await post(a, 'revoke', {}, 204);
+      return true;
+    });
+    await post(b, 'join', link, 404);
+    await post(b, 'join', link, 404);
+    const next = await post(a, 'link');
+    await act(b, a, 'block');
+    await post(b, 'join', next, 403);
   });
 
   it('rechecks closure after asynchronous admission checks', async () => {

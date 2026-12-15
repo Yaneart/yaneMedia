@@ -34,6 +34,27 @@ export class FriendsService {
     private readonly live: FriendsSocket,
   ) {}
 
+  refreshRooms(id: string) {
+    this.live.notify(id, 'rooms');
+  }
+
+  async roomProfiles(ids: string[]) {
+    if (!ids.length) return [];
+    const rows = await this.database.db
+      .select({
+        userId: users.id,
+        displayName: users.displayName,
+        handle: users.handle,
+        avatarAssetId: users.avatarAssetId,
+      })
+      .from(users)
+      .where(inArray(users.id, ids));
+    return rows.map(({ avatarAssetId, ...profile }) => ({
+      ...profile,
+      avatarUrl: avatarAssetId ? `/api/v1/profile-assets/avatar_${avatarAssetId}.webp` : null,
+    }));
+  }
+
   async visibility(id: string, visible: boolean) {
     if (visible) await this.database.db.delete(hiddenPresence).where(eq(hiddenPresence.userId, id));
     else await this.database.db.insert(hiddenPresence).values({ userId: id }).onConflictDoNothing();

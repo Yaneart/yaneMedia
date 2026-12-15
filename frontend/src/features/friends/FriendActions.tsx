@@ -1,3 +1,4 @@
+import { ProfileInvite } from '@/features/rooms/RoomInvites';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { createPublicProfilePath } from '@/app/router/routes';
@@ -111,6 +112,7 @@ export function FriendActions({
               </>
             ) : (
               <>
+                {isFriend && <ProfileInvite userId={userId} />}
                 {!inProfile && (
                   <Link className={actionLink.text} to={createPublicProfilePath(handle)}>
                     Открыть профиль

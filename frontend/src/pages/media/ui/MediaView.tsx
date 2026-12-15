@@ -1,3 +1,4 @@
+import { RoomToolbar } from '@/features/rooms/RoomToolbar';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
@@ -1530,6 +1531,29 @@ export function MediaView({
                   <div className="absolute inset-0 bg-linear-to-br from-transparent via-transparent to-watermark/8" />
                 </div>
                 <div className="media-player-toolbar relative z-10 flex min-w-0 flex-wrap items-center gap-3 rounded-t-card bg-surface/70 px-4 py-3">
+                  {!kids && (
+                    <RoomToolbar
+                      authenticated={authState.status === 'authenticated'}
+                      content={{
+                        mediaRef: media.mediaRef,
+                        title: media.title,
+                        episode: usesEpisodePlayback(media)
+                          ? ((localSelected
+                              ? localFiles.find(
+                                  (row) => row.file.ref === local.snapshot?.selectedFileRef,
+                                )?.episode
+                              : activeTorrentId || torrentSelected
+                                ? torrentFiles.find(
+                                    (row) => row.file.ref === torrentSession?.selectedFileRef,
+                                  )?.episode
+                                : selectedPlaybackEpisode) ??
+                            requestedEpisode ??
+                            sessionPlaybackEpisode ??
+                            null)
+                          : null,
+                      }}
+                    />
+                  )}
                   {isToolbarLoading ? (
                     <AvailabilityToolbarStatus />
                   ) : (

@@ -1,3 +1,5 @@
+import { RoomLink } from '@/features/rooms/RoomInvites';
+import { useRooms, postRoom } from '@/features/rooms/useRooms';
 import { Outlet, useLocation } from 'react-router';
 import { routePaths } from '../router/routes';
 import {
@@ -17,7 +19,7 @@ import type { MediaType } from '@/entities/media';
 import { Button, Feedback, mainContentId } from '@/shared';
 import { useFavorites } from '@/features/favorite';
 import { claimIntentPrefetch } from '@/shared/lib/intentPrefetch';
-import { type MouseEvent, useRef, useState } from 'react';
+import { type MouseEvent, useEffect, useRef, useState } from 'react';
 import { CompanionDialog, useCompanionConnection } from '@/features/companion';
 import { SupportDialog, type SupportSource } from './support/SupportDialog';
 import { SupportCard } from './support/SupportCard';
@@ -53,7 +55,7 @@ const mediaListPaths = new Set<string>([
 ]);
 
 export function AppShell() {
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
   const isMediaListPage = mediaListPaths.has(pathname.replace(/\/+$/, '').toLowerCase());
   const queryClient = useQueryClient();
   const transitionToKids = useKidsTransition(routePaths.kids);
@@ -63,6 +65,20 @@ export function AppShell() {
   const accountKey = auth.status === 'authenticated' ? getAuthAccountKey(auth.user) : '';
   const inbox = useReleaseInbox(accountKey);
   useFriendsLive(accountKey);
+  const rooms = useRooms();
+  const ownedRoom = rooms.data?.rooms.find((room) => room.owner)?.id;
+  useEffect(() => {
+    if (!ownedRoom) return;
+    const renew = () => {
+      void postRoom('/' + ownedRoom + '/reconnect').catch(() =>
+        queryClient.invalidateQueries({ queryKey: ['account', accountKey, 'rooms'] }),
+      );
+    };
+    renew();
+    const timer = window.setInterval(renew, 20000);
+    return () => window.clearInterval(timer);
+  }, [ownedRoom, accountKey, queryClient]);
+  const invitations = rooms.data?.invitations ?? [];
   const friends = useFriendInbox();
   const unreadFriends = friends.data?.items.filter((item) => !item.read) ?? [];
   const [notificationsAccount, setNotificationsAccount] = useState('');
@@ -71,14 +87,20 @@ export function AppShell() {
   const firstInboxPage = inbox.data?.pages[0];
   const latestDelivery = firstInboxPage?.latestDelivery;
   const bellProps = {
-    count: (firstInboxPage?.unreadCount ?? 0) + unreadFriends.length,
+    count: (firstInboxPage?.unreadCount ?? 0) + unreadFriends.length + invitations.length,
     latestId:
-      latestDelivery || unreadFriends.length
-        ? [latestDelivery?.id, latestDelivery?.createdAt, unreadFriends[0]?.id].join('/')
+      latestDelivery || unreadFriends.length || invitations.length
+        ? [
+            latestDelivery?.id,
+            latestDelivery?.createdAt,
+            unreadFriends[0]?.id,
+            invitations[0]?.invitationId,
+          ].join('/')
         : firstInboxPage && null,
     expanded: notificationsOpen,
     onClick: () => {
       setNotificationsAccount(accountKey);
+      if (rooms.isStale) void rooms.refetch();
       if (friends.isStale) void friends.refetch();
       if (inbox.isStale) void inbox.refetch();
     },
@@ -87,7 +109,7 @@ export function AppShell() {
   const [companionOpen, setCompanionOpen] = useState(false);
   const supportCardRef = useRef<HTMLButtonElement>(null);
   const [supportSource, setSupportSource] = useState<SupportSource | null>(() =>
-    shouldShowSupport() ? 'first-visit' : null,
+    !hash.startsWith('#join=') && shouldShowSupport() ? 'first-visit' : null,
   );
 
   const { cancelPendingRestoration, contentRef, mainRef, rowScrollRestoration, saveMainPosition } =
@@ -120,6 +142,7 @@ export function AppShell() {
 
   return (
     <div className="relative isolate flex h-dvh overflow-hidden bg-background wide:wide-screen-scale">
+      <RoomLink authenticated={!!accountKey} />
       {accountKey && (
         <ReleaseNotificationsPanel
           key={accountKey}

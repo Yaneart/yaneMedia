@@ -3,6 +3,8 @@ import {
   IsDefined,
   IsIn,
   IsNumber,
+  IsString,
+  Length,
   IsObject,
   IsUUID,
   Matches,
@@ -19,6 +21,11 @@ export class ControlDto {
 }
 
 export class CreateRoomDto extends ControlDto {
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @Length(1, 300)
+  title?: string;
+
   @Matches(MEDIA_REF_PATTERN)
   mediaRef!: string;
 

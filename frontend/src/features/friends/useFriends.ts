@@ -90,6 +90,9 @@ export function useFriendsLive(accountKey: string) {
     let timer: number;
     let stopped = false;
     let delay = 1000;
+    const syncRooms = () => {
+      void client.invalidateQueries({ queryKey: ['account', accountKey, 'rooms'] });
+    };
     const sync = () => {
       void client.invalidateQueries({ queryKey });
     };
@@ -108,8 +111,9 @@ export function useFriendsLive(accountKey: string) {
       socket.onopen = () => {
         delay = 1000;
         sync();
+        syncRooms();
       };
-      socket.onmessage = sync;
+      socket.onmessage = ({ data }) => (data === 'rooms' ? syncRooms() : sync());
       socket.onclose = ({ code }) => {
         if (stopped) return;
         if (code === 4001) {

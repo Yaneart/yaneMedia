@@ -16,6 +16,29 @@ export class RoomsController {
     return this.rooms.create(user.id, body);
   }
 
+  @Get()
+  list(@CurrentUser() user: AuthenticatedUser) {
+    return this.rooms.list(user.id);
+  }
+
+  @Post(':id/decline')
+  @HttpCode(204)
+  decline(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: JoinDto) {
+    this.rooms.decline(id, user.id, body.invitationId);
+  }
+
+  @Post(':id/link')
+  @HttpCode(200)
+  link(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.rooms.link(id, user.id);
+  }
+
+  @Post(':id/revoke')
+  @HttpCode(204)
+  revoke(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    this.rooms.revokeLink(id, user.id);
+  }
+
   @Get(':id')
   state(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.rooms.state(id, user.id);

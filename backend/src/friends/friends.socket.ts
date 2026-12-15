@@ -133,9 +133,9 @@ export class FriendsSocket implements OnModuleInit, OnModuleDestroy {
     return this.peers.has(id);
   }
 
-  notify(id: string) {
+  notify(id: string, event = 'refresh') {
     for (const peer of this.peers.get(id) ?? [])
-      if (peer.socket.readyState === WebSocket.OPEN) peer.socket.send('refresh');
+      if (peer.socket.readyState === WebSocket.OPEN) peer.socket.send(event);
   }
 
   presenceChanged(id: string, visibilityChanged = false) {

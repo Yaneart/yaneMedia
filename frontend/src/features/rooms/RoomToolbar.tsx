@@ -1,0 +1,349 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { mapAvatarUrl } from '@/entities/profile/api/profileApi';
+import { Button, Feedback, actionLink } from '@/shared';
+import { useFriends } from '../friends/useFriends';
+import { InviteButton } from './RoomInvites';
+import {
+  postRoom,
+  roomLabel,
+  roomPath,
+  useRoomAction,
+  useRooms,
+  type Content,
+  type Room,
+} from './useRooms';
+
+function Avatar({ member }: { member: Room['members'][number] }) {
+  const url = mapAvatarUrl(member.avatarUrl);
+  return (
+    <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-full bg-surface-elevated text-sm font-semibold ring-2 ring-surface">
+      {url ? (
+        <img src={url} className="size-full object-cover" alt="" />
+      ) : (
+        member.displayName.slice(0, 1)
+      )}
+    </span>
+  );
+}
+
+function Guests({ room }: { room: Room }) {
+  const friends = useFriends();
+  const [search, setSearch] = useState('');
+  const rows =
+    friends.data?.filter(
+      (p) =>
+        p.status === 'friends' &&
+        (p.displayName + ' @' + p.handle).toLowerCase().includes(search.trim().toLowerCase()),
+    ) ?? [];
+  return (
+    <>
+      <input
+        type="search"
+        aria-label="Поиск друзей"
+        placeholder="Имя или никнейм"
+        className="w-full rounded-control border border-context-border bg-surface px-3 py-2 focus:outline-action"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+      />
+      {friends.isError ? (
+        <Feedback compact tone="error">
+          Не удалось загрузить друзей
+        </Feedback>
+      ) : friends.isPending ? (
+        'Загружаем друзей…'
+      ) : !rows.length ? (
+        <p className="text-sm text-text-secondary">Друзья не найдены</p>
+      ) : (
+        [true, false, undefined].map((online) => {
+          const group = rows.filter((p) => p.online === online);
+          return (
+            group.length > 0 && (
+              <section key={String(online)} className="space-y-2">
+                <h3 className="text-caption font-semibold text-text-secondary">
+                  {online === undefined ? 'Статус скрыт' : online ? 'В сети' : 'Не в сети'}
+                </h3>
+                {group.map((p) => (
+                  <div className="flex flex-wrap items-center justify-between gap-2" key={p.userId}>
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <Avatar member={p} />
+                      <div className="min-w-0 text-sm">
+                        <p className="truncate font-medium">{p.displayName}</p>
+                        <p className="truncate text-text-secondary">@{p.handle}</p>
+                      </div>
+                    </div>
+                    <InviteButton room={room} userId={p.userId} />
+                  </div>
+                ))}
+              </section>
+            )
+          );
+        })
+      )}
+    </>
+  );
+}
+
+function OwnerTools({ room }: { room: Room }) {
+  const action = useRoomAction();
+  const [link, setLink] = useState<{ url: string; expiresAt: number }>();
+  const [copied, setCopied] = useState(false);
+  function copy() {
+    action.mutate(async () => {
+      const ticket = await postRoom<{ invitationId: string; expiresAt: number }>(
+        '/' + room.id + '/link',
+      );
+      const url = location.origin + '/#join=' + room.id + '.' + ticket.invitationId;
+      setLink({ url, expiresAt: ticket.expiresAt });
+      try {
+        await navigator.clipboard.writeText(url);
+        setCopied(true);
+      } catch {
+        setCopied(false);
+      }
+    });
+  }
+  return (
+    <>
+      <fieldset disabled={action.isPending} className="space-y-2">
+        <legend className="text-caption font-semibold text-text-secondary">
+          Управление просмотром
+        </legend>
+        <div className="flex flex-wrap gap-2">
+          {(['owner', 'all'] as const).map((control) => (
+            <Button
+              key={control}
+              size="small"
+              aria-pressed={control === room.control}
+              variant={control === room.control ? 'primary' : 'subtle'}
+              onClick={() => action.mutate(() => postRoom('/' + room.id + '/control', { control }))}
+            >
+              {control === 'owner' ? 'Только я' : 'Все'}
+            </Button>
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button size="small" variant="subtle" onClick={copy}>
+            Скопировать ссылку
+          </Button>
+          {room.linkExpiresAt && (
+            <Button
+              size="small"
+              variant="text"
+              onClick={() => action.mutate(() => postRoom('/' + room.id + '/revoke'))}
+            >
+              Отозвать
+            </Button>
+          )}
+        </div>
+        <p className="text-caption text-text-secondary">
+          Только для друзей ·{' '}
+          {room.linkExpiresAt
+            ? 'до ' + new Date(room.linkExpiresAt).toLocaleTimeString('ru')
+            : 'на 10 минут'}
+        </p>
+        {link &&
+          room.linkExpiresAt === link.expiresAt &&
+          (copied ? (
+            <p role="status">Ссылка скопирована</p>
+          ) : (
+            <input
+              aria-label="Ссылка для копирования"
+              className="w-full"
+              readOnly
+              onFocus={(e) => e.target.select()}
+              value={link.url}
+            />
+          ))}
+      </fieldset>
+      {action.isError && (
+        <Feedback compact tone="error">
+          Не удалось обновить комнату
+        </Feedback>
+      )}
+      <Guests room={room} />
+    </>
+  );
+}
+
+function RoomDialog({ room, other, close }: { room?: Room; other?: Room; close: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const action = useRoomAction();
+  useEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  const current = room ?? other;
+  return (
+    <dialog
+      ref={ref}
+      aria-label="Смотреть вместе"
+      onCancel={close}
+      className="fixed inset-0 m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-md space-y-4 overflow-auto rounded-card border border-border bg-popover p-4 text-text-primary shadow-overlay backdrop:bg-black/60 sm:p-6"
+    >
+      <header className="flex items-center justify-between gap-2">
+        <h2 className="text-heading font-semibold">Смотреть вместе</h2>
+        <Button size="small" variant="subtle" iconOnly aria-label="Закрыть" onClick={close}>
+          ×
+        </Button>
+      </header>
+      {!current ? (
+        <p role="status">Комната закрыта или доступ отозван</p>
+      ) : (
+        <>
+          {other ? (
+            <Link className={actionLink.text} to={roomPath(other)} onClick={close}>
+              Вернуться в комнату «{roomLabel(other)}»
+            </Link>
+          ) : (
+            <p className="text-sm wrap-anywhere">{roomLabel(current)}</p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {current.members.map((p) => (
+              <span
+                key={p.userId}
+                className="flex min-w-0 items-center gap-2 rounded-full bg-surface pr-3 text-sm"
+              >
+                <Avatar member={p} />
+                <span className="truncate">{p.displayName}</span>
+              </span>
+            ))}
+          </div>
+          {room?.owner && <OwnerTools room={room} />}
+          <Button
+            variant="danger"
+            size="small"
+            disabled={action.isPending}
+            onClick={() =>
+              action.mutate(async () => {
+                await postRoom('/' + current.id + '/leave');
+                close();
+              })
+            }
+          >
+            {current.owner ? 'Завершить комнату' : 'Выйти из комнаты'}
+          </Button>
+          {action.isError && (
+            <Feedback compact tone="error">
+              Не удалось выйти
+            </Feedback>
+          )}
+        </>
+      )}
+    </dialog>
+  );
+}
+
+export function RoomToolbar({
+  content,
+  authenticated,
+}: {
+  content: Content;
+  authenticated: boolean;
+}) {
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+  const rooms = useRooms();
+  const action = useRoomAction();
+  const [params] = useSearchParams();
+  const [open, setOpen] = useState(false);
+  const [activeId, setActiveId] = useState(params.get('room'));
+  const list = rooms.data?.rooms ?? [];
+  const matching = list.filter(
+    (r) =>
+      r.mediaRef === content.mediaRef &&
+      r.episode?.episodeNumber === content.episode?.episodeNumber &&
+      r.episode?.seasonNumber === content.episode?.seasonNumber,
+  );
+  const requested = params.get('room');
+  const room =
+    matching.find((r) => r.id === requested) ?? matching.find((r) => r.owner) ?? matching[0];
+  const owner = list.find((r) => r.owner);
+  const id = room?.id;
+  useEffect(() => {
+    if (id) setActiveId(id);
+  }, [id]);
+  function show() {
+    if (!authenticated) {
+      void navigate('/login?returnTo=' + encodeURIComponent(pathname + search));
+      return;
+    }
+    if (room || owner) setOpen(true);
+    else
+      action.mutate(
+        async () => {
+          const created = await postRoom<{ id: string }>('', { ...content, control: 'owner' });
+          setActiveId(created.id);
+        },
+        { onSuccess: () => setOpen(true) },
+      );
+  }
+  return (
+    <>
+      <div className="flex min-w-0 items-center gap-2">
+        <button
+          type="button"
+          title="Смотреть вместе"
+          aria-label="Смотреть вместе"
+          aria-haspopup={authenticated ? 'dialog' : undefined}
+          disabled={action.isPending || (authenticated && rooms.isPending)}
+          onClick={show}
+          className="grid size-10 shrink-0 place-items-center rounded-full border border-context-border bg-surface-elevated shadow-sm transition-colors hover:border-action hover:text-accent-text focus-visible:outline-action"
+        >
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 20 20"
+            aria-hidden="true"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+          >
+            <path d="M4 10h12M10 4v12" />
+          </svg>
+        </button>
+        {room && (
+          <>
+            <div className="flex -space-x-2">
+              {room.members.slice(0, 3).map((p) => (
+                <button
+                  type="button"
+                  key={p.userId}
+                  className="group relative rounded-full focus-visible:outline-action"
+                  aria-label={p.displayName}
+                  onClick={show}
+                >
+                  <Avatar member={p} />
+                  <span className="absolute bottom-full left-0 z-10 mb-2 hidden max-w-36 truncate rounded-control bg-popover px-2 py-1 text-caption shadow-overlay group-hover:block group-focus:block">
+                    {p.displayName}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <span className="text-sm" aria-label={'Участников: ' + room.members.length}>
+              {room.members.length}
+            </span>
+          </>
+        )}
+      </div>
+      {action.isError || rooms.isError ? (
+        <Feedback compact tone="error">
+          Комната недоступна
+        </Feedback>
+      ) : (
+        activeId &&
+        rooms.isSuccess &&
+        !list.some((r) => r.id === activeId) &&
+        !open && (
+          <Feedback compact onDismiss={() => setActiveId(null)}>
+            Комната закрыта или доступ отозван
+          </Feedback>
+        )
+      )}
+      {open && (
+        <RoomDialog room={room} other={room ? undefined : owner} close={() => setOpen(false)} />
+      )}
+    </>
+  );
+}

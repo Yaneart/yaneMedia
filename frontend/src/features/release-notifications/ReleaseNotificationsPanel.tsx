@@ -1,3 +1,5 @@
+import { RoomNotice } from '@/features/rooms/RoomInvites';
+import { useRooms } from '@/features/rooms/useRooms';
 import { useMutation } from '@tanstack/react-query';
 import BellIcon from '@mingcute/react/core-regular/notification';
 import { type MouseEvent, useEffect, useId, useRef, useState } from 'react';
@@ -278,7 +280,9 @@ export function ReleaseNotificationsPanel({
   const ids = notices.filter((item) => !item.read).map((item) => item.id);
   const friendRead = useFriendSettings();
   const releasesUnread = pages[0]?.unreadCount ?? 0;
-  const unread = releasesUnread + ids.length;
+  const rooms = useRooms();
+  const invitations = rooms.data?.invitations ?? [];
+  const unread = releasesUnread + ids.length + invitations.length;
   const busy = friendRead.isPending || read.isPending || clear.isPending || undo.isPending;
   const runAction = (action: () => void) => {
     setError('');
@@ -343,7 +347,7 @@ export function ReleaseNotificationsPanel({
               variant="ghost"
               aria-label="Отметить все прочитанными"
               title="Отметить все прочитанными"
-              disabled={!unread || busy}
+              disabled={(!releasesUnread && !ids.length) || busy}
               onClick={() =>
                 runAction(() => {
                   if (releasesUnread) read.mutate(undefined);
@@ -383,6 +387,14 @@ export function ReleaseNotificationsPanel({
         </Button>
 
         <div className="yane-content-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5">
+          {rooms.isError && (
+            <Feedback compact tone="error">
+              Не удалось обновить приглашения.
+            </Feedback>
+          )}
+          {invitations.map((item) => (
+            <RoomNotice key={item.invitationId} item={item} onClose={onClose} />
+          ))}
           {(friends.isError || friendRead.isError) && (
             <Feedback tone="error" compact>
               Не удалось обновить уведомления о дружбе.
@@ -420,6 +432,8 @@ export function ReleaseNotificationsPanel({
           {!friends.isPending &&
             !friends.isError &&
             !notices.length &&
+            !invitations.length &&
+            rooms.isSuccess &&
             !inbox.isPending &&
             !inbox.isError &&
             !groups.length && (

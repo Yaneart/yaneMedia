@@ -12,12 +12,15 @@ import type { CreateRoomDto, PlaybackDto } from './rooms.dto';
 
 const ownerTimeout = 60_000;
 const inviteLifetime = 10 * 60_000;
+type Ticket = { invitationId: string; expiresAt: number };
 type Room = CreateRoomDto & {
   id: string;
   ownerId: string;
   expiresAt: number;
   members: Set<string>;
-  invitations: Map<string, { invitationId: string; expiresAt: number }>;
+  invitations: Map<string, Ticket>;
+  link?: Ticket;
+  outcomes: Map<string, 'declined' | 'expired' | 'unavailable'>;
   accessVersion: number;
   playback: { playing: boolean; positionSeconds: number; updatedAt: number };
 };
@@ -31,22 +34,90 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     this.friends.accessRevoked.on('pair', this.revoke);
-    this.timer = setInterval(() => {
-      for (const room of this.rooms.values()) {
-        if (room.expiresAt <= Date.now()) {
-          this.rooms.delete(room.id);
-          continue;
-        }
-        for (const [id, invite] of room.invitations)
-          if (invite.expiresAt <= Date.now()) room.invitations.delete(id);
-      }
-    }, ownerTimeout);
+    this.timer = setInterval(() => this.cleanup(), 2000);
   }
 
   onModuleDestroy() {
     clearInterval(this.timer);
     this.friends.accessRevoked.off('pair', this.revoke);
     this.rooms.clear();
+  }
+
+  private notify(room: Room) {
+    for (const id of room.members) this.friends.refreshRooms(id);
+  }
+
+  private close(room: Room) {
+    this.rooms.delete(room.id);
+    this.notify(room);
+    for (const id of room.invitations.keys()) this.friends.refreshRooms(id);
+  }
+
+  private finishInvite(room: Room, id: string, outcome: 'declined' | 'expired' | 'unavailable') {
+    if (!room.invitations.delete(id)) return;
+    room.outcomes.set(id, outcome);
+    this.friends.refreshRooms(id);
+    this.friends.refreshRooms(room.ownerId);
+  }
+
+  private cleanup() {
+    const now = Date.now();
+    for (const room of this.rooms.values()) {
+      if (room.expiresAt <= now) {
+        this.close(room);
+        continue;
+      }
+      for (const [id, invite] of room.invitations)
+        if (invite.expiresAt <= now) this.finishInvite(room, id, 'expired');
+      if (room.link && room.link.expiresAt <= now) {
+        delete room.link;
+        this.friends.refreshRooms(room.ownerId);
+      }
+    }
+  }
+
+  async list(user: string) {
+    this.cleanup();
+    const ids = new Set<string>();
+    for (const room of this.rooms.values()) {
+      if (room.members.has(user)) for (const id of room.members) ids.add(id);
+      if (room.invitations.has(user)) ids.add(room.ownerId);
+    }
+    const profiles = await this.friends.roomProfiles([...ids]);
+    const byId = new Map(profiles.map((p) => [p.userId, p]));
+    type Content = Pick<Room, 'id' | 'mediaRef' | 'episode'> & { title: string };
+    const rooms: (Content & {
+      control: Room['control'];
+      owner: boolean;
+      members: typeof profiles;
+      sent?: string[];
+      outcomes?: Record<string, string>;
+      linkExpiresAt?: number;
+    })[] = [];
+    const invitations: (Content & Ticket & { sender: (typeof profiles)[number] })[] = [];
+    for (const room of this.rooms.values()) {
+      if (room.expiresAt <= Date.now()) continue;
+      const { id, title, mediaRef, episode, control, ownerId } = room;
+      const content = { id, title: title ?? mediaRef, mediaRef, episode };
+      const sender = byId.get(ownerId);
+      const ticket = room.invitations.get(user);
+      if (ticket && sender && ticket.expiresAt > Date.now())
+        invitations.push({ ...content, ...ticket, sender });
+      if (!room.members.has(user)) continue;
+      const owner = ownerId === user;
+      rooms.push({
+        ...content,
+        control,
+        owner,
+        members: profiles.filter((p) => room.members.has(p.userId)),
+        ...(owner && {
+          sent: [...room.invitations.keys()],
+          outcomes: Object.fromEntries(room.outcomes),
+          linkExpiresAt: room.link?.expiresAt,
+        }),
+      });
+    }
+    return { rooms, invitations };
   }
 
   private revoke = (actor: string, target: string, action: 'block' | 'remove') => {
@@ -56,8 +127,9 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       if (!actorPresent && !targetPresent) continue;
       if (action === 'remove' && room.ownerId !== actor && room.ownerId !== target) continue;
       room.accessVersion++;
-      if (actorPresent) room.invitations.delete(target);
-      if (targetPresent) room.invitations.delete(actor);
+      if (actorPresent) this.finishInvite(room, target, 'unavailable');
+      if (targetPresent) this.finishInvite(room, actor, 'unavailable');
+      this.notify(room);
       if (actorPresent && targetPresent)
         room.members.delete(room.ownerId === target ? actor : target);
     }
@@ -66,7 +138,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
   private active(id: string) {
     const room = this.rooms.get(id);
     if (!room || room.expiresAt <= Date.now()) {
-      this.rooms.delete(id);
+      if (room) this.close(room);
       throw new NotFoundException();
     }
     return room;
@@ -81,7 +153,17 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
 
   private snapshot(room: Room) {
     const { id, ownerId, mediaRef, episode, control, playback, members, expiresAt } = room;
-    return { id, ownerId, mediaRef, episode, control, playback, members: [...members], expiresAt };
+    return {
+      id,
+      ownerId,
+      title: room.title,
+      mediaRef,
+      episode,
+      control,
+      playback,
+      members: [...members],
+      expiresAt,
+    };
   }
 
   create(ownerId: string, body: CreateRoomDto) {
@@ -95,10 +177,12 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       expiresAt: Date.now() + ownerTimeout,
       members: new Set([ownerId]),
       invitations: new Map(),
+      outcomes: new Map(),
       accessVersion: 0,
       playback: { playing: false, positionSeconds: 0, updatedAt: Date.now() },
     };
     this.rooms.set(room.id, room);
+    this.notify(room);
     return this.snapshot(room);
   }
 
@@ -133,18 +217,49 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     if (pending && pending.expiresAt > Date.now()) return pending;
     const invite = { invitationId: randomUUID(), expiresAt: Date.now() + inviteLifetime };
     room.invitations.set(user, invite);
+    room.outcomes.delete(user);
+    this.friends.refreshRooms(owner);
+    this.friends.refreshRooms(user);
     return invite;
+  }
+
+  link(id: string, owner: string) {
+    const room = this.member(id, owner, true);
+    if (!room.link || room.link.expiresAt <= Date.now()) {
+      room.link = { invitationId: randomUUID(), expiresAt: Date.now() + inviteLifetime };
+      this.friends.refreshRooms(owner);
+    }
+    return room.link;
+  }
+
+  revokeLink(id: string, owner: string) {
+    const room = this.member(id, owner, true);
+    delete room.link;
+    this.friends.refreshRooms(owner);
+  }
+
+  decline(id: string, user: string, invitationId: string) {
+    const room = this.active(id);
+    const ticket = room.invitations.get(user);
+    if (!ticket || ticket.invitationId !== invitationId || ticket.expiresAt <= Date.now())
+      throw new NotFoundException();
+    this.finishInvite(room, user, 'declined');
   }
 
   async join(id: string, user: string, invitationId: string) {
     const room = this.active(id);
-    const invite = room.invitations.get(user);
+    const ticket = () =>
+      room.link?.invitationId === invitationId ? room.link : room.invitations.get(user);
+    const invite = ticket();
     if (!invite || invite.invitationId !== invitationId || invite.expiresAt <= Date.now())
       throw new NotFoundException();
     await this.checkAccess(room, user);
-    if (invite.expiresAt <= Date.now()) throw new NotFoundException();
+    if (ticket() !== invite || invite.expiresAt <= Date.now()) throw new NotFoundException();
+    if (room.members.has(user)) return this.snapshot(room);
     room.invitations.delete(user);
+    room.outcomes.delete(user);
     room.members.add(user);
+    this.notify(room);
     room.accessVersion++;
     return this.snapshot(room);
   }
@@ -152,6 +267,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
   control(id: string, user: string, control: Room['control']) {
     const room = this.member(id, user, true);
     room.control = control;
+    this.notify(room);
     return this.snapshot(room);
   }
 
@@ -168,15 +284,15 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
 
   leave(id: string, user: string) {
     const room = this.member(id, user);
-    if (user === room.ownerId) this.rooms.delete(id);
+    if (user === room.ownerId) this.close(room);
     else {
+      this.notify(room);
       room.members.delete(user);
       room.accessVersion++;
     }
   }
 
   end(id: string, user: string) {
-    this.member(id, user, true);
-    this.rooms.delete(id);
+    this.close(this.member(id, user, true));
   }
 }
