@@ -1,3 +1,11 @@
+import { useSearchParams } from 'react-router';
+import { postRoom, useRooms } from '@/features/rooms/useRooms';
+import {
+  sourceIssue,
+  sameEpisode,
+  roomPosition,
+  type RoomPlayback,
+} from '@/features/rooms/playback';
 import { RoomToolbar } from '@/features/rooms/RoomToolbar';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
@@ -74,7 +82,7 @@ import {
   type MediaPlayerStatus,
 } from '@/widgets/media-player';
 import { Spinner, YaneMark, YaneMarkField } from '@/shared';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import type { MediaAvailabilityStatus } from '../model/useMediaAvailability';
 import { useMediaEpisodeAvailability } from '../model/useMediaEpisodeAvailability';
@@ -1216,7 +1224,6 @@ export function MediaView({
       positionSeconds: number,
     ) => {
       const episodeMetadata = findEpisodeMetadata(media, episode);
-      userEpisodeSelectionRef.current = false;
 
       startSession({
         mediaRef: media.mediaRef,
@@ -1264,8 +1271,60 @@ export function MediaView({
     }
   };
 
-  const selectDirectEpisode = async (episode: DirectEpisodeOption, hostSignal: AbortSignal) => {
+  const roomContent = {
+    mediaRef: media.mediaRef,
+    title: media.title,
+    episode: usesEpisodePlayback(media)
+      ? ((localSelected
+          ? localFiles.find((row) => row.file.ref === local.snapshot?.selectedFileRef)?.episode
+          : activeTorrentId || torrentSelected
+            ? torrentFiles.find((row) => row.file.ref === torrentSession?.selectedFileRef)?.episode
+            : selectedPlaybackEpisode) ??
+        requestedEpisode ??
+        sessionPlaybackEpisode ??
+        null)
+      : null,
+  };
+  const [roomParams] = useSearchParams();
+  const roomsQuery = useRooms();
+  const rooms = kids ? [] : roomsQuery.data?.rooms.filter((r) => r.mediaRef === media.mediaRef);
+  const requestedRoom = roomParams.get('room');
+  const room = requestedRoom
+    ? rooms?.find((r) => r.id === requestedRoom)
+    : (rooms?.find((r) => r.owner) ?? rooms?.[0]);
+  const [adActive, setAdActive] = useState(false);
+  const [syncMessage, setSyncMessage] = useState('');
+  const issue = room
+    ? sourceIssue(playerSource, localSelected, !!activeTorrentId || torrentSelected)
+    : '';
+  const canControl = !room || room.owner || room.control === 'all';
+  const episodeMatches = !room || sameEpisode(room.episode, selectedPlaybackEpisode);
+  const roomPlayback: RoomPlayback | undefined =
+    room && !issue && episodeMatches && roomsQuery.data
+      ? {
+          room,
+          sampledAt: roomsQuery.data.sampledAt,
+          report: setSyncMessage,
+          send: async (command) =>
+            (
+              await postRoom<{ playback: { version: number } }>(
+                '/' + room.id + '/playback',
+                command,
+              )
+            ).playback.version,
+          refresh: () => {
+            void roomsQuery.refetch();
+          },
+        }
+      : undefined;
+
+  const selectDirectEpisode = async (
+    episode: DirectEpisodeOption,
+    hostSignal: AbortSignal,
+    remote = false,
+  ) => {
     hostSignal.throwIfAborted();
+    if (!remote && room && !canControl) throw new Error('Серии переключает владелец комнаты');
     if (episode.key === selectedDirectEpisode?.key) return;
     episodeRequestRef.current?.abort();
     const request = new AbortController();
@@ -1312,6 +1371,15 @@ export function MediaView({
       if (!source) throw new Error('Для этой серии пока нет доступного источника');
       await adSettings;
       signal.throwIfAborted();
+      // Refresh before switching locally so the old room episode cannot switch us back.
+      if (!remote && room) {
+        await postRoom('/' + room.id + '/playback', {
+          version: room.playback.version,
+          action: 'episode',
+          episode: getPlaybackEpisode(episode),
+        }).finally(() => roomsQuery.refetch());
+        signal.throwIfAborted();
+      }
       userEpisodeSelectionRef.current = true;
       setSelectedPlaybackMode(playbackMode);
       setSelectedDirectEpisodeKey(episode.key);
@@ -1326,6 +1394,30 @@ export function MediaView({
       if (episodeRequestRef.current === request) episodeRequestRef.current = null;
     }
   };
+
+  const followEpisode = useEffectEvent(async (signal: AbortSignal) => {
+    if (adActive || !room?.episode || episodeMatches || issue || episodeRequestRef.current) return;
+    const next = directEpisodes.find((e) => sameEpisode(getPlaybackEpisode(e), room.episode));
+    if (!next) throw new Error();
+    await selectDirectEpisode(next, signal, true);
+  });
+  const roomEpisode = JSON.stringify(room?.episode);
+  useEffect(() => {
+    const request = new AbortController();
+    void followEpisode(request.signal).catch(() => {
+      if (!request.signal.aborted)
+        setSyncMessage('Серия комнаты недоступна. Выберите другой прямой источник.');
+    });
+    return () => request.abort();
+  }, [
+    room?.id,
+    adActive,
+    roomEpisode,
+    episodeMatches,
+    issue,
+    directEpisodes.length,
+    selectedSource?.provider,
+  ]);
 
   const selectDirectProvider = (provider: string) => {
     const sources = currentDirectSources.filter((source) => source.provider === provider);
@@ -1427,11 +1519,13 @@ export function MediaView({
         ? getPlaybackEpisode(selectedDirectEpisode)
         : null;
     const positionSeconds =
-      savedProgress &&
-      !userEpisodeSelectionRef.current &&
-      hasSameEpisode(savedProgress.episode, episode)
-        ? savedProgress.positionSeconds
-        : 0;
+      roomPlayback && roomPlayback.room.playback.version > 0
+        ? roomPosition(roomPlayback)
+        : savedProgress &&
+            !userEpisodeSelectionRef.current &&
+            hasSameEpisode(savedProgress.episode, episode)
+          ? savedProgress.positionSeconds
+          : 0;
 
     if (isDirectMediaSource(source)) {
       setSelectedPlaybackMode('direct');
@@ -1534,25 +1628,20 @@ export function MediaView({
                   {!kids && (
                     <RoomToolbar
                       authenticated={authState.status === 'authenticated'}
-                      content={{
-                        mediaRef: media.mediaRef,
-                        title: media.title,
-                        episode: usesEpisodePlayback(media)
-                          ? ((localSelected
-                              ? localFiles.find(
-                                  (row) => row.file.ref === local.snapshot?.selectedFileRef,
-                                )?.episode
-                              : activeTorrentId || torrentSelected
-                                ? torrentFiles.find(
-                                    (row) => row.file.ref === torrentSession?.selectedFileRef,
-                                  )?.episode
-                                : selectedPlaybackEpisode) ??
-                            requestedEpisode ??
-                            sessionPlaybackEpisode ??
-                            null)
-                          : null,
-                      }}
+                      room={room}
+                      content={roomContent}
                     />
+                  )}
+                  {room && (
+                    <span role="status" className="text-caption text-text-secondary">
+                      {issue
+                        ? issue +
+                          ' Выберите прямой MP4 или HLS' +
+                          (usableDirectSources[0] ? ' — ' + usableDirectSources[0].label : '') +
+                          '.'
+                        : syncMessage ||
+                          (canControl ? 'Совместный просмотр' : 'Управляет владелец')}
+                    </span>
                   )}
                   {isToolbarLoading ? (
                     <AvailabilityToolbarStatus />
@@ -1680,7 +1769,9 @@ export function MediaView({
                 preferences={preferences}
                 playbackAds={playbackAds}
                 localPlayback={localSelected ? (local.playback ?? undefined) : undefined}
-                navigation={playerNavigation}
+                onAdActive={setAdActive}
+                roomPlayback={roomPlayback}
+                navigation={room && !canControl && !issue ? undefined : playerNavigation}
                 loading={
                   localSelected ? (
                     <TorrentPreparation key={local.preparationId} state={local.preparationState} />

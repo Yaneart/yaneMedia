@@ -12,7 +12,14 @@ export function roomTests(
   let base: string;
   let room: string;
   const movie = { mediaRef: 'imdb:tt1234567', episode: null, control: 'owner' };
-  const play = { action: 'play', positionSeconds: 12.5 };
+  const play = {
+    version: 0,
+    provider: 'veoveo',
+    edition: 'original',
+    durationSeconds: 120,
+    action: 'play',
+    positionSeconds: 12.5,
+  };
 
   async function request(actor: Account, path: string, body?: unknown) {
     return fetch(base + path, {
@@ -95,6 +102,46 @@ export function roomTests(
     await post(b, 'playback', play, 404);
   });
 
+  it('serializes playback, validates timelines and resets them on episode changes', async () => {
+    await create({ ...movie, episode: { seasonNumber: 1, episodeNumber: 1 } });
+    await post(b, 'join', await invite(b));
+    const next = { version: 1, action: 'episode', episode: { seasonNumber: 2, episodeNumber: 1 } };
+    await post(a, 'playback', play);
+    await post(b, 'playback', next, 403);
+    await post(a, 'control', { control: 'all' });
+    await post(b, 'playback', play, 409);
+    for (const change of [
+      { provider: 'other' },
+      { edition: 'cut' },
+      { durationSeconds: 124 },
+      { positionSeconds: 130 },
+    ])
+      await post(b, 'playback', { ...play, version: 1, ...change }, 409);
+    await post(b, 'playback', { ...next, episode: {} }, 400);
+    await post(b, 'playback', next);
+    expect(await (await request(a, '')).json()).toMatchObject({
+      rooms: [
+        {
+          episode: next.episode,
+          serverTime: expect.any(Number) as number,
+          playback: { version: 2, playing: true, positionSeconds: 0 },
+        },
+      ],
+    });
+    const bind = { ...play, action: 'timeline', version: 2, durationSeconds: 150 };
+    await post(b, 'playback', bind, 409);
+    expect(await post(a, 'playback', bind)).toMatchObject({
+      playback: {
+        version: 3,
+        playing: true,
+        positionSeconds: 0,
+        timeline: { durationSeconds: 150 },
+      },
+    });
+    await post(a, 'playback', { ...bind, version: 3 }, 409);
+    await post(b, 'playback', next, 409);
+  });
+
   it('restricts administration to the owner even under shared control', async () => {
     await create();
     await post(b, 'join', await invite(b));
@@ -106,13 +153,13 @@ export function roomTests(
     await post(b, 'control', { control: 'owner' }, 403);
     await post(b, 'playback', { ...play, action: 'end' }, 400);
     await post(b, 'playback', play);
-    await post(b, 'playback', { action: 'seek', positionSeconds: 47 });
+    await post(b, 'playback', { ...play, version: 1, action: 'seek', positionSeconds: 47 });
     expect(await post(a, 'reconnect')).toMatchObject({
       playback: { playing: true, positionSeconds: 47 },
     });
     await post(a, 'control', { control: 'owner' });
     await post(b, 'playback', play, 403);
-    await post(a, 'playback', { ...play, action: 'pause' });
+    await post(a, 'playback', { ...play, version: 2, action: 'pause' });
     expect(await post(b, 'reconnect')).toMatchObject({ playback: { playing: false } });
   });
 

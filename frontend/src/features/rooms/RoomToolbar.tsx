@@ -238,9 +238,11 @@ function RoomDialog({ room, other, close }: { room?: Room; other?: Room; close: 
 export function RoomToolbar({
   content,
   authenticated,
+  room,
 }: {
   content: Content;
   authenticated: boolean;
+  room?: Room;
 }) {
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
@@ -250,15 +252,6 @@ export function RoomToolbar({
   const [open, setOpen] = useState(false);
   const [activeId, setActiveId] = useState(params.get('room'));
   const list = rooms.data?.rooms ?? [];
-  const matching = list.filter(
-    (r) =>
-      r.mediaRef === content.mediaRef &&
-      r.episode?.episodeNumber === content.episode?.episodeNumber &&
-      r.episode?.seasonNumber === content.episode?.seasonNumber,
-  );
-  const requested = params.get('room');
-  const room =
-    matching.find((r) => r.id === requested) ?? matching.find((r) => r.owner) ?? matching[0];
   const owner = list.find((r) => r.owner);
   const id = room?.id;
   useEffect(() => {
@@ -275,6 +268,11 @@ export function RoomToolbar({
         async () => {
           const created = await postRoom<{ id: string }>('', { ...content, control: 'owner' });
           setActiveId(created.id);
+          if (params.has('room')) {
+            const next = new URLSearchParams(params);
+            next.set('room', created.id);
+            void navigate({ search: next.toString() }, { replace: true });
+          }
         },
         { onSuccess: () => setOpen(true) },
       );

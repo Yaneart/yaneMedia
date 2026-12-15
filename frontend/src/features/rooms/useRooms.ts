@@ -8,9 +8,18 @@ export type Content = {
   episode: { seasonNumber?: number; episodeNumber: number; absoluteEpisodeNumber?: number } | null;
 };
 type Member = { userId: string; displayName: string; handle: string; avatarUrl: string | null };
+export type Timeline = { provider: string; edition: string; durationSeconds: number };
 export type Room = Content & {
   id: string;
   owner: boolean;
+  serverTime: number;
+  playback: {
+    version: number;
+    updatedAt: number;
+    playing: boolean;
+    positionSeconds: number;
+    timeline?: Timeline;
+  };
   members: Member[];
   control: 'owner' | 'all';
   sent?: string[];
@@ -61,11 +70,14 @@ export function useRooms() {
     enabled: !!key[1],
     staleTime: 15000,
     refetchOnWindowFocus: 'always',
-    queryFn: ({ signal }) =>
-      apiRequest<{ rooms: Room[]; invitations: Invitation[] }>('/rooms', {
+    queryFn: async ({ signal }) => {
+      const start = Date.now();
+      const data = await apiRequest<{ rooms: Room[]; invitations: Invitation[] }>('/rooms', {
         credentials: 'include',
         signal,
-      }),
+      });
+      return { ...data, sampledAt: (start + Date.now()) / 2 };
+    },
   });
 }
 

@@ -2,6 +2,8 @@ import { Type } from 'class-transformer';
 import {
   IsDefined,
   IsIn,
+  IsInt,
+  Max,
   IsNumber,
   IsString,
   Length,
@@ -48,9 +50,35 @@ export class JoinDto {
 }
 
 export class PlaybackDto {
-  @IsIn(['play', 'pause', 'seek'])
-  action!: 'play' | 'pause' | 'seek';
+  @IsInt()
+  @Min(0)
+  version!: number;
 
+  @IsIn(['play', 'pause', 'seek', 'episode', 'timeline'])
+  action!: 'play' | 'pause' | 'seek' | 'episode' | 'timeline';
+
+  @ValidateIf((body: PlaybackDto) => body.action === 'episode')
+  @IsObject()
+  @ValidateNested()
+  @Type(() => SaveContinueWatchingEpisodeDto)
+  episode?: SaveContinueWatchingEpisodeDto;
+
+  @ValidateIf((body: PlaybackDto) => body.action !== 'episode')
+  @Matches(/^[a-zA-Z0-9_.-]{1,64}$/)
+  provider!: string;
+
+  @ValidateIf((body: PlaybackDto) => body.action !== 'episode')
+  @IsString()
+  @Length(1, 300)
+  edition!: string;
+
+  @ValidateIf((body: PlaybackDto) => body.action !== 'episode')
+  @IsNumber()
+  @Min(0.01)
+  @Max(604800)
+  durationSeconds!: number;
+
+  @ValidateIf((body: PlaybackDto) => body.action !== 'episode' && body.action !== 'timeline')
   @IsNumber()
   @Min(0)
   positionSeconds!: number;

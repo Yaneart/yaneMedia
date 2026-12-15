@@ -1,4 +1,5 @@
-﻿import type { MediaSourceOption } from '@/entities/media-source';
+import { connectPlayback, type RoomPlayback } from '@/features/rooms/playback';
+import type { MediaSourceOption } from '@/entities/media-source';
 import type { SelectOption } from '@/shared';
 import { createAdStatistics, playerAdEvents, type PlaybackAds } from '@/entities/playback-ads';
 import { rememberTorrentAudio, type TorrentSession } from '@/entities/torrent-session';
@@ -119,6 +120,8 @@ type MediaVideoRendererProps = {
   torrentTimeline?: TorrentVideoTimeline;
   localPlayback?: LocalPlayback;
   preferences?: PreferencesAdapter;
+  roomPlayback?: RoomPlayback;
+  onAdActive?: (active: boolean) => void;
   navigation?: PlayerNavigation;
   playbackAds?: PlaybackAds;
   onReady: () => void;
@@ -157,12 +160,20 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
   const waitingLaunchRef = useRef<string | null>(null);
   const initializingRef = useRef<{ position: number; preroll: boolean } | null>(null);
   const adStatisticsRef = useRef<ReturnType<typeof createAdStatistics>>(null);
+  const syncRef = useRef<() => void>(() => undefined);
   const settleSourceRef = useRef<() => void>(() => undefined);
 
   useLayoutEffect(() => {
     resolvingUrlRef.current = playbackUrl === undefined;
     propsRef.current = props;
   });
+
+  const roomId = props.roomPlayback?.room.id;
+  useLayoutEffect(() => {
+    if (!roomId) return;
+    const timer = window.setInterval(() => syncRef.current(), 250);
+    return () => window.clearInterval(timer);
+  }, [roomId]);
 
   useLayoutEffect(() => {
     const player = document.createElement('yane-player');
@@ -350,10 +361,29 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
           stopKeepingViewerActive?.();
           if (attempted) midroll.clock.finish(played);
           else midroll.clock.suspend();
+          if (attempted) synchronize = connectPlayback(player);
           midrollRunning = false;
+          if (!disposed) propsRef.current.onAdActive?.(false);
           if (!disposed) settleSourceRef.current();
         }
       });
+    };
+    let synchronize = connectPlayback(player);
+    syncRef.current = () => {
+      const { roomPlayback, source, navigation } = propsRef.current;
+      if (
+        !roomPlayback ||
+        disposed ||
+        changingLaunch() ||
+        resolvingUrlRef.current ||
+        initializingRef.current ||
+        midrollRunning ||
+        navigation?.pending
+      )
+        return;
+      const snapshot = player.runtime?.getSnapshot();
+      if (snapshot && snapshot.source?.revision === loadedRevisionRef.current)
+        synchronize(roomPlayback, source, snapshot);
     };
     const onState = ({ detail: event }: CustomEvent<PlayerEvent>) => {
       if (
@@ -389,6 +419,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
         propsRef.current.onReady();
       }
       if (initializingRef.current) return;
+      if (propsRef.current.roomPlayback) queueMicrotask(syncRef.current);
       if (canCountPlayback(snapshot)) reportPlaybackStart();
       if (snapshot.playback === 'playing') playingAtEnd = true;
       if (
@@ -524,6 +555,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
     player.addEventListener('yp-error', onError);
     player.addEventListener('yp-ended', onEnded);
     const onAdStart = () => {
+      propsRef.current.onAdActive?.(true);
       if (initializingRef.current?.preroll && !changingLaunch()) propsRef.current.onReady();
     };
     player.addEventListener('yp-adstart', onAdStart);
@@ -677,6 +709,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
     window.addEventListener('pagehide', flush);
     return () => {
       disposed = true;
+      propsRef.current.onAdActive?.(false);
       propsRef.current.playbackAds?.midroll?.clock.suspend();
       flush();
       window.removeEventListener('pagehide', flush);
@@ -890,6 +923,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
             return;
           if (initial.preroll) {
             initial.preroll = false;
+            propsRef.current.onAdActive?.(false);
             settleSourceRef.current();
           }
           const selection = player.runtime?.getSnapshot().selection;
@@ -956,6 +990,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
         .finally(() => {
           if (adStatisticsRef.current === statistics) adStatisticsRef.current = null;
           if (initializingRef.current === initial) {
+            if (initial.preroll) propsRef.current.onAdActive?.(false);
             initializingRef.current = null;
             settleSourceRef.current();
           }

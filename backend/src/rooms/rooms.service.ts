@@ -22,7 +22,13 @@ type Room = CreateRoomDto & {
   link?: Ticket;
   outcomes: Map<string, 'declined' | 'expired' | 'unavailable'>;
   accessVersion: number;
-  playback: { playing: boolean; positionSeconds: number; updatedAt: number };
+  playback: {
+    version: number;
+    timeline?: Pick<PlaybackDto, 'provider' | 'edition' | 'durationSeconds'>;
+    playing: boolean;
+    positionSeconds: number;
+    updatedAt: number;
+  };
 };
 
 @Injectable()
@@ -88,6 +94,8 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     type Content = Pick<Room, 'id' | 'mediaRef' | 'episode'> & { title: string };
     const rooms: (Content & {
       control: Room['control'];
+      playback: Room['playback'];
+      serverTime: number;
       owner: boolean;
       members: typeof profiles;
       sent?: string[];
@@ -109,6 +117,8 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         ...content,
         control,
         owner,
+        playback: room.playback,
+        serverTime: Date.now(),
         members: profiles.filter((p) => room.members.has(p.userId)),
         ...(owner && {
           sent: [...room.invitations.keys()],
@@ -161,6 +171,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       episode,
       control,
       playback,
+      serverTime: Date.now(),
       members: [...members],
       expiresAt,
     };
@@ -179,7 +190,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       invitations: new Map(),
       outcomes: new Map(),
       accessVersion: 0,
-      playback: { playing: false, positionSeconds: 0, updatedAt: Date.now() },
+      playback: { version: 0, playing: false, positionSeconds: 0, updatedAt: Date.now() },
     };
     this.rooms.set(room.id, room);
     this.notify(room);
@@ -271,14 +282,44 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     return this.snapshot(room);
   }
 
-  playback(id: string, user: string, { action, positionSeconds }: PlaybackDto) {
+  playback(id: string, user: string, body: PlaybackDto) {
     const room = this.member(id, user);
     if (room.control === 'owner' && room.ownerId !== user) throw new ForbiddenException();
-    room.playback = {
-      playing: action === 'seek' ? room.playback.playing : action === 'play',
-      positionSeconds,
-      updatedAt: Date.now(),
-    };
+    const { action, version, episode, provider, edition, durationSeconds, positionSeconds } = body;
+    const current = room.playback;
+    if (version !== current.version) throw new ConflictException();
+    const stamp = { version: version + 1, updatedAt: Date.now() };
+    if (action === 'episode') {
+      if (!room.episode || !episode || episode.episodeNumber < 1) throw new ConflictException();
+      room.episode = episode;
+      room.playback = { ...stamp, playing: current.playing, positionSeconds: 0 };
+    } else if (action === 'timeline') {
+      // An episode's duration becomes known after loading the local stream.
+      // Keep the clock anchored to the episode command, including any ad time.
+      if (current.timeline || version === 0 || user !== room.ownerId) throw new ConflictException();
+      room.playback = {
+        ...current,
+        version: version + 1,
+        timeline: { provider, edition, durationSeconds },
+      };
+    } else {
+      const timeline = current.timeline;
+      if (
+        positionSeconds > durationSeconds ||
+        (timeline &&
+          (timeline.provider !== provider ||
+            timeline.edition !== edition ||
+            Math.abs(timeline.durationSeconds - durationSeconds) > 1))
+      )
+        throw new ConflictException();
+      room.playback = {
+        ...stamp,
+        timeline: timeline ?? { provider, edition, durationSeconds },
+        playing: action === 'seek' ? current.playing : action === 'play',
+        positionSeconds,
+      };
+    }
+    this.notify(room);
     return this.snapshot(room);
   }
 

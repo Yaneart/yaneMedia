@@ -1,3 +1,4 @@
+import type { RoomPlayback } from '@/features/rooms/playback';
 import { MediaBackdropArtwork, type MediaArtwork } from '@/entities/media';
 import {
   getMediaSourcePlaybackIssue,
@@ -53,6 +54,8 @@ export type MediaPlayerProps = {
   torrentTimeline?: TorrentVideoTimeline;
   localPlayback?: LocalPlayback;
   preferences?: PreferencesAdapter;
+  roomPlayback?: RoomPlayback;
+  onAdActive?: (active: boolean) => void;
   navigation?: PlayerNavigation;
   playbackAds?: PlaybackAds;
   selection?: ReactNode;
@@ -132,6 +135,8 @@ export function MediaPlayer({
   torrentTimeline,
   localPlayback,
   preferences,
+  onAdActive,
+  roomPlayback,
   navigation,
   playbackAds,
   selection,
@@ -266,6 +271,8 @@ export function MediaPlayer({
             torrentTimeline={torrentTimeline}
             localPlayback={localPlayback}
             preferences={preferences}
+            onAdActive={onAdActive}
+            roomPlayback={roomPlayback}
             navigation={navigation}
             playbackAds={playbackAds}
             onReady={onReady}
