@@ -61,6 +61,98 @@ export function roomTests(
     if (room) await request(a, room + '/end', {});
   });
 
+  it.each(['owner', 'all'])('coordinates three viewers with %s control', async (control) => {
+    await create({ ...movie, control, episode: { episodeNumber: 1 } });
+    await post(b, 'join', await invite(b));
+    await post(c, 'join', await invite(c));
+    let now = Date.now();
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    const status = (user: Account, status = 'ready') =>
+      post(user, 'status', { generation: 0, status }, 204);
+    const state = async () =>
+      ((await (await request(a, '')).json()) as { rooms: unknown[] }).rooms[0];
+    const mode = (action: string, version: number) => post(a, 'waiting', { action, version }, 204);
+    const controller = control === 'all' ? b : a;
+    await status(a);
+    await status(b, 'ad');
+    await status(c, 'loading');
+    await post(controller, 'playback', play);
+    expect(await state()).toMatchObject({
+      wait: false,
+      waitingFor: [],
+      playback: { playing: true },
+    });
+    now += 4000;
+    await status(a);
+    await mode('wait', 1);
+    expect(await state()).toMatchObject({
+      waitingFor: [b.id, c.id],
+      playback: { playing: false, positionSeconds: 16.5 },
+    });
+    await status(b);
+    await status(c);
+    now += 1999;
+    await status(a);
+    expect(await state()).toMatchObject({ playback: { playing: false } });
+    now++;
+    await status(a);
+    expect(await state()).toMatchObject({ playback: { playing: true, version: 3 } });
+    await status(c, 'loading');
+    now += 3999;
+    await status(b);
+    expect(await state()).toMatchObject({ playback: { playing: true } });
+    now++;
+    await status(a);
+    await post(b, 'waiting', { action: 'skip', version: 4 }, 403);
+    await post(controller, 'waiting', { action: 'pause', version: 4 }, 204);
+    await status(c);
+    now += 2000;
+    await status(a);
+    expect(await state()).toMatchObject({ playback: { playing: false, version: 5 } });
+    await status(b, 'ad');
+    await post(controller, 'playback', { ...play, version: 5 });
+    expect(await state()).toMatchObject({ waitingFor: [b.id], playback: { playing: false } });
+    await mode('skip', 7);
+    now += 10000;
+    await status(a);
+    await status(b);
+    expect(await state()).toMatchObject({ statuses: { [c.id]: 'offline' } });
+    now += 4000;
+    await status(a);
+    await status(b);
+    expect(await state()).toMatchObject({ waitingFor: [c.id] });
+    await mode('continue', 9);
+    expect(await state()).toMatchObject({ playback: { playing: true } });
+    await mode('wait', 10);
+    now += 30000;
+    await status(a);
+    await status(b);
+    expect(await state()).toMatchObject({
+      waitingFor: [],
+      playback: { playing: true, version: 12 },
+    });
+    await post(a, 'playback', {
+      ...play,
+      version: 12,
+      action: 'episode',
+      episode: { episodeNumber: 2 },
+    });
+    await post(c, 'status', { status: 'watching', generation: 0 }, 409);
+    expect(await state()).toMatchObject({
+      generation: 1,
+      waitingFor: [a.id, b.id, c.id],
+      playback: { playing: false, positionSeconds: 0 },
+    });
+    await statusNew(a);
+    await statusNew(b);
+    now += 2000;
+    await post(c, 'leave', {}, 204);
+    expect(await state()).toMatchObject({ waitingFor: [], playback: { playing: true } });
+    async function statusNew(user: Account) {
+      await post(user, 'status', { generation: 1, status: 'ready' }, 204);
+    }
+  });
+
   it('requires session, CSRF, valid content and explicit control', async () => {
     expect((await fetch(base, { method: 'POST' })).status).toBe(401);
     expect(
@@ -257,6 +349,26 @@ export function roomTests(
     expect(await post(a, 'reconnect')).toMatchObject({ members: [a.id] });
     await post(a, 'leave', {}, 204);
     expect((await request(a, room)).status).toBe(404);
+  });
+
+  it('grants a late viewer a grace period and releases the clock on block', async () => {
+    await create();
+    await post(a, 'status', { generation: 0, status: 'ready' }, 204);
+    await post(a, 'waiting', { action: 'wait', version: 0 }, 204);
+    await post(a, 'playback', play);
+    await post(b, 'join', await invite(b));
+    await post(b, 'status', { generation: 0, status: 'loading' }, 204);
+    expect(await post(a, 'reconnect')).toMatchObject({ playback: { playing: true } });
+    const now = Date.now();
+    jest.spyOn(Date, 'now').mockReturnValue(now + 4000);
+    await post(a, 'status', { generation: 0, status: 'watching' }, 204);
+    expect(await post(a, 'reconnect')).toMatchObject({ playback: { playing: false } });
+    await act(a, b, 'block');
+    expect(await post(a, 'reconnect')).toMatchObject({
+      members: [a.id],
+      playback: { playing: true },
+    });
+    await post(b, 'status', { generation: 0, status: 'ready' }, 404);
   });
 
   it('invalidates pending invites even after restoring friendship', async () => {

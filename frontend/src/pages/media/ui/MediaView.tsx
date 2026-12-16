@@ -1,4 +1,5 @@
 import { useSearchParams } from 'react-router';
+import { useViewerStatus } from '@/features/rooms/useViewerStatus';
 import { postRoom, useRooms } from '@/features/rooms/useRooms';
 import {
   aniBinding,
@@ -1365,12 +1366,27 @@ export function MediaView({
           usableDirectSources.filter((source) => aniBinding(source) === room.binding),
         )
       : undefined;
+  const viewer = useViewerStatus(
+    room,
+    playbackFailed || fileError
+      ? 'error'
+      : adActive
+        ? 'ad'
+        : !episodeMatches || local.pending
+          ? 'loading'
+          : !isPlayerStarted || issue || room?.binding !== binding
+            ? 'selecting'
+            : 'loading',
+    playerSource?.sourceRef,
+  );
   const roomPlayback: RoomPlayback | undefined =
     room && !issue && room.binding === binding && episodeMatches && roomsQuery.data
       ? {
           room,
           binding,
           sampledAt: roomsQuery.data.sampledAt,
+          status: viewer.status,
+          requestStart: viewer.requestStart,
           report: setSyncMessage,
           send: async (command) =>
             (
@@ -1760,7 +1776,15 @@ export function MediaView({
                   )}
                   {room && (
                     <span role="status" className="text-caption text-text-secondary">
-                      {matchingAnime ? (
+                      {viewer.start && roomPlayback && !adActive ? (
+                        <button
+                          type="button"
+                          className="font-semibold text-action hover:underline"
+                          onClick={viewer.start}
+                        >
+                          Запустить видео
+                        </button>
+                      ) : matchingAnime ? (
                         <button
                           type="button"
                           className="font-semibold text-action hover:underline"

@@ -1,6 +1,6 @@
 import type { PlayerSnapshot, YanePlayerElement } from '@yaneart/yaneplayer';
 import type { MediaSourceOption } from '@/entities/media-source';
-import type { Room, Timeline } from './useRooms';
+import type { Room, Timeline, ViewerStatus } from './useRooms';
 
 export type RoomPlayback = {
   room: Room;
@@ -14,6 +14,8 @@ export type RoomPlayback = {
     },
   ) => Promise<number>;
   refresh: () => void;
+  status?: (value: ViewerStatus) => void;
+  requestStart?: (play?: () => void) => void;
   report: (message: string) => void;
 };
 
@@ -96,22 +98,38 @@ export function connectPlayback(player: Pick<YanePlayerElement, 'play' | 'pause'
   let latest = '';
   let sending = false;
   let retryAt = 0;
+  let blocked = '';
 
   return function update(sync: RoomPlayback, source: MediaSourceOption, snapshot: PlayerSnapshot) {
     const { room, refresh, report } = sync;
     const state = room.playback;
     const { intent, playback, pending, durationSeconds, positionSeconds } = snapshot;
-    const current = JSON.stringify([room.id, room.binding, state.version]);
+    const current = JSON.stringify([room.id, room.generation, room.binding, state.version]);
     latest = current;
     if (applying || snapshot.navigation?.pending) return;
+    const file = JSON.stringify([room.id, room.generation, source.sourceRef]);
+    if (
+      blocked &&
+      (blocked !== file || playback === 'playing' || (!state.playing && !room.waitingFor.length))
+    ) {
+      blocked = '';
+      sync.requestStart?.();
+    }
+    if (blocked) {
+      sync.status?.('error');
+      return;
+    }
     if (pending?.type === 'seek') seeking = true;
     if (
       pending ||
       !['playing', 'paused', 'ready', 'ended'].includes(playback) ||
       positionSeconds === null
-    )
+    ) {
+      sync.status?.(playback === 'error' ? 'error' : 'loading');
       return;
+    }
     if (!durationSeconds || !Number.isFinite(durationSeconds)) {
+      sync.status?.('error');
       report('Нет фиксированной длительности. Выберите другой MP4 или HLS.');
       return;
     }
@@ -120,11 +138,16 @@ export function connectPlayback(player: Pick<YanePlayerElement, 'play' | 'pause'
       binding !== room.binding ||
       (!binding && (source.provider === 'torrent' || source.provider === 'aniliberty-streaming'))
     ) {
+      sync.status?.('error');
       report('Версия видео не совпадает с комнатой.');
       return;
     }
     // A torrent seek may replace the stream. Keep intent and seek across generations.
-    const key = JSON.stringify([room.id, binding ?? [source.sourceRef, snapshot.source]]);
+    const key = JSON.stringify([
+      room.id,
+      room.generation,
+      binding ?? [source.sourceRef, snapshot.source],
+    ]);
     if (identity !== key) {
       identity = key;
       version = -1;
@@ -144,6 +167,7 @@ export function connectPlayback(player: Pick<YanePlayerElement, 'play' | 'pause'
         expected.edition !== timeline.edition ||
         Math.abs(durationSeconds - expected.durationSeconds) > 1)
     ) {
+      sync.status?.('error');
       report(
         'Версия или длительность видео отличается. Выберите тот же перевод и источник MP4 или HLS (' +
           expected.provider +
@@ -151,11 +175,14 @@ export function connectPlayback(player: Pick<YanePlayerElement, 'play' | 'pause'
       );
       return;
     }
-    if (sending || state.version < version || Date.now() < retryAt) return;
+
     if (snapshot.playbackRate !== 1) {
+      sync.status?.('error');
       report('Для совместного просмотра установите скорость 1×.');
       return;
     }
+    sync.status?.(playback === 'playing' ? 'watching' : 'ready');
+    if (sending || state.version < version || Date.now() < retryAt) return;
     const canControl = room.owner || room.control === 'all';
     const ended = playback === 'ended';
     const playing = intent === 'playing' && !ended;
@@ -165,6 +192,15 @@ export function connectPlayback(player: Pick<YanePlayerElement, 'play' | 'pause'
     previousIntent = intent;
 
     if (!expected && !room.owner) {
+      if (room.wait && playing) {
+        applying = true;
+        void player
+          .pause()
+          .catch(() => report('Не удалось приостановить видео.'))
+          .finally(() => {
+            applying = false;
+          });
+      }
       report('Ждём запуска видео у владельца.');
       return;
     }
@@ -218,7 +254,28 @@ export function connectPlayback(player: Pick<YanePlayerElement, 'play' | 'pause'
       if (latest !== current) return;
       if (reposition) await player.seek(target);
       if (latest !== current) return;
-      if (shouldPlay && !playing) await player.play();
+      if (shouldPlay && !playing) {
+        try {
+          await player.play();
+        } catch (error) {
+          if (latest === current && sync.requestStart) {
+            blocked = file;
+            sync.requestStart(() => {
+              if (blocked !== file) return;
+              void player
+                .play()
+                .then(() => {
+                  blocked = '';
+                  previousIntent = 'playing';
+                  retryAt = 0;
+                  sync.requestStart?.();
+                })
+                .catch(() => report('Не удалось запустить видео. Повторите попытку.'));
+            });
+          }
+          throw error;
+        }
+      }
       previousIntent = shouldPlay ? 'playing' : 'paused';
     })()
       .catch(() => {

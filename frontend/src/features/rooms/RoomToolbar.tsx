@@ -5,6 +5,7 @@ import { Button, Feedback, actionLink } from '@/shared';
 import { useFriends } from '../friends/useFriends';
 import { InviteButton } from './RoomInvites';
 import {
+  viewerLabels,
   postRoom,
   roomLabel,
   roomPath,
@@ -84,6 +85,42 @@ function Guests({ room }: { room: Room }) {
   );
 }
 
+function Waiting({ room }: { room: Room }) {
+  const action = useRoomAction();
+  function change(value: string) {
+    action.mutate(() =>
+      postRoom('/' + room.id + '/waiting', { action: value, version: room.playback.version }),
+    );
+  }
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-2 text-caption">
+      <span role="status" className="wrap-anywhere">
+        Ждём до 30 с —{' '}
+        {room.members
+          .filter((p) => room.waitingFor.includes(p.userId))
+          .map((p) => p.displayName)
+          .join(', ')}
+      </span>
+      {room.owner && (
+        <Button size="small" disabled={action.isPending} onClick={() => change('skip')}>
+          Продолжить сейчас
+        </Button>
+      )}
+      {(room.owner || room.control === 'all') && (
+        <Button
+          size="small"
+          variant="subtle"
+          disabled={action.isPending}
+          onClick={() => change('pause')}
+        >
+          Оставить на паузе
+        </Button>
+      )}
+      {action.isError && 'Состояние изменилось. Повторите попытку.'}
+    </div>
+  );
+}
+
 function OwnerTools({ room }: { room: Room }) {
   const action = useRoomAction();
   const [link, setLink] = useState<{ url: string; expiresAt: number }>();
@@ -128,6 +165,29 @@ function OwnerTools({ room }: { room: Room }) {
               {control === 'owner' ? 'Только я' : 'Все'}
             </Button>
           ))}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {(['continue', 'wait'] as const).map((value) => {
+            const active = room.wait === (value === 'wait');
+            return (
+              <Button
+                key={value}
+                size="small"
+                aria-pressed={active}
+                variant={active ? 'primary' : 'subtle'}
+                onClick={() =>
+                  action.mutate(() =>
+                    postRoom('/' + room.id + '/waiting', {
+                      action: value,
+                      version: room.playback.version,
+                    }),
+                  )
+                }
+              >
+                {value === 'wait' ? 'Ждать всех' : 'Продолжать просмотр'}
+              </Button>
+            );
+          })}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button size="small" variant="subtle" onClick={copy}>
@@ -213,10 +273,13 @@ function RoomDialog({ room, other, close }: { room?: Room; other?: Room; close: 
                 className="flex min-w-0 items-center gap-2 rounded-full bg-surface pr-3 text-sm"
               >
                 <Avatar member={p} />
-                <span className="truncate">{p.displayName}</span>
+                <span className="min-w-0 wrap-anywhere">
+                  {p.displayName} · {viewerLabels[current.statuses[p.userId]]}
+                </span>
               </span>
             ))}
           </div>
+          {!!current.waitingFor.length && <Waiting room={current} />}
           {room?.owner && <OwnerTools room={room} />}
           <Button
             variant="danger"
@@ -337,6 +400,7 @@ export function RoomToolbar({
           </>
         )}
       </div>
+      {!!room?.waitingFor.length && !open && <Waiting room={room} />}
       {action.isError || rooms.isError ? (
         <Feedback compact tone="error">
           Комната недоступна

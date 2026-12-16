@@ -32,6 +32,10 @@ function setup(input = source) {
     sampledAt: Date.now(),
     room: {
       id: 'room',
+      generation: 0,
+      wait: false,
+      waitingFor: [],
+      statuses: {},
       owner: false,
       control: 'all',
       mediaRef: 'film',
@@ -261,5 +265,60 @@ test('a superseded remote seek cannot resume playback after a newer pause', asyn
   await settle();
   emit({ intent: 'paused', playback: 'paused', positionSeconds: 20 });
   expect(player.play).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('blocked autoplay needs one explicit gesture and never publishes a room play', async () => {
+  const { sync, player, emit, send } = setup();
+  let start: (() => void) | undefined;
+  sync.requestStart = (play) => {
+    start = play;
+  };
+  player.play.mockRejectedValueOnce(new Error('NotAllowedError'));
+  const paused = { intent: 'paused', playback: 'paused' } as const;
+  emit(paused);
+  await settle();
+  emit(paused);
+  expect(player.play).toHaveBeenCalledTimes(1);
+  expect(start).toBeFunction();
+  start?.();
+  await settle();
+  expect(start).toBeUndefined();
+  emit();
+  expect(player.play).toHaveBeenCalledTimes(2);
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('technical pause and recovery report readiness without echoing commands', async () => {
+  const { sync, emit, send, player } = setup();
+  const status = mock((_value: string) => {});
+  sync.status = status;
+  emit();
+  emit({ playback: 'buffering' });
+  expect(status).toHaveBeenLastCalledWith('loading');
+  sync.room.playback = { ...sync.room.playback, version: 4, playing: false, positionSeconds: 22 };
+  emit();
+  await settle();
+  expect(player.pause).toHaveBeenCalledTimes(1);
+  const paused = { intent: 'paused', playback: 'paused' } as const;
+  emit(paused);
+  expect(status).toHaveBeenLastCalledWith('ready');
+  sync.room.playback = { ...sync.room.playback, version: 5, playing: true, updatedAt: 7000 };
+  emit(paused);
+  await settle();
+  emit();
+  expect(player.play).toHaveBeenCalledTimes(1);
+  expect(status).toHaveBeenLastCalledWith('watching');
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('a guest waits for the owner before the first timeline in wait mode', async () => {
+  const { sync, emit, player, send } = setup();
+  sync.room.wait = true;
+  sync.room.playback = { playing: false, version: 0, positionSeconds: 0, updatedAt: 7000 };
+  emit();
+  await settle();
+  emit({ playback: 'paused', intent: 'paused' });
+  expect(player.pause).toHaveBeenCalledTimes(1);
   expect(send).not.toHaveBeenCalled();
 });

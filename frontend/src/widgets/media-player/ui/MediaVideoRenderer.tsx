@@ -371,19 +371,24 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
     let synchronize = connectPlayback(player);
     syncRef.current = () => {
       const { roomPlayback, source, navigation } = propsRef.current;
+      if (!roomPlayback || disposed) return;
+      if (midrollRunning || initializingRef.current?.preroll) {
+        roomPlayback.status?.('ad');
+        return;
+      }
       if (
-        !roomPlayback ||
-        disposed ||
         changingLaunch() ||
         resolvingUrlRef.current ||
         initializingRef.current ||
-        midrollRunning ||
         navigation?.pending
-      )
+      ) {
+        roomPlayback.status?.('loading');
         return;
+      }
       const snapshot = player.runtime?.getSnapshot();
       if (snapshot && snapshot.source?.revision === loadedRevisionRef.current)
         synchronize(roomPlayback, source, snapshot);
+      else roomPlayback.status?.('loading');
     };
     const onState = ({ detail: event }: CustomEvent<PlayerEvent>) => {
       if (

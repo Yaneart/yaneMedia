@@ -8,16 +8,33 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { FriendsService } from '../friends/friends.service';
-import type { CreateRoomDto, PlaybackDto } from './rooms.dto';
+import type { CreateRoomDto, PlaybackDto, StatusDto, WaitingDto } from './rooms.dto';
 
 const ownerTimeout = 60_000;
 const inviteLifetime = 10 * 60_000;
 type Ticket = { invitationId: string; expiresAt: number };
+type Viewer = {
+  status: StatusDto['status'] | 'offline';
+  seen: number;
+  since: number;
+  skipped?: boolean;
+};
+function viewer(now = Date.now()): Viewer {
+  return { status: 'selecting', seen: now, since: now };
+}
+function ready(v: Viewer) {
+  return v.status === 'ready' || v.status === 'watching';
+}
 type Room = CreateRoomDto & {
   id: string;
   ownerId: string;
   expiresAt: number;
   members: Set<string>;
+  viewers: Map<string, Viewer>;
+  generation: number;
+  wait: boolean;
+  heldAt?: number;
+  waitingFor: string[];
   invitations: Map<string, Ticket>;
   link?: Ticket;
   outcomes: Map<string, 'declined' | 'expired' | 'unavailable'>;
@@ -73,6 +90,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         this.close(room);
         continue;
       }
+      if (this.evaluate(room)) this.notify(room);
       for (const [id, invite] of room.invitations)
         if (invite.expiresAt <= now) this.finishInvite(room, id, 'expired');
       if (room.link && room.link.expiresAt <= now) {
@@ -98,6 +116,10 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       serverTime: number;
       owner: boolean;
       members: typeof profiles;
+      generation: number;
+      wait: boolean;
+      waitingFor: string[];
+      statuses: Record<string, Viewer['status']>;
       sent?: string[];
       outcomes?: Record<string, string>;
       linkExpiresAt?: number;
@@ -115,6 +137,10 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       const owner = ownerId === user;
       rooms.push({
         ...content,
+        generation: room.generation,
+        wait: room.wait,
+        waitingFor: room.waitingFor,
+        statuses: Object.fromEntries(Array.from(room.viewers, ([uid, v]) => [uid, v.status])),
         control,
         owner,
         playback: room.playback,
@@ -141,9 +167,83 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       if (targetPresent) this.finishInvite(room, actor, 'unavailable');
       this.notify(room);
       if (actorPresent && targetPresent)
-        room.members.delete(room.ownerId === target ? actor : target);
+        this.removeViewer(room, room.ownerId === target ? actor : target);
     }
   };
+
+  private removeViewer(room: Room, user: string) {
+    room.members.delete(user);
+    room.viewers.delete(user);
+    if (this.evaluate(room)) this.notify(room);
+  }
+  status(id: string, user: string, body: StatusDto) {
+    const room = this.member(id, user);
+    if (body.generation !== room.generation) throw new ConflictException();
+    const v = room.viewers.get(user)!;
+    const changed = v.status !== body.status;
+    v.seen = Date.now();
+    if (changed) {
+      const wasReady = ready(v);
+      v.status = body.status;
+      if (ready(v) !== wasReady) v.since = v.seen;
+    }
+    if (this.evaluate(room) || changed) this.notify(room);
+  }
+  waiting(id: string, user: string, { action, version }: WaitingDto) {
+    const room = this.member(id, user);
+    if (user !== room.ownerId && (action !== 'pause' || room.control !== 'all'))
+      throw new ForbiddenException();
+    if (version !== room.playback.version) throw new ConflictException();
+    if (action === 'skip' || action === 'pause') {
+      if (room.heldAt === undefined) throw new ConflictException();
+      if (action === 'pause') {
+        delete room.heldAt;
+        room.waitingFor = [];
+        room.playback.version++;
+      } else for (const uid of room.waitingFor) room.viewers.get(uid)!.skipped = true;
+    } else room.wait = action === 'wait';
+    this.evaluate(room);
+    this.notify(room);
+  }
+  // Only a technical pause carries intent to resume.
+  private evaluate(room: Room, start = false) {
+    const now = Date.now(),
+      clock = room.playback;
+    let changed = false;
+    const blockers: string[] = [];
+    const held = room.heldAt !== undefined;
+    for (const [uid, v] of room.viewers) {
+      if (now - v.seen >= 10000 && v.status !== 'offline') {
+        if (ready(v)) v.since = now;
+        v.status = 'offline';
+        changed = true;
+      }
+      if (ready(v) && now - v.since >= 2000) v.skipped = false;
+      if (!room.wait || v.skipped || (!held && !clock.playing)) continue;
+      if (ready(v)) {
+        if (!room.waitingFor.includes(uid) || now - v.since >= 2000) continue;
+      } else if (!start && !held && now - v.since < 4000) continue;
+      if (room.heldAt !== undefined && now - room.heldAt >= 30000) v.skipped = true;
+      else blockers.push(uid);
+    }
+    if (blockers.join() !== room.waitingFor.join()) {
+      room.waitingFor = blockers;
+      changed = true;
+    }
+    if (held === !!blockers.length) return changed;
+    if (held) delete room.heldAt;
+    else {
+      room.heldAt = now;
+      clock.positionSeconds = Math.min(
+        clock.timeline?.durationSeconds ?? Infinity,
+        clock.positionSeconds + Math.max(0, now - clock.updatedAt) / 1000,
+      );
+    }
+    clock.playing = held;
+    clock.updatedAt = now;
+    clock.version++;
+    return true;
+  }
 
   private active(id: string) {
     const room = this.rooms.get(id);
@@ -188,6 +288,10 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       ownerId,
       expiresAt: Date.now() + ownerTimeout,
       members: new Set([ownerId]),
+      viewers: new Map([[ownerId, viewer()]]),
+      generation: 0,
+      wait: false,
+      waitingFor: [],
       invitations: new Map(),
       outcomes: new Map(),
       accessVersion: 0,
@@ -271,6 +375,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     room.invitations.delete(user);
     room.outcomes.delete(user);
     room.members.add(user);
+    room.viewers.set(user, viewer());
     this.notify(room);
     room.accessVersion++;
     return this.snapshot(room);
@@ -318,6 +423,9 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         room.binding = body.binding;
       }
       room.episode = episode;
+      room.generation++;
+      if (room.heldAt !== undefined) room.heldAt = stamp.updatedAt;
+      for (const uid of room.members) room.viewers.set(uid, viewer());
       room.playback = { ...stamp, playing: current.playing, positionSeconds: 0 };
     } else if (action === 'timeline') {
       // An episode's duration becomes known after loading the local stream.
@@ -345,6 +453,12 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         positionSeconds,
       };
     }
+    if (action === 'pause') {
+      delete room.heldAt;
+      room.waitingFor = [];
+    }
+    if (room.heldAt !== undefined) room.playback.playing = false;
+    this.evaluate(room, action === 'play' || action === 'episode');
     this.notify(room);
     return this.snapshot(room);
   }
@@ -354,7 +468,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     if (user === room.ownerId) this.close(room);
     else {
       this.notify(room);
-      room.members.delete(user);
+      this.removeViewer(room, user);
       room.accessVersion++;
     }
   }

@@ -11,9 +11,23 @@ export type Content = {
 };
 type Member = { userId: string; displayName: string; handle: string; avatarUrl: string | null };
 export type Timeline = { provider: string; edition: string; durationSeconds: number };
+export const viewerLabels = {
+  selecting: 'Выбирает источник',
+  loading: 'Загружает видео',
+  ad: 'Смотрит рекламу',
+  ready: 'Готов',
+  watching: 'Смотрит',
+  error: 'Ошибка воспроизведения',
+  offline: 'Нет связи',
+};
+export type ViewerStatus = Exclude<keyof typeof viewerLabels, 'offline'>;
 export type Room = Content & {
   id: string;
   owner: boolean;
+  generation: number;
+  wait: boolean;
+  waitingFor: string[];
+  statuses: Record<string, keyof typeof viewerLabels>;
   serverTime: number;
   playback: {
     version: number;

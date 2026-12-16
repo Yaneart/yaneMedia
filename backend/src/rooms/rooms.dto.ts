@@ -20,6 +20,16 @@ import { MEDIA_REF_PATTERN } from '../media/media-ref';
 const ROOM_BINDING =
   /^(?:torrent:[a-f0-9]{40}:[1-9]\d{0,8}:[1-9]\d{0,11}|ani:[1-9]\d{0,9}:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/;
 
+export const statuses = ['selecting', 'loading', 'ad', 'ready', 'watching', 'error'] as const;
+export class StatusDto {
+  @IsInt() @Min(0) generation!: number;
+  @IsIn(statuses) status!: (typeof statuses)[number];
+}
+export class WaitingDto {
+  @IsIn(['continue', 'wait', 'skip', 'pause']) action!: 'continue' | 'wait' | 'skip' | 'pause';
+  @IsInt() @Min(0) version!: number;
+}
+
 export class ControlDto {
   @IsIn(['owner', 'all'])
   control!: 'owner' | 'all';

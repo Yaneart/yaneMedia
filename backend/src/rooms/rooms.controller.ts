@@ -3,7 +3,15 @@ import type { AuthenticatedUser } from '../auth/auth-request';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { CsrfGuard } from '../auth/guards/csrf.guard';
 import { SessionGuard } from '../auth/guards/session.guard';
-import { ControlDto, CreateRoomDto, InviteDto, JoinDto, PlaybackDto } from './rooms.dto';
+import {
+  StatusDto,
+  WaitingDto,
+  ControlDto,
+  CreateRoomDto,
+  InviteDto,
+  JoinDto,
+  PlaybackDto,
+} from './rooms.dto';
 import { RoomsService } from './rooms.service';
 
 @Controller('rooms')
@@ -62,6 +70,20 @@ export class RoomsController {
     return this.rooms.reconnect(id, user.id);
   }
 
+  @Post(':id/status')
+  @HttpCode(204)
+  status(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: StatusDto) {
+    this.rooms.status(id, user.id, body);
+  }
+  @Post(':id/waiting')
+  @HttpCode(204)
+  waiting(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() body: WaitingDto,
+  ) {
+    this.rooms.waiting(id, user.id, body);
+  }
   @Post(':id/control')
   @HttpCode(200)
   control(
