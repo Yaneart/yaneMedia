@@ -1,3 +1,4 @@
+import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import { ProfileInvite } from '@/features/rooms/RoomInvites';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -112,7 +113,7 @@ export function FriendActions({
               </>
             ) : (
               <>
-                {isFriend && <ProfileInvite userId={userId} />}
+                {!SERVER_TORRENT_ENABLED && isFriend && <ProfileInvite userId={userId} />}
                 {!inProfile && (
                   <Link className={actionLink.text} to={createPublicProfilePath(handle)}>
                     Открыть профиль

@@ -8,7 +8,6 @@ import { UsersModule } from './users/users.module';
 import { AuthModule } from './auth/auth.module';
 import { FavoritesModule } from './favorites/favorites.module';
 import { FriendsModule } from './friends/friends.module';
-import { RoomsModule } from './rooms/rooms.module';
 import { ReleaseNotificationsModule } from './release-notifications/release-notifications.module';
 import { HistoryModule } from './history/history.module';
 import { ContinueWatchingModule } from './continue-watching/continue-watching.module';
@@ -31,7 +30,6 @@ import { TelegramBotModule } from './telegram-bot/telegram-bot.module';
     AuthModule,
     FavoritesModule,
     FriendsModule,
-    RoomsModule,
     ReleaseNotificationsModule,
     TelegramBotModule,
     HistoryModule,

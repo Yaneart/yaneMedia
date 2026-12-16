@@ -1,6 +1,8 @@
 import { useSearchParams } from 'react-router';
 import { postRoom, useRooms } from '@/features/rooms/useRooms';
 import {
+  aniBinding,
+  torrentBinding,
   sourceIssue,
   sameEpisode,
   roomPosition,
@@ -849,7 +851,12 @@ export function MediaView({
   const localFiles = torrentEpisodes(
     (local.snapshot?.files ?? [])
       .filter((file) => /\.(mkv|mp4|m4v|avi|mov|ts|webm)$/i.test(file.name) && file.size > 0)
-      .map((file) => ({ ref: file.fileRef, name: file.name, sizeBytes: file.size })),
+      .map((file) => ({
+        ref: file.fileRef,
+        name: file.name,
+        sizeBytes: file.size,
+        fileIndex: file.fileIndex,
+      })),
     media,
     currentAnimeSeason,
   );
@@ -1271,15 +1278,17 @@ export function MediaView({
     }
   };
 
+  const hash = local.snapshot?.infoHash;
+  const playingFile = localFiles.find((row) => row.file.ref === localFile);
+  const binding = localSelected
+    ? torrentBinding(hash, playingFile?.file)
+    : aniBinding(playerSource);
   const roomContent = {
+    binding,
     mediaRef: media.mediaRef,
     title: media.title,
     episode: usesEpisodePlayback(media)
-      ? ((localSelected
-          ? localFiles.find((row) => row.file.ref === local.snapshot?.selectedFileRef)?.episode
-          : activeTorrentId || torrentSelected
-            ? torrentFiles.find((row) => row.file.ref === torrentSession?.selectedFileRef)?.episode
-            : selectedPlaybackEpisode) ??
+      ? ((localSelected ? playingFile?.episode : selectedPlaybackEpisode) ??
         requestedEpisode ??
         sessionPlaybackEpisode ??
         null)
@@ -1287,22 +1296,80 @@ export function MediaView({
   };
   const [roomParams] = useSearchParams();
   const roomsQuery = useRooms();
-  const rooms = kids ? [] : roomsQuery.data?.rooms.filter((r) => r.mediaRef === media.mediaRef);
+  const rooms =
+    SERVER_TORRENT_ENABLED || kids
+      ? []
+      : roomsQuery.data?.rooms.filter((r) => r.mediaRef === media.mediaRef);
   const requestedRoom = roomParams.get('room');
   const room = requestedRoom
     ? rooms?.find((r) => r.id === requestedRoom)
     : (rooms?.find((r) => r.owner) ?? rooms?.[0]);
   const [adActive, setAdActive] = useState(false);
   const [syncMessage, setSyncMessage] = useState('');
-  const issue = room
-    ? sourceIssue(playerSource, localSelected, !!activeTorrentId || torrentSelected)
-    : '';
+  const roomFile = room?.binding?.startsWith('torrent:') ? room.binding : undefined;
+  const roomStart =
+    roomFile && room && roomsQuery.data
+      ? roomPosition({ room, sampledAt: roomsQuery.data.sampledAt })
+      : undefined;
+  const targetFile = roomFile
+    ? localFiles.find(
+        (row) =>
+          torrentBinding(hash, row.file) === roomFile &&
+          sameEpisode(row.episode, room?.episode ?? null),
+      )
+    : undefined;
+  const unavailable =
+    localSelected && !binding
+      ? sourceIssue(playerSource, localSelected)
+      : localSelected &&
+          usesEpisodePlayback(media) &&
+          (!playingFile?.episode || playingFile.ambiguous || playingFile.supplemental)
+        ? 'Выберите однозначно определённую серию.'
+        : playerSource?.provider === 'aniliberty-streaming' && !binding
+          ? 'Выберите доступную серию AniLiberty.'
+          : '';
+  const [fileError, setFileError] = useState<string>();
+  const issue = !room
+    ? ''
+    : roomFile && roomFile !== binding
+      ? !localSelected
+        ? 'Выберите «Торрент» и подтвердите открытие раздачи комнаты.'
+        : fileError ||
+          local.error ||
+          (targetFile || local.pending
+            ? 'Подготовка файла комнаты…'
+            : 'Файл комнаты не найден. Проверьте раздачу или обновите приложение и повторите выбор.')
+      : !roomFile && localSelected
+        ? 'В этой комнате выбран прямой источник.'
+        : unavailable || sourceIssue(playerSource, localSelected, binding);
+  const previousTorrentRoom = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (
+      previousTorrentRoom.current &&
+      previousTorrentRoom.current !== room?.id &&
+      roomsQuery.data &&
+      localSelected
+    )
+      resetPlayer();
+    previousTorrentRoom.current = roomFile ? room?.id : undefined;
+  }, [room, roomsQuery.data, roomFile, localSelected, resetPlayer]);
   const canControl = !room || room.owner || room.control === 'all';
-  const episodeMatches = !room || sameEpisode(room.episode, selectedPlaybackEpisode);
+  const episodeMatches =
+    !room ||
+    (sameEpisode(room.episode, roomContent.episode) &&
+      (!room.binding?.startsWith('ani:') ||
+        room.episode?.absoluteEpisodeNumber === selectedPlaybackEpisode?.absoluteEpisodeNumber));
+  const matchingAnime =
+    room?.binding?.startsWith('ani:') && episodeMatches && room.binding !== binding
+      ? getPreferredSource(
+          usableDirectSources.filter((source) => aniBinding(source) === room.binding),
+        )
+      : undefined;
   const roomPlayback: RoomPlayback | undefined =
-    room && !issue && episodeMatches && roomsQuery.data
+    room && !issue && room.binding === binding && episodeMatches && roomsQuery.data
       ? {
           room,
+          binding,
           sampledAt: roomsQuery.data.sampledAt,
           report: setSyncMessage,
           send: async (command) =>
@@ -1348,15 +1415,20 @@ export function MediaView({
     const candidates = (resolved: MediaAvailability | null) =>
       mergeEpisodeSources([], resolved, coordinates).filter(
         (source) =>
-          source.provider === selectedDirectSource?.provider &&
+          (remote && room?.binding?.startsWith('ani:')
+            ? aniBinding(source) === room.binding
+            : source.provider === selectedDirectSource?.provider) &&
           !getMediaSourcePlaybackIssue(source),
       );
-    const preferred = (sources: readonly MediaSourceOption[]) =>
-      getAvailableDirectSourceForPlaybackPreference(
+    const preferred = (sources: readonly MediaSourceOption[]) => {
+      if (room?.binding?.startsWith('ani:') && new Set(sources.map(aniBinding)).size > 1)
+        throw new Error('Несколько версий серии. Выберите релиз вручную.');
+      return getAvailableDirectSourceForPlaybackPreference(
         sources,
         selectedDirectTrackKey ?? preferredDirectTrackKey,
         selectedDirectQualityKey,
       );
+    };
     try {
       const cached = queryClient.getQueryData(options.queryKey);
       let sources = candidates(cached ? selectUsableAvailability(cached.availability) : null);
@@ -1369,6 +1441,14 @@ export function MediaView({
       }
       signal.throwIfAborted();
       if (!source) throw new Error('Для этой серии пока нет доступного источника');
+      const nextBinding = aniBinding(source);
+      if (
+        room &&
+        (remote
+          ? nextBinding !== room.binding
+          : room.binding?.split(':')[1] !== nextBinding?.split(':')[1])
+      )
+        throw new Error('Выберите соответствующий релиз и серию комнаты.');
       await adSettings;
       signal.throwIfAborted();
       // Refresh before switching locally so the old room episode cannot switch us back.
@@ -1376,6 +1456,7 @@ export function MediaView({
         await postRoom('/' + room.id + '/playback', {
           version: room.playback.version,
           action: 'episode',
+          binding: nextBinding,
           episode: getPlaybackEpisode(episode),
         }).finally(() => roomsQuery.refetch());
         signal.throwIfAborted();
@@ -1397,16 +1478,23 @@ export function MediaView({
 
   const followEpisode = useEffectEvent(async (signal: AbortSignal) => {
     if (adActive || !room?.episode || episodeMatches || issue || episodeRequestRef.current) return;
-    const next = directEpisodes.find((e) => sameEpisode(getPlaybackEpisode(e), room.episode));
-    if (!next) throw new Error();
-    await selectDirectEpisode(next, signal, true);
+    if (roomFile) return;
+    const matches = directEpisodes.filter(
+      (e) =>
+        sameEpisode(getPlaybackEpisode(e), room.episode) &&
+        (!room.binding || e.absoluteEpisodeNumber === room.episode?.absoluteEpisodeNumber),
+    );
+    if (matches.length !== 1) throw new Error();
+    await selectDirectEpisode(matches[0], signal, true);
   });
-  const roomEpisode = JSON.stringify(room?.episode);
+  const roomEpisode = JSON.stringify([room?.episode, room?.binding]);
   useEffect(() => {
     const request = new AbortController();
     void followEpisode(request.signal).catch(() => {
       if (!request.signal.aborted)
-        setSyncMessage('Серия комнаты недоступна. Выберите другой прямой источник.');
+        setSyncMessage(
+          'Не удалось однозначно определить серию комнаты. Выберите релиз и серию вручную.',
+        );
     });
     return () => request.abort();
   }, [
@@ -1444,7 +1532,12 @@ export function MediaView({
         ? row.episode !== null && hasSameEpisode(row.episode, savedProgress.episode)
         : true);
     try {
-      await local.prepare(fileRef, resume ? savedProgress.positionSeconds : 0, signal);
+      if (roomFile && fileRef !== targetFile?.file.ref) return;
+      await local.prepare(
+        fileRef,
+        roomStart ?? (resume ? savedProgress.positionSeconds : 0),
+        signal,
+      );
       if (!signal?.aborted) setTorrentOpen(false);
     } catch {
       // The hook publishes a friendly error only for the current selection.
@@ -1452,11 +1545,13 @@ export function MediaView({
   };
   // Decide before rendering: the effect below starts preparation after commit,
   // which otherwise briefly mounts (and focuses) the manual file picker.
-  const initialLocalFile = initialTorrentEpisode(
-    localFiles,
-    requestedTorrentEpisode ?? savedProgress?.episode ?? selectedPlaybackEpisode,
-    media.type === 'movie' || (media.type === 'anime' && media.animeKind === 'movie'),
-  );
+  const initialLocalFile = roomFile
+    ? targetFile
+    : initialTorrentEpisode(
+        localFiles,
+        requestedTorrentEpisode ?? savedProgress?.episode ?? selectedPlaybackEpisode,
+        media.type === 'movie' || (media.type === 'anime' && media.animeKind === 'movie'),
+      );
   useEffect(() => {
     if (
       !localSelected ||
@@ -1470,6 +1565,45 @@ export function MediaView({
     localAutoSession.current = local.snapshot.sessionId;
     if (initialLocalFile) void selectLocalFile(initialLocalFile.file.ref);
   });
+  const switchFile = async (row: TorrentEpisode, signal: AbortSignal) => {
+    const ads = prepareNext({
+      episode: row.episode,
+      file:
+        usesEpisodePlayback(media) && localSessionId
+          ? { sessionId: localSessionId, ref: row.file.ref }
+          : undefined,
+    });
+    await local.prepare(row.file.ref, 0, signal, ads);
+  };
+  const selectFile = async (row: TorrentEpisode, signal: AbortSignal) => {
+    if (!room) return switchFile(row, signal);
+    const next = torrentBinding(hash, row.file);
+    if (!canControl || !roomFile || !next || !row.episode || row.ambiguous || row.supplemental)
+      throw new Error('Недоступная серия комнаты');
+    signal.throwIfAborted();
+    await postRoom('/' + room.id + '/playback', {
+      action: 'episode',
+      version: room.playback.version,
+      episode: row.episode,
+      binding: next,
+    }).finally(() => roomsQuery.refetch());
+  };
+  const followFile = useEffectEvent(async (signal: AbortSignal) => {
+    if (!playingFile || !targetFile || !roomFile || roomFile === binding || adActive) return;
+    await switchFile(targetFile, signal);
+  });
+  const targetRef = targetFile?.file.ref;
+  // If the room advanced during initial preparation, reconcile the just-loaded file too.
+  const openedSession = local.playback?.signal;
+  useEffect(() => {
+    const request = new AbortController();
+    setFileError(undefined);
+    void followFile(request.signal).catch(() => {
+      if (!request.signal.aborted)
+        setFileError('Не удалось открыть серию. Повторите выбор раздачи.');
+    });
+    return () => request.abort();
+  }, [roomFile, targetRef, adActive, openedSession]);
   const playerNavigation =
     localSelected && (usesEpisodePlayback(media) || localFiles.length > 1)
       ? {
@@ -1477,16 +1611,7 @@ export function MediaView({
             localFiles,
             local.snapshot?.selectedFileRef ?? null,
             media.type !== 'series',
-            async (row, signal) => {
-              const adSettings = prepareNext({
-                episode: row.episode,
-                file:
-                  usesEpisodePlayback(media) && localSessionId
-                    ? { sessionId: localSessionId, ref: row.file.ref }
-                    : undefined,
-              });
-              await local.prepare(row.file.ref, 0, signal, adSettings);
-            },
+            selectFile,
           ),
           pending: local.pending,
         }
@@ -1625,22 +1750,34 @@ export function MediaView({
                   <div className="absolute inset-0 bg-linear-to-br from-transparent via-transparent to-watermark/8" />
                 </div>
                 <div className="media-player-toolbar relative z-10 flex min-w-0 flex-wrap items-center gap-3 rounded-t-card bg-surface/70 px-4 py-3">
-                  {!kids && (
+                  {!SERVER_TORRENT_ENABLED && !kids && (
                     <RoomToolbar
                       authenticated={authState.status === 'authenticated'}
                       room={room}
                       content={roomContent}
+                      unavailable={unavailable}
                     />
                   )}
                   {room && (
                     <span role="status" className="text-caption text-text-secondary">
-                      {issue
-                        ? issue +
-                          ' Выберите прямой MP4 или HLS' +
-                          (usableDirectSources[0] ? ' — ' + usableDirectSources[0].label : '') +
-                          '.'
-                        : syncMessage ||
-                          (canControl ? 'Совместный просмотр' : 'Управляет владелец')}
+                      {matchingAnime ? (
+                        <button
+                          type="button"
+                          className="font-semibold text-action hover:underline"
+                          onClick={() => {
+                            if (localSelected) resetPlayer();
+                            selectDirectSource(matchingAnime, !localSelected);
+                          }}
+                        >
+                          Выбрать серию комнаты в AniLiberty
+                        </button>
+                      ) : (
+                        issue ||
+                        (room.binding !== binding && episodeMatches
+                          ? 'Выберите релиз комнаты и соответствующую серию.'
+                          : syncMessage) ||
+                        (canControl ? 'Совместный просмотр' : 'Управляет владелец')
+                      )}
                     </span>
                   )}
                   {isToolbarLoading ? (
@@ -1722,6 +1859,7 @@ export function MediaView({
                                 )
                               : (close) => (
                                   <LocalTorrentLaunch
+                                    roomFile={roomFile}
                                     local={local}
                                     open={torrentOpen}
                                     onStart={() => {
@@ -1771,7 +1909,9 @@ export function MediaView({
                 localPlayback={localSelected ? (local.playback ?? undefined) : undefined}
                 onAdActive={setAdActive}
                 roomPlayback={roomPlayback}
-                navigation={room && !canControl && !issue ? undefined : playerNavigation}
+                navigation={
+                  room && (!canControl || !!issue) ? { pending: local.pending } : playerNavigation
+                }
                 loading={
                   localSelected ? (
                     <TorrentPreparation key={local.preparationId} state={local.preparationState} />
@@ -1783,12 +1923,20 @@ export function MediaView({
                   ) : undefined
                 }
                 selection={
-                  (localSelected && !local.snapshot && !local.pending && !local.error) ||
-                  (SERVER_TORRENT_ENABLED &&
-                    torrentSelected &&
-                    !torrentSession &&
-                    !torrentStarting &&
-                    !torrentLaunchError) ? (
+                  roomFile &&
+                  localSelected &&
+                  local.snapshot?.state === 'awaiting_file' &&
+                  !targetFile ? (
+                    <TorrentResumePrompt
+                      episodic={usesEpisodePlayback(media)}
+                      onSelect={() => setTorrentOpen(true)}
+                    />
+                  ) : (localSelected && !local.snapshot && !local.pending && !local.error) ||
+                    (SERVER_TORRENT_ENABLED &&
+                      torrentSelected &&
+                      !torrentSession &&
+                      !torrentStarting &&
+                      !torrentLaunchError) ? (
                     <TorrentResumePrompt
                       episodic={usesEpisodePlayback(media)}
                       onSelect={() => setTorrentOpen(true)}

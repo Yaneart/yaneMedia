@@ -4,9 +4,20 @@ import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { HealthModule } from '../../src/health/health.module';
 import { ApiResponseInterceptor } from '../../src/platform/http/api-response/api-response.interceptor';
+import { MODULE_METADATA } from '@nestjs/common/constants';
+import { AppModule } from '../../src/app.module';
+import { ApplicationModule } from '../../src/application.module';
+import { RoomsModule } from '../../src/rooms/rooms.module';
 import { PublicAppModule } from '../../src/app.public.module';
 
 describe('Public build and runtime boundary', () => {
+  it('registers watch rooms only in Public', () => {
+    expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, PublicAppModule)).toContain(RoomsModule);
+    for (const module of [ApplicationModule, AppModule]) {
+      expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, module)).not.toContain(RoomsModule);
+    }
+  });
+
   it('compiles only the public entrypoint, shared business logic and metadata discovery', () => {
     const root = join(__dirname, '../..');
     const config = ts.readConfigFile(join(root, 'tsconfig.public.json'), ts.sys.readFile);

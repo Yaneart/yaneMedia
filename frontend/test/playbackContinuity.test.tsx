@@ -5,6 +5,7 @@ const { act } = await import('react');
 const { render, cleanup, screen, waitFor } = await import('@testing-library/react');
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { MemoryRouter } = await import('react-router');
+const { SERVER_TORRENT_ENABLED } = await import('../src/shared/config/serverTorrent');
 const { AuthContext } = await import('../src/entities/auth/model/authContext');
 const { PlaybackSessionProvider } =
   await import('../src/features/playback-session/model/PlaybackSessionProvider');
@@ -249,6 +250,11 @@ test('ending a session stops its torrent and removing continue-watching stops it
   const view = mount();
   const source = 'torrent:torrent_session_abcdefghijklmnopqrstuv';
   await start(source);
+  if (!SERVER_TORRENT_ENABLED) {
+    expect(playback.session).toBeNull();
+    expect(calls.some((call) => call.url.includes('/torrent-sessions'))).toBe(false);
+    return;
+  }
   visible = false;
   view.rerender(view.tree());
   await act(async () => playback.endSession());

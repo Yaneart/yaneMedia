@@ -4,6 +4,7 @@ import type { Room, Timeline } from './useRooms';
 
 export type RoomPlayback = {
   room: Room;
+  binding?: string;
   sampledAt: number;
   send: (
     command: Timeline & {
@@ -27,7 +28,7 @@ export function sameEpisode(a: Room['episode'], b: Room['episode']) {
 }
 
 export function roomPosition(
-  { room: { playback, serverTime }, sampledAt }: RoomPlayback,
+  { room: { playback, serverTime }, sampledAt }: Pick<RoomPlayback, 'room' | 'sampledAt'>,
   now = Date.now(),
 ) {
   const elapsed = playback.playing
@@ -39,13 +40,39 @@ export function roomPosition(
   );
 }
 
+export function torrentBinding(
+  hash: string | undefined,
+  file?: { fileIndex?: number; sizeBytes: number },
+) {
+  if (
+    !hash ||
+    !/^[a-f0-9]{40}$/.test(hash) ||
+    !file?.fileIndex ||
+    !Number.isSafeInteger(file.fileIndex) ||
+    file.fileIndex < 1 ||
+    !Number.isSafeInteger(file.sizeBytes) ||
+    file.sizeBytes <= 0
+  )
+    return;
+  return ['torrent', hash, file.fileIndex, file.sizeBytes].join(':');
+}
+
+export function aniBinding(source?: MediaSourceOption) {
+  if (source?.provider !== 'aniliberty-streaming' || source.kind !== 'hls') return;
+  const match =
+    /^stream:aniliberty-streaming:aniliberty-streaming:([1-9]\d*):([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}):(?:480|720|1080)$/i.exec(
+      source.sourceRef,
+    );
+  if (match) return 'ani:' + match[1] + ':' + match[2].toLowerCase();
+}
+
 export function sourceIssue(
   source: MediaSourceOption | undefined,
   local: boolean,
-  torrent: boolean,
+  binding?: string,
 ) {
-  if (local) return 'yaneCompanion использует локальный файл. Версию видео нельзя сверить.';
-  if (torrent) return 'У торрента Home отдельная шкала файла. Версию видео нельзя сверить.';
+  if (binding && source?.provider === 'torrent') return '';
+  if (local) return 'Выберите файл или обновите yaneCompanion для сверки раздачи.';
   if (source?.kind === 'embed') return 'Встроенный плеер не передаёт позицию и команды.';
   if (!source || (source.kind !== 'hls' && source.kind !== 'mp4'))
     return 'Прямой поток недоступен.';
@@ -66,6 +93,7 @@ export function connectPlayback(player: Pick<YanePlayerElement, 'play' | 'pause'
   let previousIntent: PlayerSnapshot['intent'] | undefined;
   let seeking = false;
   let applying = false;
+  let latest = '';
   let sending = false;
   let retryAt = 0;
 
@@ -73,6 +101,8 @@ export function connectPlayback(player: Pick<YanePlayerElement, 'play' | 'pause'
     const { room, refresh, report } = sync;
     const state = room.playback;
     const { intent, playback, pending, durationSeconds, positionSeconds } = snapshot;
+    const current = JSON.stringify([room.id, room.binding, state.version]);
+    latest = current;
     if (applying || snapshot.navigation?.pending) return;
     if (pending?.type === 'seek') seeking = true;
     if (
@@ -85,7 +115,16 @@ export function connectPlayback(player: Pick<YanePlayerElement, 'play' | 'pause'
       report('Нет фиксированной длительности. Выберите другой MP4 или HLS.');
       return;
     }
-    const key = JSON.stringify([room.id, source.sourceRef, snapshot.source]);
+    const binding = source.provider === 'torrent' ? sync.binding : aniBinding(source);
+    if (
+      binding !== room.binding ||
+      (!binding && (source.provider === 'torrent' || source.provider === 'aniliberty-streaming'))
+    ) {
+      report('Версия видео не совпадает с комнатой.');
+      return;
+    }
+    // A torrent seek may replace the stream. Keep intent and seek across generations.
+    const key = JSON.stringify([room.id, binding ?? [source.sourceRef, snapshot.source]]);
     if (identity !== key) {
       identity = key;
       version = -1;
@@ -95,7 +134,7 @@ export function connectPlayback(player: Pick<YanePlayerElement, 'play' | 'pause'
     }
     const timeline: Timeline = {
       provider: source.provider,
-      edition: edition(source),
+      edition: binding ?? edition(source),
       durationSeconds,
     };
     const expected = state.timeline;
@@ -126,7 +165,7 @@ export function connectPlayback(player: Pick<YanePlayerElement, 'play' | 'pause'
     previousIntent = intent;
 
     if (!expected && !room.owner) {
-      report('Ждём запуска прямого потока у владельца.');
+      report('Ждём запуска видео у владельца.');
       return;
     }
 
@@ -176,11 +215,14 @@ export function connectPlayback(player: Pick<YanePlayerElement, 'play' | 'pause'
     applying = true;
     void (async () => {
       if (!shouldPlay && playing) await player.pause();
+      if (latest !== current) return;
       if (reposition) await player.seek(target);
+      if (latest !== current) return;
       if (shouldPlay && !playing) await player.play();
       previousIntent = shouldPlay ? 'playing' : 'paused';
     })()
       .catch(() => {
+        if (latest !== current) return;
         retryAt = Date.now() + 2000;
         previousIntent = undefined;
         report('Нажмите «Смотреть», чтобы продолжить синхронизацию.');

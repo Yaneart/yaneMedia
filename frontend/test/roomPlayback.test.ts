@@ -3,6 +3,8 @@ import type { PlayerSnapshot } from '@yaneart/yaneplayer';
 import type { MediaSourceOption } from '../src/entities/media-source';
 import {
   connectPlayback,
+  aniBinding,
+  torrentBinding,
   roomPosition,
   sourceIssue,
   sameEpisode,
@@ -15,7 +17,7 @@ const source = {
   url: 'https://local.test/stream',
   kind: 'mp4',
 } as MediaSourceOption;
-function setup() {
+function setup(input = source) {
   const player = {
     play: mock(async () => {}),
     pause: mock(async () => {}),
@@ -48,7 +50,7 @@ function setup() {
   };
   const update = connectPlayback(player);
   const emit = (patch: Partial<PlayerSnapshot> = {}) =>
-    update(sync, source, {
+    update(sync, input, {
       intent: 'playing',
       playback: 'playing',
       positionSeconds: 22,
@@ -115,12 +117,149 @@ test('rejects different edits and time scales, separates direct and embedded Veo
   expect(report).toHaveBeenCalledTimes(2);
   expect(send).not.toHaveBeenCalled();
   expect(player.seek).not.toHaveBeenCalled();
-  expect(sourceIssue(source, false, false)).toBe('');
-  expect(sourceIssue({ ...source, kind: 'hls' }, false, false)).toBe('');
-  expect(sourceIssue({ ...source, kind: 'embed' }, false, false)).toContain('Встроенный');
-  expect(sourceIssue(source, true, false)).toContain('yaneCompanion');
-  expect(sourceIssue(source, false, true)).toContain('Home');
+  expect(sourceIssue(source, false)).toBe('');
+  expect(sourceIssue({ ...source, kind: 'hls' }, false)).toBe('');
+  expect(sourceIssue({ ...source, kind: 'embed' }, false)).toContain('Встроенный');
+  expect(sourceIssue(source, true)).toContain('yaneCompanion');
   expect(
     sameEpisode({ seasonNumber: 1, episodeNumber: 2 }, { seasonNumber: 2, episodeNumber: 2 }),
   ).toBe(false);
+});
+
+test('Companion sessions match the same original index including skipped files, never a session or duration', async () => {
+  const hash = 'a'.repeat(40);
+  const file = { fileIndex: 3, sizeBytes: 10000 };
+  const binding = torrentBinding(hash, file)!;
+  expect(binding).toBe('torrent:' + hash + ':3:10000');
+  expect(torrentBinding(undefined, file)).toBeUndefined();
+  expect(torrentBinding(hash, { sizeBytes: 10000 })).toBeUndefined();
+  expect(torrentBinding(hash + '?tr=private', file)).toBeUndefined();
+  const input = {
+    ...source,
+    provider: 'torrent',
+    kind: 'hls' as const,
+    sourceRef: 'local:private',
+  };
+  const { sync, emit, send, player, report } = setup(input);
+  sync.room.binding = binding;
+  sync.room.playback.timeline = { provider: 'torrent', edition: binding, durationSeconds: 120 };
+  for (const wrong of [
+    torrentBinding('b'.repeat(40), file),
+    torrentBinding(hash, { ...file, fileIndex: 2 }),
+    torrentBinding(hash, { ...file, sizeBytes: 9999 }),
+  ]) {
+    sync.binding = wrong;
+    emit({ positionSeconds: 0 });
+  }
+  expect(report).toHaveBeenCalledTimes(3);
+  expect(player.seek).not.toHaveBeenCalled();
+  sync.binding = binding;
+  emit();
+  emit({ pending: { type: 'seek', commandId: 3 } });
+  input.sourceRef = 'local:new-generation';
+  emit({ positionSeconds: 98 });
+  await settle();
+  expect(send).toHaveBeenCalledWith({
+    action: 'seek',
+    positionSeconds: 98,
+    version: 3,
+    ...sync.room.playback.timeline,
+  });
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+test('AniLiberty binds release and episode UUID across qualities without publishing a technical seek', () => {
+  const reference =
+    'stream:aniliberty-streaming:aniliberty-streaming:10308:a2ebd9c9-afba-4f13-92c4-fe931656e945:';
+  const input = {
+    ...source,
+    provider: 'aniliberty-streaming',
+    kind: 'hls' as const,
+    sourceRef: reference + '720',
+  };
+  const { sync, emit, send, report } = setup(input);
+  const binding = aniBinding(input)!;
+  expect(binding).toBe('ani:10308:a2ebd9c9-afba-4f13-92c4-fe931656e945');
+  sync.room.binding = binding;
+  sync.room.playback.timeline = {
+    provider: input.provider,
+    edition: binding,
+    durationSeconds: 120,
+  };
+  emit();
+  input.sourceRef = reference + '1080';
+  emit();
+  expect(report.mock.calls.at(-1)?.[0]).toBe('');
+  input.sourceRef = reference.replace('10308', '10309') + '720';
+  emit();
+  expect(report.mock.calls.at(-1)?.[0]).toContain('не совпадает');
+  input.sourceRef = reference.replace('e945', 'e946') + '720';
+  emit();
+  expect(report.mock.calls.at(-1)?.[0]).toContain('не совпадает');
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('AniLiberty guest waits for the owner timeline after a gap and ignores the previous episode', async () => {
+  const input = {
+    ...source,
+    provider: 'aniliberty-streaming',
+    kind: 'hls' as const,
+    sourceRef:
+      'stream:aniliberty-streaming:aniliberty-streaming:9542:00000000-0000-4000-8000-000000000013:720',
+  };
+  const { sync, emit, player, send, report } = setup(input);
+  const { room } = sync;
+  room.episode = { seasonNumber: 2, episodeNumber: 1, absoluteEpisodeNumber: 13 };
+  room.binding = aniBinding(input)!;
+  room.playback.timeline = {
+    provider: input.provider,
+    edition: room.binding,
+    durationSeconds: 120,
+  };
+  emit();
+
+  const special = { seasonNumber: 0, episodeNumber: 3, absoluteEpisodeNumber: 17 };
+  expect(sameEpisode(room.episode, special)).toBe(false);
+  expect(sameEpisode(special, { ...special, absoluteEpisodeNumber: 16 })).toBe(false);
+  room.episode = special;
+  room.binding = room.binding.replace(/13$/, '17');
+  room.playback = { version: 4, updatedAt: 7000, positionSeconds: 0, playing: false };
+  emit();
+  expect(report.mock.calls.at(-1)?.[0]).toContain('не совпадает');
+  input.sourceRef = input.sourceRef.replace('13:720', '17:480');
+  emit();
+  expect(report.mock.calls.at(-1)?.[0]).toContain('Ждём запуска');
+  expect(player.pause).not.toHaveBeenCalled();
+  expect(player.seek).not.toHaveBeenCalled();
+
+  room.playback.version++;
+  room.playback.timeline = {
+    provider: input.provider,
+    edition: room.binding,
+    durationSeconds: 120,
+  };
+  emit();
+  await settle();
+  expect(player.pause).toHaveBeenCalledTimes(1);
+  expect(player.seek).toHaveBeenCalledWith(0);
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('a superseded remote seek cannot resume playback after a newer pause', async () => {
+  const { sync, emit, player, send } = setup();
+  let finish!: () => void;
+  player.seek.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  emit({ intent: 'paused', playback: 'paused', positionSeconds: 0 });
+  sync.room.playback = { ...sync.room.playback, version: 4, playing: false };
+  emit({ intent: 'paused', playback: 'paused', positionSeconds: 0 });
+  finish();
+  await settle();
+  emit({ intent: 'paused', playback: 'paused', positionSeconds: 20 });
+  expect(player.play).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
 });

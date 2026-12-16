@@ -1,12 +1,13 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { RoomsModule } from './rooms/rooms.module';
 import { ApplicationModule } from './application.module';
 import { AppConfigModule } from './config/config.module';
 import { HealthModule } from './health/health.module';
 import { TorrentDiscoveryModule } from './torrent/torrent-discovery.module';
 
 @Module({
-  imports: [ApplicationModule, AppConfigModule, HealthModule, TorrentDiscoveryModule],
+  imports: [ApplicationModule, AppConfigModule, HealthModule, TorrentDiscoveryModule, RoomsModule],
 })
 export class PublicAppModule {
   constructor(config: ConfigService) {

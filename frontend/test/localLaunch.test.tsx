@@ -65,7 +65,7 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 afterAll(() => GlobalRegistrator.unregister());
-function mount(open = true) {
+function mount(open = true, roomFile?: string) {
   const tree = (visible: boolean) => (
     <QueryClientProvider client={client}>
       <AuthContext
@@ -76,13 +76,32 @@ function mount(open = true) {
           refresh: async () => {},
         }}
       >
-        <LocalTorrentLaunch mediaRef={mediaRef} open={visible} local={local} onStart={() => {}} />
+        <LocalTorrentLaunch
+          roomFile={roomFile}
+          mediaRef={mediaRef}
+          open={visible}
+          local={local}
+          onStart={() => {}}
+        />
       </AuthContext>
     </QueryClientProvider>
   );
   const view = render(tree(open));
   return { ...view, update: (visible = true) => view.rerender(tree(visible)) };
 }
+
+test('a room invitation waits for explicit consent and passes only the bare hash to Companion', async () => {
+  const hash = 'a'.repeat(40);
+  mount(true, 'torrent:' + hash + ':2:1024');
+  const button = await screen.findByRole('button', { name: /Открыть раздачу комнаты/ });
+  expect(start).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  expect(start).toHaveBeenCalledTimes(1);
+  await expect(start.mock.calls[0][0](new AbortController().signal)).resolves.toEqual({
+    kind: 'magnet',
+    value: 'magnet:?xt=urn:btih:' + hash,
+  });
+});
 
 test('Public searches on opening and uses the Home filters, reset, refresh and collapsed manual form', async () => {
   connection.state.hasPairing = false;

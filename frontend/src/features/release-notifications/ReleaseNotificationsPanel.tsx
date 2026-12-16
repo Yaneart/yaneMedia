@@ -1,3 +1,4 @@
+import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import { RoomNotice } from '@/features/rooms/RoomInvites';
 import { useRooms } from '@/features/rooms/useRooms';
 import { useMutation } from '@tanstack/react-query';
@@ -433,7 +434,7 @@ export function ReleaseNotificationsPanel({
             !friends.isError &&
             !notices.length &&
             !invitations.length &&
-            rooms.isSuccess &&
+            (SERVER_TORRENT_ENABLED || rooms.isSuccess) &&
             !inbox.isPending &&
             !inbox.isError &&
             !groups.length && (

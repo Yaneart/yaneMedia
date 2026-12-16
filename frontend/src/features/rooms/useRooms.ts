@@ -1,8 +1,10 @@
+import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import { apiRequest } from '@/shared/api';
 
 export type Content = {
+  binding?: string;
   mediaRef: string;
   title: string;
   episode: { seasonNumber?: number; episodeNumber: number; absoluteEpisodeNumber?: number } | null;
@@ -43,7 +45,11 @@ export function roomPath({ id, mediaRef, episode }: RoomTarget) {
   return '/media/' + encodeURIComponent(mediaRef) + '?' + params;
 }
 
-export function roomLabel({ title, episode }: Content) {
+export function roomLabel({ title, episode, binding }: Content) {
+  const [kind, hash, index, bytes] = binding?.split(':') ?? [];
+  if (kind === 'torrent')
+    title += ` · Раздача ${hash.slice(0, 10)}… · Файл №${index} (${(Number(bytes) / 1048576).toFixed(1)} МиБ)`;
+  if (kind === 'ani') title += ' · AniLiberty №' + hash;
   if (!episode) return title;
   return [
     title,
@@ -67,7 +73,7 @@ export function useRooms() {
   const key = useRoomsKey();
   return useQuery({
     queryKey: key,
-    enabled: !!key[1],
+    enabled: !SERVER_TORRENT_ENABLED && !!key[1],
     staleTime: 15000,
     refetchOnWindowFocus: 'always',
     queryFn: async ({ signal }) => {

@@ -1,3 +1,4 @@
+import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getAuthAccountKey, me, useAuth } from '@/entities/auth';
@@ -91,6 +92,7 @@ export function useFriendsLive(accountKey: string) {
     let stopped = false;
     let delay = 1000;
     const syncRooms = () => {
+      if (SERVER_TORRENT_ENABLED) return;
       void client.invalidateQueries({ queryKey: ['account', accountKey, 'rooms'] });
     };
     const sync = () => {

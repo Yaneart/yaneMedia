@@ -577,8 +577,10 @@ test('torrent episode navigation switches real file refs, keeps the element and 
       : null,
   });
   const adBreak = { videoUrls: ['https://fixture.test/ad.mp4'], skipAfterSeconds: 8 };
+  let roomRequests = 0;
   let adsReads = 0;
   globalThis.fetch = mock(async (url: string, init: RequestInit = {}) => {
+    if (url.endsWith('/rooms')) roomRequests++;
     if (url.endsWith('/playback/ads')) {
       adsReads++;
       return Response.json({ data: { ...adBreak, prerollEnabled: true } });
@@ -676,6 +678,8 @@ test('torrent episode navigation switches real file refs, keeps the element and 
   });
   await waitFor(() => expect(started).toHaveBeenCalled());
   await waitFor(() => expect(players[0]?.options?.adBreak).toEqual(adBreak));
+  expect(screen.queryByRole('button', { name: 'Смотреть вместе' })).toBeNull();
+  expect(roomRequests).toBe(0);
   const player = players[0]!;
   started.mockClear();
   expect(player.navigation.seasons.map((season: any) => season.id)).toEqual(['1', '2']);

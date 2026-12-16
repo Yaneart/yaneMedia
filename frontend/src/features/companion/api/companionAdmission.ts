@@ -27,7 +27,8 @@ export type LocalSnapshot = {
     | 'stopping'
     | 'stopped'
     | 'failed';
-  files: { fileRef: string; name: string; size: number }[];
+  infoHash?: string;
+  files: { fileIndex?: number; fileRef: string; name: string; size: number }[];
   selectedFileRef?: string;
   downloadedBytes: number;
   error?: string;
@@ -162,6 +163,8 @@ export async function localSnapshot(
       'stopped',
       'failed',
     ].includes(value.state) ||
+    (value.infoHash !== undefined &&
+      (typeof value.infoHash !== 'string' || !/^[a-f0-9]{40}$/.test(value.infoHash))) ||
     !Array.isArray(value.files) ||
     value.files.length > 500 ||
     !Number.isSafeInteger(value.downloadedBytes) ||
@@ -175,6 +178,8 @@ export async function localSnapshot(
   for (const file of value.files) {
     if (
       !id(file?.fileRef) ||
+      (file.fileIndex !== undefined &&
+        (!Number.isSafeInteger(file.fileIndex) || file.fileIndex < 1)) ||
       seen.has(file.fileRef) ||
       typeof file.name !== 'string' ||
       file.name.length > 4096 ||

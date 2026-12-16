@@ -9,6 +9,7 @@ import { TorrentManualForm } from './TorrentManualForm';
 import type { useLocalTorrent } from '../model/useLocalTorrent';
 
 export function LocalTorrentLaunch({
+  roomFile,
   mediaRef,
   season,
   episode,
@@ -16,6 +17,7 @@ export function LocalTorrentLaunch({
   local,
   onStart,
 }: {
+  roomFile?: string;
   mediaRef: string;
   season?: number;
   episode?: number;
@@ -33,7 +35,7 @@ export function LocalTorrentLaunch({
   const [inputError, setInputError] = useState<string | null>(null);
   const [candidateError, setCandidateError] = useState<string | null>(null);
   const [selectedCandidateRef, setSelectedCandidateRef] = useState<string | null>(null);
-  const selectionScope = JSON.stringify([owner, mediaRef, season, episode]);
+  const selectionScope = JSON.stringify([owner, mediaRef, season, episode, roomFile]);
   const waiting = useRef<{ resolve: Parameters<typeof local.start>[0]; scope: string } | null>(
     null,
   );
@@ -143,6 +145,20 @@ export function LocalTorrentLaunch({
                 Подключить yaneCompanion
               </Button>
             </div>
+          )}
+          {roomFile && (
+            <Button
+              size="small"
+              disabled={local.pending}
+              onClick={() =>
+                launch(async () => ({
+                  kind: 'magnet',
+                  value: 'magnet:?xt=urn:btih:' + roomFile.split(':')[1],
+                }))
+              }
+            >
+              Открыть раздачу комнаты в yaneCompanion
+            </Button>
           )}
           <TorrentCandidatesPanel
             key={selectionScope}

@@ -17,12 +17,19 @@ import {
 import { SaveContinueWatchingEpisodeDto } from '../continue-watching/dto/save-continue-watching.dto';
 import { MEDIA_REF_PATTERN } from '../media/media-ref';
 
+const ROOM_BINDING =
+  /^(?:torrent:[a-f0-9]{40}:[1-9]\d{0,8}:[1-9]\d{0,11}|ani:[1-9]\d{0,9}:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/;
+
 export class ControlDto {
   @IsIn(['owner', 'all'])
   control!: 'owner' | 'all';
 }
 
 export class CreateRoomDto extends ControlDto {
+  @ValidateIf((_, value) => value !== undefined)
+  @Matches(ROOM_BINDING)
+  binding?: string;
+
   @ValidateIf((_, value) => value !== undefined)
   @IsString()
   @Length(1, 300)
@@ -50,6 +57,10 @@ export class JoinDto {
 }
 
 export class PlaybackDto {
+  @ValidateIf((_, value) => value !== undefined)
+  @Matches(ROOM_BINDING)
+  binding?: string;
+
   @IsInt()
   @Min(0)
   version!: number;

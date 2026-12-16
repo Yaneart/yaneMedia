@@ -105,6 +105,13 @@ function OwnerTools({ room }: { room: Room }) {
   }
   return (
     <>
+      <p className="text-sm text-text-secondary">
+        Для синхронизации выберите один перевод и источник MP4 или HLS либо один файл раздачи в
+        yaneCompanion на каждом компьютере. Скорость — 1×. Реклама у каждого своя. Встроенные плееры
+        не синхронизируются.
+        {room.binding?.startsWith('torrent:') &&
+          ' Друзья увидят идентификатор раздачи, номер и размер файла. Каждый запускает загрузку сам.'}
+      </p>
       <fieldset disabled={action.isPending} className="space-y-2">
         <legend className="text-caption font-semibold text-text-secondary">
           Управление просмотром
@@ -238,9 +245,11 @@ function RoomDialog({ room, other, close }: { room?: Room; other?: Room; close: 
 export function RoomToolbar({
   content,
   authenticated,
+  unavailable,
   room,
 }: {
   content: Content;
+  unavailable?: string;
   authenticated: boolean;
   room?: Room;
 }) {
@@ -282,10 +291,13 @@ export function RoomToolbar({
       <div className="flex min-w-0 items-center gap-2">
         <button
           type="button"
-          title="Смотреть вместе"
+          title={(!room && !owner && unavailable) || 'Смотреть вместе'}
           aria-label="Смотреть вместе"
           aria-haspopup={authenticated ? 'dialog' : undefined}
-          disabled={action.isPending || (authenticated && rooms.isPending)}
+          disabled={
+            action.isPending ||
+            (authenticated && (rooms.isPending || (!room && !owner && !!unavailable)))
+          }
           onClick={show}
           className="grid size-10 shrink-0 place-items-center rounded-full border border-context-border bg-surface-elevated shadow-sm transition-colors hover:border-action hover:text-accent-text focus-visible:outline-action"
         >

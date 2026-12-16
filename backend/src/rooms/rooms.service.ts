@@ -106,7 +106,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     for (const room of this.rooms.values()) {
       if (room.expiresAt <= Date.now()) continue;
       const { id, title, mediaRef, episode, control, ownerId } = room;
-      const content = { id, title: title ?? mediaRef, mediaRef, episode };
+      const content = { id, title: title ?? mediaRef, mediaRef, episode, binding: room.binding };
       const sender = byId.get(ownerId);
       const ticket = room.invitations.get(user);
       if (ticket && sender && ticket.expiresAt > Date.now())
@@ -167,6 +167,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       id,
       ownerId,
       title: room.title,
+      binding: room.binding,
       mediaRef,
       episode,
       control,
@@ -288,9 +289,34 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     const { action, version, episode, provider, edition, durationSeconds, positionSeconds } = body;
     const current = room.playback;
     if (version !== current.version) throw new ConflictException();
+    if (action !== 'episode') {
+      const boundProvider = room.binding?.startsWith('torrent:')
+        ? 'torrent'
+        : 'aniliberty-streaming';
+      if (
+        room.binding
+          ? provider !== boundProvider || edition !== room.binding
+          : provider === 'torrent' || provider === 'aniliberty-streaming'
+      )
+        throw new ConflictException();
+      if (room.binding && !current.timeline && user !== room.ownerId) throw new ConflictException();
+    }
     const stamp = { version: version + 1, updatedAt: Date.now() };
     if (action === 'episode') {
       if (!room.episode || !episode || episode.episodeNumber < 1) throw new ConflictException();
+      if (room.binding || body.binding) {
+        const currentFile = room.binding?.split(':');
+        const next = body.binding?.split(':');
+        if (
+          !currentFile ||
+          !next ||
+          currentFile[0] !== next[0] ||
+          currentFile[1] !== next[1] ||
+          currentFile[2] === next[2]
+        )
+          throw new ConflictException();
+        room.binding = body.binding;
+      }
       room.episode = episode;
       room.playback = { ...stamp, playing: current.playing, positionSeconds: 0 };
     } else if (action === 'timeline') {

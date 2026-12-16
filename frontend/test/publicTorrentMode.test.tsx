@@ -149,6 +149,7 @@ test('Public migrates the Home session to a local resume hint without mounting l
   await act(async () => {});
   expect(screen.queryByRole('button', { name: 'Торрент', exact: true })).toBeNull();
   expect(screen.queryByRole('tab', { name: 'Торренты' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Смотреть вместе' })).toBeDefined();
   expect(launch).not.toHaveBeenCalled();
   expect(requests.some((url) => /torrent-sessions|torrent-candidates/.test(url))).toBe(false);
   expect(document.querySelector('yane-player')).toBeNull();

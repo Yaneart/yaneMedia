@@ -76,6 +76,8 @@ export function roomTests(
       { episode: [] },
       { episode: { episodeNumber: -1 } },
       { control: 'admin' },
+      { binding: 'torrent:magnet:?tr=private' },
+      { binding: 'ani:https://private' },
     ])
       expect((await request(a, '', { ...movie, ...bad })).status).toBe(400);
     await create({ ...movie, episode: { seasonNumber: 1, episodeNumber: 2 } });
@@ -100,6 +102,61 @@ export function roomTests(
     await post(b, 'join', ticket, 404);
     await post(b, 'reconnect', {}, 404);
     await post(b, 'playback', play, 404);
+  });
+
+  it('requires the exact AniLiberty episode and keeps the release across specials and gaps', async () => {
+    const binding = 'ani:10308:a2ebd9c9-afba-4f13-92c4-fe931656e945';
+    const episode = { seasonNumber: 2, episodeNumber: 1, absoluteEpisodeNumber: 13 };
+    await create({ ...movie, binding, episode });
+    const start = { ...play, provider: 'aniliberty-streaming', edition: binding };
+    await post(a, 'playback', start);
+    const next = {
+      action: 'episode',
+      version: 1,
+      episode: { seasonNumber: 0, episodeNumber: 3, absoluteEpisodeNumber: 17 },
+    };
+    const special = binding.replace('e945', 'e946');
+    await post(a, 'playback', { ...next, binding: special.replace('10308', '10309') }, 409);
+    await post(a, 'playback', { ...next, binding }, 409);
+    expect(await post(a, 'playback', { ...next, binding: special })).toMatchObject({
+      binding: special,
+      episode: next.episode,
+    });
+    await post(a, 'playback', { ...start, action: 'timeline', version: 2 }, 409);
+    await post(a, 'playback', { ...start, action: 'timeline', version: 2, edition: special });
+  });
+
+  it('pins torrent files across participants, rejects stale commands and invalid switches', async () => {
+    const hash = 'a'.repeat(40);
+    const binding = 'torrent:' + hash + ':2:1000';
+    const episode = { seasonNumber: 1, episodeNumber: 1 };
+    await create({ ...movie, binding, episode });
+    const ticket = await invite(b);
+    expect(await request(b, '').then((r) => r.json())).toMatchObject({
+      invitations: [{ binding, episode }],
+    });
+    await post(b, 'join', ticket);
+    const start = { ...play, provider: 'torrent', edition: binding };
+    await post(b, 'playback', start, 403);
+    await post(a, 'playback', play, 409);
+    await post(a, 'playback', { ...start, edition: binding + '1' }, 409);
+    await post(a, 'playback', start);
+    await post(a, 'control', { control: 'all' });
+    const next = { version: 1, action: 'episode', episode: { ...episode, episodeNumber: 2 } };
+    await post(b, 'playback', next, 409);
+    await post(b, 'playback', { ...next, binding: binding.replace(hash, 'b'.repeat(40)) }, 409);
+    const file = 'torrent:' + hash + ':3:1000';
+    await post(b, 'playback', { ...next, binding: file });
+    await post(a, 'playback', { ...start, version: 2 }, 409);
+    await post(a, 'playback', { ...start, action: 'timeline', version: 2, edition: file });
+    const commands = await Promise.all(
+      [a, b].map((actor) =>
+        request(actor, room + '/playback', { ...start, version: 3, edition: file, action: 'seek' }),
+      ),
+    );
+    expect(commands.map((r) => r.status).sort()).toEqual([200, 409]);
+    await post(a, 'control', { control: 'owner' });
+    await post(b, 'playback', { ...start, version: 4, edition: file }, 403);
   });
 
   it('serializes playback, validates timelines and resets them on episode changes', async () => {

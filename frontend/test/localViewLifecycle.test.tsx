@@ -770,7 +770,13 @@ test('navigation pauses playback; refresh and a fresh helper admission resume th
   first.view.unmount();
   first.restartHelper();
   client.clear();
+  // happy-dom has no layout. The responsive player backdrop needs a measured width.
   const fresh = fixture();
+  const backdrop = document.querySelector('section[aria-label="Плеер: Fixture"] > div > div')!;
+  Object.defineProperty(backdrop, 'clientWidth', { value: 600 });
+  act(() => {
+    window.dispatchEvent(new Event('resize'));
+  });
   expect(fresh.requests).toHaveLength(0);
   expect(screen.getByText('Выберите раздачу для продолжения просмотра')).toBeDefined();
   expect(
