@@ -525,6 +525,33 @@ export function roomTests(
     await post(b, 'join', next, 403);
   });
 
+  it('rechecks access when another friend joins the same link concurrently', async () => {
+    await create();
+    await invite(b);
+    await invite(c);
+    const link = await post(a, 'link');
+    const check = jest.spyOn(app().get(FriendsService), 'canInvite');
+    check.mockImplementationOnce(async () => {
+      await post(c, 'join', link);
+      return true;
+    });
+    expect(await post(b, 'join', link)).toMatchObject({ members: [a.id, c.id, b.id] });
+    expect(check).toHaveBeenCalledTimes(3);
+  });
+
+  it('denies entry if a blocked viewer joins during the block check', async () => {
+    await create();
+    await invite(b);
+    await invite(c);
+    await act(b, c, 'block');
+    const link = await post(a, 'link');
+    jest.spyOn(app().get(FriendsService), 'hasBlockWith').mockImplementationOnce(async () => {
+      await post(c, 'join', link);
+      return false;
+    });
+    await post(b, 'join', link, 403);
+  });
+
   it('rechecks closure after asynchronous admission checks', async () => {
     await create();
     const ticket = await invite(b);

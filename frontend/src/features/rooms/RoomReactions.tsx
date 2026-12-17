@@ -34,9 +34,13 @@ export function RoomReactions({ roomId, frame }: Props) {
     layer.setAttribute('aria-hidden', 'true');
     function attach() {
       const full = document.fullscreenElement;
-      const target =
-        full && video?.contains(full) ? (full.shadowRoot?.fullscreenElement ?? full) : video;
-      target?.append(layer);
+      if (full && video?.contains(full)) {
+        // A fullscreen player host has no slot for light DOM children.
+        const root = full.shadowRoot;
+        (root?.fullscreenElement ?? root ?? full).append(layer);
+      } else {
+        video?.append(layer);
+      }
     }
     function show(event: Event) {
       const emoji = (event as CustomEvent<string>).detail;

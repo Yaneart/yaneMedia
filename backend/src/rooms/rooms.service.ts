@@ -499,14 +499,17 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     return this.snapshot(room);
   }
 
-  private async checkAccess(room: Room, user: string) {
-    // Membership or blocks can change while PostgreSQL is checking access.
-    const version = room.accessVersion;
+  private async requireFriendWithoutBlocks(room: Room, user: string) {
     if (
       !(await this.friends.canInvite(room.ownerId, user)) ||
       (await this.friends.hasBlockWith(user, [...room.members]))
     )
       throw new ForbiddenException();
+  }
+
+  private async checkAccess(room: Room, user: string) {
+    const version = room.accessVersion;
+    await this.requireFriendWithoutBlocks(room, user);
     this.active(room.id);
     if (room.accessVersion !== version) throw new ConflictException();
   }
@@ -560,7 +563,16 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     const invite = ticket();
     if (!invite || invite.invitationId !== invitationId || invite.expiresAt <= Date.now())
       throw new NotFoundException();
-    await this.checkAccess(room, user);
+    // Another guest may join the same link while PostgreSQL checks blocks.
+    // Recheck once against the new membership before admitting this viewer.
+    let version = room.accessVersion;
+    await this.requireFriendWithoutBlocks(room, user);
+    if (version !== room.accessVersion) {
+      version = room.accessVersion;
+      await this.requireFriendWithoutBlocks(room, user);
+    }
+    this.active(id);
+    if (version !== room.accessVersion) throw new ConflictException();
     if (ticket() !== invite || invite.expiresAt <= Date.now()) throw new NotFoundException();
     if (room.members.has(user)) return this.snapshot(room);
     room.invitations.delete(user);
