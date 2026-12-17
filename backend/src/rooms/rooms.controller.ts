@@ -5,6 +5,7 @@ import { CsrfGuard } from '../auth/guards/csrf.guard';
 import { SessionGuard } from '../auth/guards/session.guard';
 import {
   StatusDto,
+  ChatDto,
   WaitingDto,
   ControlDto,
   CreateRoomDto,
@@ -68,6 +69,17 @@ export class RoomsController {
   @HttpCode(200)
   reconnect(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.rooms.reconnect(id, user.id);
+  }
+
+  @Get(':id/chat')
+  chat(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.rooms.chat(id, user.id);
+  }
+
+  @Post(':id/chat')
+  @HttpCode(204)
+  send(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: ChatDto) {
+    this.rooms.send(id, user.id, body.text);
   }
 
   @Post(':id/status')

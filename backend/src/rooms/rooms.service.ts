@@ -1,6 +1,8 @@
 import {
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   NotFoundException,
   type OnModuleDestroy,
@@ -25,7 +27,10 @@ function viewer(now = Date.now()): Viewer {
 function ready(v: Viewer) {
   return v.status === 'ready' || v.status === 'watching';
 }
+type Message = { id: string; userId: string; text: string; sentAt: number };
 type Room = CreateRoomDto & {
+  inbox: Map<string, Message[]>;
+  recent: Map<string, number[]>;
   id: string;
   ownerId: string;
   expiresAt: number;
@@ -173,9 +178,29 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
 
   private removeViewer(room: Room, user: string) {
     room.members.delete(user);
+    room.inbox.delete(user);
     room.viewers.delete(user);
     if (this.evaluate(room)) this.notify(room);
   }
+  chat(id: string, user: string) {
+    return this.member(id, user).inbox.get(user) ?? [];
+  }
+
+  send(id: string, user: string, text: string) {
+    const room = this.member(id, user);
+    const sentAt = Date.now();
+    const recent = (room.recent.get(user) ?? []).filter((t) => sentAt - t < 10000);
+    if (recent.length >= 5)
+      throw new HttpException('Too many messages', HttpStatus.TOO_MANY_REQUESTS);
+    room.recent.set(user, [...recent, sentAt]);
+    const message = { id: randomUUID(), userId: user, text: text.trim(), sentAt };
+    for (const uid of room.members) {
+      const inbox = room.inbox.get(uid) ?? [];
+      room.inbox.set(uid, [...inbox.slice(-49), message]);
+      this.friends.refreshChat(uid, id);
+    }
+  }
+
   status(id: string, user: string, body: StatusDto) {
     const room = this.member(id, user);
     if (body.generation !== room.generation) throw new ConflictException();
@@ -288,6 +313,8 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       ownerId,
       expiresAt: Date.now() + ownerTimeout,
       members: new Set([ownerId]),
+      inbox: new Map(),
+      recent: new Map(),
       viewers: new Map([[ownerId, viewer()]]),
       generation: 0,
       wait: false,

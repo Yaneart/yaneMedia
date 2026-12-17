@@ -114,8 +114,16 @@ export function useFriendsLive(accountKey: string) {
         delay = 1000;
         sync();
         syncRooms();
+        void client.invalidateQueries({ queryKey: ['account', accountKey, 'chat'] });
       };
-      socket.onmessage = ({ data }) => (data === 'rooms' ? syncRooms() : sync());
+      socket.onmessage = ({ data }) => {
+        if (typeof data === 'string' && data.startsWith('chat:')) {
+          void client.invalidateQueries({
+            queryKey: ['account', accountKey, 'chat', data.slice(5)],
+          });
+        } else if (data === 'rooms') syncRooms();
+        else sync();
+      };
       socket.onclose = ({ code }) => {
         if (stopped) return;
         if (code === 4001) {

@@ -21,6 +21,10 @@ const ROOM_BINDING =
   /^(?:torrent:[a-f0-9]{40}:[1-9]\d{0,8}:[1-9]\d{0,11}|ani:[1-9]\d{0,9}:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/;
 
 export const statuses = ['selecting', 'loading', 'ad', 'ready', 'watching', 'error'] as const;
+export class ChatDto {
+  @IsString() @Length(1, 500) @Matches(/\S/) text!: string;
+}
+
 export class StatusDto {
   @IsInt() @Min(0) generation!: number;
   @IsIn(statuses) status!: (typeof statuses)[number];

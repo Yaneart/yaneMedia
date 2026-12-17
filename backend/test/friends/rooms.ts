@@ -61,6 +61,33 @@ export function roomTests(
     if (room) await request(a, room + '/end', {});
   });
 
+  it('isolates chat by membership and limits each sender independently', async () => {
+    await create();
+    const ticket = await invite(b);
+    const read = (actor: Account) => request(actor, room + '/chat');
+    await post(a, 'chat', { text: 'before join' }, 204);
+    expect((await read(b)).status).toBe(404);
+    await post(b, 'join', ticket);
+    expect(await (await read(b)).json()).toEqual([]);
+    await post(c, 'chat', { text: 'outside' }, 404);
+    expect((await read(c)).status).toBe(404);
+    for (const text of ['  ', 'a'.repeat(501), 42]) await post(b, 'chat', { text }, 400);
+    await post(b, 'chat', { text: ' hello ', userId: c.id }, 204);
+    expect(await (await read(a)).json()).toMatchObject([
+      { text: 'before join' },
+      { userId: b.id, text: 'hello' },
+    ]);
+    for (let i = 0; i < 4; i++) await post(b, 'chat', { text: String(i) }, 204);
+    await post(b, 'chat', { text: 'spam' }, 429);
+    await post(a, 'chat', { text: 'ok' }, 204);
+    const now = Date.now();
+    jest.spyOn(Date, 'now').mockReturnValue(now + 10001);
+    await post(b, 'chat', { text: 'again' }, 204);
+    await post(b, 'leave', {}, 204);
+    expect((await read(b)).status).toBe(404);
+    await post(b, 'chat', { text: 'left' }, 404);
+  });
+
   it.each(['owner', 'all'])('coordinates three viewers with %s control', async (control) => {
     await create({ ...movie, control, episode: { episodeNumber: 1 } });
     await post(b, 'join', await invite(b));

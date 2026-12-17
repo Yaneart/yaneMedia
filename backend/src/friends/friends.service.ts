@@ -34,6 +34,10 @@ export class FriendsService {
     private readonly live: FriendsSocket,
   ) {}
 
+  refreshChat(id: string, room: string) {
+    this.live.notify(id, 'chat:' + room);
+  }
+
   refreshRooms(id: string) {
     this.live.notify(id, 'rooms');
   }

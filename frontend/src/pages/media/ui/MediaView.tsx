@@ -10,6 +10,7 @@ import {
   type RoomPlayback,
 } from '@/features/rooms/playback';
 import { RoomToolbar } from '@/features/rooms/RoomToolbar';
+import { RoomChat } from '@/features/rooms/RoomChat';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
@@ -2165,6 +2166,7 @@ export function MediaView({
                 }
               />
             </div>
+            {room && <RoomChat key={room.id} room={room} />}
           </div>
         </div>
 
