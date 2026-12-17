@@ -6,10 +6,66 @@ import {
   roomPath,
   useRoomAction,
   useRooms,
+  type WatchRequest,
   type Invitation,
   type Room,
   type RoomTarget,
 } from './useRooms';
+
+export function RequestWatch({ userId, watchId }: { userId: string; watchId: string }) {
+  const action = useRoomAction();
+  const rooms = useRooms();
+  const sent = rooms.data?.requested?.includes(watchId);
+  return (
+    <div>
+      <Button
+        size="small"
+        disabled={action.isPending || sent}
+        onClick={() => action.mutate(() => postRoom('/requests', { userId, watchId }))}
+      >
+        {sent ? 'Запрос отправлен' : 'Запросить совместный просмотр'}
+      </Button>
+      {action.isError && (
+        <Feedback compact tone="error">
+          Запрос недоступен. Для входа нужна дружба с владельцем комнаты.
+        </Feedback>
+      )}
+    </div>
+  );
+}
+
+export function WatchNotice({ item }: { item: WatchRequest }) {
+  const action = useRoomAction();
+  function answer(choice: 'approve' | 'reject') {
+    action.mutate(() => postRoom('/requests/' + item.id + '/' + choice));
+  }
+  return (
+    <section className="space-y-2 rounded-card bg-surface-elevated p-3 text-sm wrap-anywhere">
+      <p>
+        <bdi>@{item.sender.handle}</bdi> хочет смотреть «<bdi>{item.title}</bdi>» вместе с вами.
+      </p>
+      <p className="text-caption text-text-secondary">
+        {item.existing
+          ? 'Отправить приглашение в комнату?'
+          : 'Создать комнату и отправить приглашение?'}{' '}
+        До {new Date(item.expiresAt).toLocaleTimeString('ru')}.
+      </p>
+      <fieldset disabled={action.isPending} className="flex flex-wrap gap-2">
+        <Button size="small" onClick={() => answer('approve')}>
+          Разрешить
+        </Button>
+        <Button size="small" variant="subtle" onClick={() => answer('reject')}>
+          Отклонить
+        </Button>
+      </fieldset>
+      {action.isError && (
+        <Feedback compact tone="error">
+          Не удалось ответить. Проверьте, актуален ли запрос.
+        </Feedback>
+      )}
+    </section>
+  );
+}
 
 function useAnswer(id: string, invitationId: string, onClose: () => void) {
   const navigate = useNavigate();

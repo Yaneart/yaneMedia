@@ -1,5 +1,5 @@
 import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
-import { RoomNotice } from '@/features/rooms/RoomInvites';
+import { RoomNotice, WatchNotice } from '@/features/rooms/RoomInvites';
 import { useRooms } from '@/features/rooms/useRooms';
 import { useMutation } from '@tanstack/react-query';
 import BellIcon from '@mingcute/react/core-regular/notification';
@@ -282,8 +282,9 @@ export function ReleaseNotificationsPanel({
   const friendRead = useFriendSettings();
   const releasesUnread = pages[0]?.unreadCount ?? 0;
   const rooms = useRooms();
+  const requests = rooms.data?.requests ?? [];
   const invitations = rooms.data?.invitations ?? [];
-  const unread = releasesUnread + ids.length + invitations.length;
+  const unread = releasesUnread + ids.length + invitations.length + requests.length;
   const busy = friendRead.isPending || read.isPending || clear.isPending || undo.isPending;
   const runAction = (action: () => void) => {
     setError('');
@@ -393,6 +394,9 @@ export function ReleaseNotificationsPanel({
               Не удалось обновить приглашения.
             </Feedback>
           )}
+          {requests.map((item) => (
+            <WatchNotice key={item.id} item={item} />
+          ))}
           {invitations.map((item) => (
             <RoomNotice key={item.invitationId} item={item} onClose={onClose} />
           ))}
@@ -433,6 +437,7 @@ export function ReleaseNotificationsPanel({
           {!friends.isPending &&
             !friends.isError &&
             !notices.length &&
+            !requests.length &&
             !invitations.length &&
             (SERVER_TORRENT_ENABLED || rooms.isSuccess) &&
             !inbox.isPending &&

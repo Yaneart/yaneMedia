@@ -42,6 +42,13 @@ export type Room = Content & {
   outcomes?: Record<string, 'declined' | 'expired' | 'unavailable'>;
   linkExpiresAt?: number;
 };
+export type WatchRequest = {
+  id: string;
+  title: string;
+  sender: Member;
+  existing: boolean;
+  expiresAt: number;
+};
 export type Invitation = Content & {
   id: string;
   sender: Member;
@@ -92,7 +99,12 @@ export function useRooms() {
     refetchOnWindowFocus: 'always',
     queryFn: async ({ signal }) => {
       const start = Date.now();
-      const data = await apiRequest<{ rooms: Room[]; invitations: Invitation[] }>('/rooms', {
+      const data = await apiRequest<{
+        rooms: Room[];
+        invitations: Invitation[];
+        requests?: WatchRequest[];
+        requested?: string[];
+      }>('/rooms', {
         credentials: 'include',
         signal,
       });

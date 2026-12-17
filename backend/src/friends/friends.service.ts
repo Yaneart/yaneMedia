@@ -189,7 +189,10 @@ export class FriendsService {
       .orderBy(users.displayName, users.handle);
     return rows.map(({ avatarAssetId, hidden, sharing, ...person }) => ({
       ...(person.status === 'friends' && sharing
-        ? { watching: this.live.watching(person.userId) }
+        ? {
+            watching: this.live.watching(person.userId)?.title,
+            watchId: this.live.watching(person.userId)?.watchId,
+          }
         : {}),
       ...(person.status === 'friends' && !hidden
         ? { online: this.live.online(person.userId) }
@@ -197,6 +200,14 @@ export class FriendsService {
       ...person,
       avatarUrl: avatarAssetId ? `/api/v1/profile-assets/avatar_${avatarAssetId}.webp` : null,
     }));
+  }
+
+  async sharesWatching(id: string) {
+    const [row] = await this.database.db
+      .select()
+      .from(sharedWatching)
+      .where(eq(sharedWatching.userId, id));
+    return !!row;
   }
 
   async canInvite(id: string, target: string): Promise<boolean> {

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { WatchTargetContext } from '../friends/WatchingContext';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { mapAvatarUrl } from '@/entities/profile/api/profileApi';
 import { Button, Feedback, actionLink } from '@/shared';
@@ -326,6 +327,16 @@ export function RoomToolbar({
   const list = rooms.data?.rooms ?? [];
   const owner = list.find((r) => r.owner);
   const id = room?.id;
+  const setTarget = useContext(WatchTargetContext);
+  const target = id
+    ? id + '\n'
+    : !owner && !unavailable && !params.has('room')
+      ? '\n' + JSON.stringify(content)
+      : undefined;
+  useEffect(() => {
+    setTarget?.(target);
+    return () => setTarget?.(undefined);
+  }, [setTarget, target]);
   useEffect(() => {
     if (id) setActiveId(id);
   }, [id]);

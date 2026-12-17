@@ -69,6 +69,10 @@ export class InviteDto {
   userId!: string;
 }
 
+export class RequestWatchDto extends InviteDto {
+  @IsUUID('4') watchId!: string;
+}
+
 export class JoinDto {
   @IsUUID('4')
   invitationId!: string;

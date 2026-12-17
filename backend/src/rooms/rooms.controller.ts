@@ -4,6 +4,7 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { CsrfGuard } from '../auth/guards/csrf.guard';
 import { SessionGuard } from '../auth/guards/session.guard';
 import {
+  RequestWatchDto,
   StatusDto,
   ChatDto,
   ReactionDto,
@@ -29,6 +30,24 @@ export class RoomsController {
   @Get()
   list(@CurrentUser() user: AuthenticatedUser) {
     return this.rooms.list(user.id);
+  }
+
+  @Post('requests')
+  @HttpCode(204)
+  requestWatch(@CurrentUser() user: AuthenticatedUser, @Body() body: RequestWatchDto) {
+    return this.rooms.requestWatch(user.id, body.userId.toLowerCase(), body.watchId);
+  }
+
+  @Post('requests/:id/approve')
+  @HttpCode(204)
+  approve(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.rooms.approve(user.id, id);
+  }
+
+  @Post('requests/:id/reject')
+  @HttpCode(204)
+  reject(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    this.rooms.reject(user.id, id);
   }
 
   @Post(':id/decline')

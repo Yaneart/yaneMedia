@@ -1,6 +1,7 @@
 import { Injectable, Logger, type OnModuleInit, type OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { HttpAdapterHost } from '@nestjs/core';
+import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { parse } from 'cookie';
 import { and, eq, isNotNull, or } from 'drizzle-orm';
@@ -14,11 +15,12 @@ import { hashToken, isToken } from '../auth/token';
 import { DatabaseService } from '../database/database.service';
 import { friendships as f, sharedWatching, hiddenPresence } from './friendship.entity';
 
+type Watching = { title: string; watchId?: string; roomId?: string; content?: string };
 type Connection = {
   socket: WebSocket;
   hash: string;
   alive: boolean;
-  watching?: string;
+  watching?: Watching;
   grace?: NodeJS.Timeout;
 };
 
@@ -99,9 +101,23 @@ export class FriendsSocket implements OnModuleInit, OnModuleDestroy {
             if (!binary && ws.readyState === WebSocket.OPEN && Buffer.isBuffer(data)) {
               const message = data.toString();
               if (message.startsWith('watching:')) {
-                const title = message.slice(9).trim();
-                if (title.length <= 300 && title !== (peer.watching ?? '')) {
-                  peer.watching = title || undefined;
+                // Keep the legacy title-only message. Room ID and solo content stay private.
+                const [name, roomId, content] = message.slice(9).split('\n');
+                const title = name.trim();
+                if (
+                  title.length <= 300 &&
+                  (title !== (peer.watching?.title ?? '') ||
+                    roomId !== peer.watching?.roomId ||
+                    content !== peer.watching?.content)
+                ) {
+                  peer.watching = title
+                    ? {
+                        title,
+                        roomId,
+                        content,
+                        watchId: roomId || content ? randomUUID() : undefined,
+                      }
+                    : undefined;
                   peers.delete(peer);
                   peers.add(peer);
                   this.presenceChanged(user.id, false, true);
@@ -167,9 +183,9 @@ export class FriendsSocket implements OnModuleInit, OnModuleDestroy {
   }
 
   watching(id: string) {
-    let title: string | undefined;
-    for (const peer of this.peers.get(id) ?? []) if (peer.watching) title = peer.watching;
-    return title;
+    let latest: Watching | undefined;
+    for (const peer of this.peers.get(id) ?? []) if (peer.watching) latest = peer.watching;
+    return latest;
   }
 
   clearWatching(id: string) {

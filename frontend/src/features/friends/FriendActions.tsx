@@ -1,5 +1,5 @@
 import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
-import { ProfileInvite } from '@/features/rooms/RoomInvites';
+import { RequestWatch, ProfileInvite } from '@/features/rooms/RoomInvites';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { createPublicProfilePath } from '@/app/router/routes';
@@ -40,9 +40,14 @@ export function FriendActions({
         </span>
       )}
       {isFriend && person.watching && (
-        <p className="text-caption text-text-secondary [overflow-wrap:anywhere]">
-          Смотрит «<bdi>{person.watching}</bdi>»
-        </p>
+        <>
+          <p className="text-caption text-text-secondary [overflow-wrap:anywhere]">
+            Смотрит «<bdi>{person.watching}</bdi>»
+          </p>
+          {!SERVER_TORRENT_ENABLED && person.watchId && (
+            <RequestWatch key={person.watchId} userId={userId} watchId={person.watchId} />
+          )}
+        </>
       )}
       <fieldset
         aria-label={`Дружба с @${handle}`}

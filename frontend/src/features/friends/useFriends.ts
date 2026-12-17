@@ -9,6 +9,7 @@ export type Person = ProfileSearchResult & {
   userId: string;
   online?: boolean;
   watching?: string;
+  watchId?: string;
   status: 'friends' | 'incoming' | 'outgoing' | 'blocked' | 'none' | 'unavailable';
 };
 export type FriendAction =
@@ -95,14 +96,16 @@ export function getVoiceSocket() {
   return liveSocket?.readyState === WebSocket.OPEN ? liveSocket : undefined;
 }
 
-export function useFriendsLive(accountKey: string, title?: string) {
+export function useFriendsLive(accountKey: string, title?: string, target?: string) {
   const watching = useRef('');
   useEffect(() => {
-    const next = title?.slice(0, 300) ?? '';
+    const next = title
+      ? title.slice(0, 300).replaceAll('\n', ' ') + (target ? '\n' + target : '')
+      : '';
     if (next === watching.current) return;
     watching.current = next;
     if (liveSocket?.readyState === WebSocket.OPEN) liveSocket.send('watching:' + next);
-  }, [title]);
+  }, [title, target]);
   const client = useQueryClient();
   const { refresh } = useAuth();
   useEffect(() => {

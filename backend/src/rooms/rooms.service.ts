@@ -12,10 +12,23 @@ import { randomUUID } from 'node:crypto';
 import { FriendsSocket } from '../friends/friends.socket';
 import { Voice } from './voice';
 import { FriendsService } from '../friends/friends.service';
-import type { CreateRoomDto, PlaybackDto, StatusDto, WaitingDto } from './rooms.dto';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
+import { CreateRoomDto, type PlaybackDto, type StatusDto, type WaitingDto } from './rooms.dto';
 
 const ownerTimeout = 60_000;
 const inviteLifetime = 10 * 60_000;
+type WatchRequest = {
+  id: string;
+  sender: string;
+  target: string;
+  owner: string;
+  watchId: string;
+  roomId?: string;
+  generation?: number;
+  title: string;
+  expiresAt: number;
+};
 type Ticket = { invitationId: string; expiresAt: number };
 type Viewer = {
   status: StatusDto['status'] | 'offline';
@@ -58,6 +71,7 @@ type Room = CreateRoomDto & {
 @Injectable()
 export class RoomsService implements OnModuleInit, OnModuleDestroy {
   private readonly rooms = new Map<string, Room>();
+  private readonly requests = new Map<string, WatchRequest>();
   private timer?: NodeJS.Timeout;
 
   private readonly voice = new Voice((id, user) => this.rooms.get(id)?.members.has(user) ?? false);
@@ -76,6 +90,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     this.socket.voice.off('message', this.voice.message).off('disconnect', this.voice.disconnect);
     clearInterval(this.timer);
     this.friends.accessRevoked.off('pair', this.revoke);
+    this.requests.clear();
     this.rooms.clear();
   }
 
@@ -97,7 +112,104 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     this.friends.refreshRooms(room.ownerId);
   }
 
+  private current(req: WatchRequest) {
+    const watch = this.socket.watching(req.target);
+    if (req.expiresAt <= Date.now() || watch?.watchId !== req.watchId) return false;
+    if (!req.roomId) return true;
+    const room = this.rooms.get(req.roomId);
+    return (
+      !!room &&
+      room.expiresAt > Date.now() &&
+      room.generation === req.generation &&
+      room.members.has(req.target) &&
+      !room.members.has(req.sender) &&
+      !room.invitations.has(req.sender)
+    );
+  }
+
+  private finishRequest(req: WatchRequest) {
+    this.requests.delete(req.id);
+    this.friends.refreshRooms(req.owner);
+    this.friends.refreshRooms(req.sender);
+  }
+
+  private async checkRequest(req: WatchRequest) {
+    if (
+      !(await this.friends.sharesWatching(req.target)) ||
+      !(await this.friends.canInvite(req.target, req.sender))
+    )
+      throw new ForbiddenException();
+    if (req.roomId) await this.checkAccess(this.member(req.roomId, req.target), req.sender);
+    if (!this.current(req)) throw new ConflictException();
+  }
+
+  async requestWatch(sender: string, target: string, watchId: string) {
+    this.cleanup();
+    const watch = this.socket.watching(target);
+    if (!watch || watch.watchId !== watchId) throw new NotFoundException();
+    const room = watch.roomId ? this.member(watch.roomId, target) : undefined;
+    const req = {
+      id: randomUUID(),
+      sender,
+      target,
+      watchId,
+      owner: room?.ownerId ?? target,
+      roomId: room?.id,
+      generation: room?.generation,
+      title: room?.title ?? watch.title,
+      expiresAt: Date.now() + 120000,
+    };
+    await this.checkRequest(req);
+    for (const other of this.requests.values())
+      if (other.sender === sender && other.owner === req.owner) throw new ConflictException();
+    this.requests.set(req.id, req);
+    this.friends.refreshRooms(req.owner);
+    this.friends.refreshRooms(sender);
+  }
+
+  private pending(owner: string, id: string) {
+    const req = this.requests.get(id);
+    if (!req || req.owner !== owner || !this.current(req)) throw new NotFoundException();
+    return req;
+  }
+
+  reject(owner: string, id: string) {
+    this.finishRequest(this.pending(owner, id));
+  }
+
+  async approve(owner: string, id: string) {
+    const req = this.pending(owner, id);
+    await this.checkRequest(req);
+    this.pending(owner, id);
+    let room: Room;
+    if (req.roomId) room = this.member(req.roomId, owner, true);
+    else {
+      const raw = this.socket.watching(owner)?.content;
+      if (!raw) throw new ConflictException();
+      let data: Partial<CreateRoomDto>;
+      try {
+        data = JSON.parse(raw) as Partial<CreateRoomDto>;
+      } catch {
+        throw new ConflictException();
+      }
+      if (!data || typeof data !== 'object') throw new ConflictException();
+      const { mediaRef, title, episode, binding } = data;
+      const body = plainToInstance(CreateRoomDto, {
+        mediaRef,
+        title,
+        episode,
+        binding,
+        control: 'owner',
+      });
+      if (validateSync(body, { whitelist: true }).length) throw new ConflictException();
+      room = this.member(this.create(owner, body).id, owner);
+    }
+    this.issueInvite(room, req.sender);
+    this.finishRequest(req);
+  }
+
   private cleanup() {
+    for (const req of this.requests.values()) if (!this.current(req)) this.finishRequest(req);
     const now = Date.now();
     for (const room of this.rooms.values()) {
       if (room.expiresAt <= now) {
@@ -117,6 +229,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
   async list(user: string) {
     this.cleanup();
     const ids = new Set<string>();
+    for (const req of this.requests.values()) if (req.owner === user) ids.add(req.sender);
     for (const room of this.rooms.values()) {
       if (room.members.has(user)) for (const id of room.members) ids.add(id);
       if (room.invitations.has(user)) ids.add(room.ownerId);
@@ -167,10 +280,36 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         }),
       });
     }
-    return { rooms, invitations };
+    const requests: (Pick<WatchRequest, 'id' | 'title' | 'expiresAt'> & {
+      existing: boolean;
+      sender: (typeof profiles)[number];
+    })[] = [];
+    const requested: string[] = [];
+    for (const req of this.requests.values()) {
+      if (req.sender === user) requested.push(req.watchId);
+      const sender = byId.get(req.sender);
+      if (req.owner === user && sender)
+        requests.push({
+          id: req.id,
+          title: req.title,
+          existing: !!req.roomId,
+          sender,
+          expiresAt: req.expiresAt,
+        });
+    }
+    return {
+      rooms,
+      invitations,
+      ...(requests.length && { requests }),
+      ...(requested.length && { requested }),
+    };
   }
 
   private revoke = (actor: string, target: string, action: 'block' | 'remove') => {
+    for (const req of this.requests.values()) {
+      const pair = [req.owner, req.target, req.sender];
+      if (pair.includes(actor) && pair.includes(target)) this.finishRequest(req);
+    }
     for (const room of this.rooms.values()) {
       const actorPresent = room.members.has(actor);
       const targetPresent = room.members.has(target);
@@ -376,6 +515,11 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     const room = this.member(id, owner, true);
     if (room.members.has(user)) throw new ConflictException();
     await this.checkAccess(room, user);
+    return this.issueInvite(room, user);
+  }
+
+  private issueInvite(room: Room, user: string) {
+    const owner = room.ownerId;
     const pending = room.invitations.get(user);
     if (pending && pending.expiresAt > Date.now()) return pending;
     const invite = { invitationId: randomUUID(), expiresAt: Date.now() + inviteLifetime };

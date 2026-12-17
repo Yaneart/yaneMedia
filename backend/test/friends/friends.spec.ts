@@ -325,6 +325,98 @@ const url = process.env.FRIENDS_TEST_DATABASE_URL;
     }
   });
 
+  it('requires fresh consent for solo and existing room watch requests', async () => {
+    for (const [u, v] of [
+      [a, b],
+      [a, c],
+      [b, c],
+    ]) {
+      await act(u, v, 'request');
+      await act(v, u, 'accept');
+    }
+    const tab = connect(a),
+      viewer = connect(b);
+    await Promise.all([tab, viewer].map((ws) => once(ws, 'open')));
+    const rooms = async (user: Account) =>
+      (
+        await fetch(base.replace('/friends', '/rooms'), { headers: { cookie: cookie(user) } })
+      ).json() as Promise<{
+        rooms: { id: string; members: unknown[]; playback: unknown }[];
+        requests?: { id: string }[];
+        invitations: { id: string; invitationId: string }[];
+      }>;
+    const send = async (user: Account, path: string, body: object = {}) =>
+      (await post(user, '../rooms/' + path, body)).status;
+    async function watch(target: string, ws = tab, actor = a) {
+      const pong = once(ws, 'pong');
+      ws.send('watching:Film\n' + target);
+      ws.ping();
+      await pong;
+      return (await friends.directory(c.id)).find((p) => p.userId === actor.id)?.watchId;
+    }
+    try {
+      await post(a, 'watching', { visible: true });
+      const watchId = await watch(
+        '\n' + JSON.stringify({ mediaRef: 'imdb:tt1234567', title: 'Film', episode: null }),
+      );
+      const ask = () => send(b, 'requests', { userId: a.id, watchId });
+      const pending = async () => 'requests/' + (await rooms(a)).requests![0].id;
+      expect(await ask()).toBe(204);
+      expect(await ask()).toBe(409);
+      expect((await rooms(b)).invitations).toEqual([]);
+      const first = await pending();
+      expect(await send(c, first + '/approve')).toBe(404);
+      expect(await send(a, first + '/reject')).toBe(204);
+      expect(await send(a, first + '/approve')).toBe(404);
+      expect(await ask()).toBe(204);
+      const expired = await pending();
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 121000);
+      try {
+        expect((await rooms(a)).requests).toBeUndefined();
+      } finally {
+        clock.mockRestore();
+      }
+      expect(await send(a, expired + '/approve')).toBe(404);
+      expect((await rooms(a)).rooms).toEqual([]);
+      expect(await ask()).toBe(204);
+      const solo = await pending();
+      expect(await send(a, solo + '/approve')).toBe(204);
+      expect(await send(a, solo + '/approve')).toBe(404);
+      const [ticket] = (await rooms(b)).invitations;
+      expect(await send(b, ticket.id + '/join', { invitationId: ticket.invitationId })).toBe(200);
+      const [before] = (await rooms(a)).rooms;
+      await watch(ticket.id + '\n');
+      await post(b, 'watching', { visible: true });
+      const active = await watch(ticket.id + '\n', viewer, b);
+      expect(await ask()).toBe(404);
+      const guest = () => send(c, 'requests', { userId: b.id, watchId: active });
+      expect(await guest()).toBe(204);
+      expect((await rooms(b)).requests).toBeUndefined();
+      expect(await send(b, (await pending()) + '/approve')).toBe(404);
+      expect(await send(c, ticket.id + '/join', { invitationId: randomUUID() })).toBe(404);
+      expect(await send(a, (await pending()) + '/reject')).toBe(204);
+      expect((await rooms(a)).rooms[0].playback).toEqual(before.playback);
+      expect(await guest()).toBe(204);
+      expect(await send(a, (await pending()) + '/approve')).toBe(204);
+      expect((await rooms(c)).invitations[0].id).toBe(ticket.id);
+      expect((await rooms(a)).rooms[0].members).toHaveLength(2);
+      const [invite] = (await rooms(c)).invitations;
+      expect(await send(c, ticket.id + '/decline', { invitationId: invite.invitationId })).toBe(
+        204,
+      );
+      expect(await guest()).toBe(204);
+      const withdrawn = await pending();
+      await post(b, 'watching', { visible: false });
+      expect(await send(a, withdrawn + '/approve')).toBe(404);
+      expect((await rooms(c)).invitations).toEqual([]);
+      expect((await rooms(a)).rooms[0].playback).toEqual(before.playback);
+      await send(a, ticket.id + '/leave');
+    } finally {
+      tab.terminate();
+      viewer.terminate();
+    }
+  });
+
   it('cannot race a block with a request', async () => {
     const [, block] = await Promise.all([act(a, b, 'request'), act(b, a, 'block')]);
     expect(block).toBe(204);

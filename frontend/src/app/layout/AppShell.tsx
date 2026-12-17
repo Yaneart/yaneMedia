@@ -26,7 +26,7 @@ import { SupportDialog, type SupportSource } from './support/SupportDialog';
 import { SupportCard } from './support/SupportCard';
 import { shouldShowSupport } from './support/supportStorage';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
-import { WatchingContext } from '@/features/friends/WatchingContext';
+import { WatchTargetContext, WatchingContext } from '@/features/friends/WatchingContext';
 import { useFriendInbox, useFriendsLive } from '@/features/friends/useFriends';
 import { ReleaseNotificationBell } from '@/features/release-notifications/ReleaseNotificationBell';
 import { ReleaseNotificationsPanel } from '@/features/release-notifications/ReleaseNotificationsPanel';
@@ -68,7 +68,8 @@ export function AppShell() {
   const inbox = useReleaseInbox(accountKey);
   const friends = useFriendInbox();
   const [watching, setWatching] = useState<string>();
-  useFriendsLive(accountKey, friends.data?.shareWatching ? watching : undefined);
+  const [target, setTarget] = useState<string>();
+  useFriendsLive(accountKey, friends.data?.shareWatching ? watching : undefined, target);
   const rooms = useRooms();
   const ownedRoom = rooms.data?.rooms.find((room) => room.owner)?.id;
   useEffect(() => {
@@ -82,6 +83,7 @@ export function AppShell() {
     const timer = window.setInterval(renew, 20000);
     return () => window.clearInterval(timer);
   }, [ownedRoom, accountKey, queryClient]);
+  const requests = rooms.data?.requests ?? [];
   const invitations = rooms.data?.invitations ?? [];
   const unreadFriends = friends.data?.items.filter((item) => !item.read) ?? [];
   const [notificationsAccount, setNotificationsAccount] = useState('');
@@ -90,14 +92,19 @@ export function AppShell() {
   const firstInboxPage = inbox.data?.pages[0];
   const latestDelivery = firstInboxPage?.latestDelivery;
   const bellProps = {
-    count: (firstInboxPage?.unreadCount ?? 0) + unreadFriends.length + invitations.length,
+    count:
+      (firstInboxPage?.unreadCount ?? 0) +
+      unreadFriends.length +
+      invitations.length +
+      requests.length,
     latestId:
-      latestDelivery || unreadFriends.length || invitations.length
+      latestDelivery || unreadFriends.length || invitations.length || requests.length
         ? [
             latestDelivery?.id,
             latestDelivery?.createdAt,
             unreadFriends[0]?.id,
             invitations[0]?.invitationId,
+            requests[0]?.id,
           ].join('/')
         : firstInboxPage && null,
     expanded: notificationsOpen,
@@ -226,9 +233,11 @@ export function AppShell() {
                 isMediaListPage ? 'wide:media-list-layout' : '',
               ].join(' ')}
             >
-              <WatchingContext value={setWatching}>
-                <Outlet />
-              </WatchingContext>
+              <WatchTargetContext value={setTarget}>
+                <WatchingContext value={setWatching}>
+                  <Outlet />
+                </WatchingContext>
+              </WatchTargetContext>
             </div>
           </ScrollRestorationProvider>
         </main>
