@@ -117,7 +117,10 @@ export function useFriendsLive(accountKey: string) {
         void client.invalidateQueries({ queryKey: ['account', accountKey, 'chat'] });
       };
       socket.onmessage = ({ data }) => {
-        if (typeof data === 'string' && data.startsWith('chat:')) {
+        if (typeof data === 'string' && data.startsWith('reaction:')) {
+          const [, room, emoji] = data.split(':');
+          window.dispatchEvent(new CustomEvent('room-reaction:' + room, { detail: emoji }));
+        } else if (typeof data === 'string' && data.startsWith('chat:')) {
           void client.invalidateQueries({
             queryKey: ['account', accountKey, 'chat', data.slice(5)],
           });

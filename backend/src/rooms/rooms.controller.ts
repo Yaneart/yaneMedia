@@ -6,6 +6,7 @@ import { SessionGuard } from '../auth/guards/session.guard';
 import {
   StatusDto,
   ChatDto,
+  ReactionDto,
   WaitingDto,
   ControlDto,
   CreateRoomDto,
@@ -74,6 +75,16 @@ export class RoomsController {
   @Get(':id/chat')
   chat(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.rooms.chat(id, user.id);
+  }
+
+  @Post(':id/reactions')
+  @HttpCode(204)
+  react(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() body: ReactionDto,
+  ) {
+    this.rooms.react(id, user.id, body.emoji);
   }
 
   @Post(':id/chat')

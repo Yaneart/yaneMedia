@@ -34,6 +34,10 @@ export class FriendsService {
     private readonly live: FriendsSocket,
   ) {}
 
+  sendReaction(id: string, room: string, emoji: string) {
+    this.live.notify(id, 'reaction:' + room + ':' + emoji);
+  }
+
   refreshChat(id: string, room: string) {
     this.live.notify(id, 'chat:' + room);
   }

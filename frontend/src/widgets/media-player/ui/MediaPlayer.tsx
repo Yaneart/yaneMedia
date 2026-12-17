@@ -1,3 +1,4 @@
+import { RoomReactions } from '@/features/rooms/RoomReactions';
 import type { RoomPlayback } from '@/features/rooms/playback';
 import { MediaBackdropArtwork, type MediaArtwork } from '@/entities/media';
 import {
@@ -143,6 +144,7 @@ export function MediaPlayer({
   loading,
 }: MediaPlayerProps) {
   const sectionRef = useRef<HTMLElement>(null);
+  const videoFrame = useRef<HTMLDivElement>(null);
   const previousScrollRef = useRef<number | null>(null);
   const [theater, setTheater] = useState(false);
 
@@ -230,6 +232,7 @@ export function MediaPlayer({
       aria-label={`Плеер: ${mediaTitle}`}
     >
       <div
+        ref={videoFrame}
         className={[
           'relative isolate aspect-video overflow-hidden bg-black',
           embedded ? 'rounded-b-card' : 'rounded-card border border-border shadow-surface',
@@ -380,6 +383,13 @@ export function MediaPlayer({
           )}
         </div>
       </div>
+      {roomPlayback && activeVideoSource && status === 'ready' && (
+        <RoomReactions
+          key={roomPlayback.room.id}
+          roomId={roomPlayback.room.id}
+          frame={videoFrame}
+        />
+      )}
     </section>
   );
 }

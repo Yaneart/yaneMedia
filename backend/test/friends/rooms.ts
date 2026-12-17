@@ -61,6 +61,30 @@ export function roomTests(
     if (room) await request(a, room + '/end', {});
   });
 
+  it('broadcasts only to members and limits reactions separately from chat', async () => {
+    await create();
+    const body = { emoji: '😂' };
+    const notify = jest.spyOn(app().get(FriendsService), 'sendReaction');
+    const ticket = await invite(b);
+    await post(b, 'reactions', body, 404);
+    await post(b, 'join', ticket);
+    await post(b, 'reactions', { emoji: 'unknown' }, 400);
+    await post(b, 'reactions', body, 204);
+    expect(notify.mock.calls).toEqual([a, b].map(({ id }) => [id, room.slice(1), body.emoji]));
+    await post(b, 'reactions', body, 204);
+    await post(b, 'reactions', body, 204);
+    await post(b, 'reactions', body, 429);
+    await post(a, 'reactions', body, 204);
+    await post(b, 'chat', { text: 'ok' }, 204);
+    jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 5001);
+    await post(b, 'reactions', body, 204);
+    await post(b, 'leave', {}, 204);
+    await post(b, 'reactions', body, 404);
+    notify.mockClear();
+    await post(a, 'reactions', body, 204);
+    expect(notify.mock.calls).toEqual([[a.id, room.slice(1), body.emoji]]);
+  });
+
   it('isolates chat by membership and limits each sender independently', async () => {
     await create();
     const ticket = await invite(b);

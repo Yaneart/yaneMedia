@@ -186,13 +186,23 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     return this.member(id, user).inbox.get(user) ?? [];
   }
 
+  react(id: string, user: string, emoji: string) {
+    const room = this.member(id, user);
+    this.limit(room, 'reaction:' + user, Date.now(), 3, 5000);
+    for (const uid of room.members) this.friends.sendReaction(uid, id, emoji);
+  }
+
+  private limit(room: Room, key: string, now: number, count: number, windowMs: number) {
+    const recent = (room.recent.get(key) ?? []).filter((t) => now - t < windowMs);
+    if (recent.length >= count)
+      throw new HttpException('Rate limit exceeded', HttpStatus.TOO_MANY_REQUESTS);
+    room.recent.set(key, [...recent, now]);
+  }
+
   send(id: string, user: string, text: string) {
     const room = this.member(id, user);
     const sentAt = Date.now();
-    const recent = (room.recent.get(user) ?? []).filter((t) => sentAt - t < 10000);
-    if (recent.length >= 5)
-      throw new HttpException('Too many messages', HttpStatus.TOO_MANY_REQUESTS);
-    room.recent.set(user, [...recent, sentAt]);
+    this.limit(room, 'chat:' + user, sentAt, 5, 10000);
     const message = { id: randomUUID(), userId: user, text: text.trim(), sentAt };
     for (const uid of room.members) {
       const inbox = room.inbox.get(uid) ?? [];
