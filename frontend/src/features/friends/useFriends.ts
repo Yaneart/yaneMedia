@@ -79,6 +79,11 @@ export function useFriendSettings() {
   });
 }
 
+let liveSocket: WebSocket | undefined;
+export function getVoiceSocket() {
+  return liveSocket?.readyState === WebSocket.OPEN ? liveSocket : undefined;
+}
+
 export function useFriendsLive(accountKey: string) {
   const client = useQueryClient();
   const { refresh } = useAuth();
@@ -110,6 +115,7 @@ export function useFriendsLive(accountKey: string) {
     }
     function connect() {
       socket = new WebSocket(url);
+      liveSocket = socket;
       socket.onopen = () => {
         delay = 1000;
         sync();
@@ -117,6 +123,7 @@ export function useFriendsLive(accountKey: string) {
         void client.invalidateQueries({ queryKey: ['account', accountKey, 'chat'] });
       };
       socket.onmessage = ({ data }) => {
+        if (typeof data === 'string' && data.startsWith('{')) return;
         if (typeof data === 'string' && data.startsWith('reaction:')) {
           const [, room, emoji] = data.split(':');
           window.dispatchEvent(new CustomEvent('room-reaction:' + room, { detail: emoji }));

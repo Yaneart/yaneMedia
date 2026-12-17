@@ -1,6 +1,7 @@
 import { Injectable, Logger, type OnModuleInit, type OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { HttpAdapterHost } from '@nestjs/core';
+import { EventEmitter } from 'node:events';
 import { parse } from 'cookie';
 import { and, eq, isNotNull, or } from 'drizzle-orm';
 import type { IncomingMessage, Server } from 'node:http';
@@ -22,7 +23,11 @@ type Connection = {
 
 @Injectable()
 export class FriendsSocket implements OnModuleInit, OnModuleDestroy {
-  private readonly server = new WebSocketServer({ noServer: true, maxPayload: 256 });
+  readonly voice = new EventEmitter<{
+    message: [string, WebSocket, string];
+    disconnect: [WebSocket];
+  }>();
+  private readonly server = new WebSocketServer({ noServer: true, maxPayload: 16384 });
   private readonly peers = new Map<string, Set<Connection>>();
   private timer?: NodeJS.Timeout;
   private http?: Server;
@@ -82,7 +87,19 @@ export class FriendsSocket implements OnModuleInit, OnModuleDestroy {
           ws.on('pong', () => {
             peer.alive = true;
           });
+          let start = Date.now();
+          let count = 0;
+          ws.on('message', (data, binary) => {
+            if (Date.now() - start >= 5000) {
+              start = Date.now();
+              count = 0;
+            }
+            if (++count > 150) return ws.close(1008);
+            if (!binary && ws.readyState === WebSocket.OPEN && Buffer.isBuffer(data))
+              this.voice.emit('message', user.id, ws, data.toString());
+          });
           ws.on('close', () => {
+            this.voice.emit('disconnect', ws);
             if (this.peers.get(user.id)?.has(peer))
               peer.grace = setTimeout(() => this.remove(user.id, peer), 10000);
           });
@@ -101,6 +118,7 @@ export class FriendsSocket implements OnModuleInit, OnModuleDestroy {
     const peers = this.peers.get(id);
     if (!peers?.delete(peer)) return;
     clearTimeout(peer.grace);
+    this.voice.emit('disconnect', peer.socket);
     peer.socket.close(4001);
     if (!peers.size) {
       this.peers.delete(id);

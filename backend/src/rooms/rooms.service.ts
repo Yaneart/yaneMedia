@@ -9,6 +9,8 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { FriendsSocket } from '../friends/friends.socket';
+import { Voice } from './voice';
 import { FriendsService } from '../friends/friends.service';
 import type { CreateRoomDto, PlaybackDto, StatusDto, WaitingDto } from './rooms.dto';
 
@@ -58,14 +60,20 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
   private readonly rooms = new Map<string, Room>();
   private timer?: NodeJS.Timeout;
 
-  constructor(private readonly friends: FriendsService) {}
+  private readonly voice = new Voice((id, user) => this.rooms.get(id)?.members.has(user) ?? false);
+  constructor(
+    private readonly friends: FriendsService,
+    private readonly socket: FriendsSocket,
+  ) {}
 
   onModuleInit() {
+    this.socket.voice.on('message', this.voice.message).on('disconnect', this.voice.disconnect);
     this.friends.accessRevoked.on('pair', this.revoke);
     this.timer = setInterval(() => this.cleanup(), 2000);
   }
 
   onModuleDestroy() {
+    this.socket.voice.off('message', this.voice.message).off('disconnect', this.voice.disconnect);
     clearInterval(this.timer);
     this.friends.accessRevoked.off('pair', this.revoke);
     this.rooms.clear();
@@ -76,6 +84,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private close(room: Room) {
+    this.voice.remove(room.id);
     this.rooms.delete(room.id);
     this.notify(room);
     for (const id of room.invitations.keys()) this.friends.refreshRooms(id);
@@ -177,6 +186,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
   };
 
   private removeViewer(room: Room, user: string) {
+    this.voice.remove(room.id, user);
     room.members.delete(user);
     room.inbox.delete(user);
     room.viewers.delete(user);

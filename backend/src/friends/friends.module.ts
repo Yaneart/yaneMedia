@@ -10,6 +10,6 @@ import { FriendsService } from './friends.service';
   imports: [AuthModule, AppConfigModule, DatabaseModule],
   controllers: [FriendsController],
   providers: [FriendsService, FriendsSocket],
-  exports: [FriendsService],
+  exports: [FriendsService, FriendsSocket],
 })
 export class FriendsModule {}
