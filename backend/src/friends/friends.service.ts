@@ -9,7 +9,12 @@ import { EventEmitter } from 'node:events';
 import { DatabaseService } from '../database/database.service';
 import { users } from '../users/entities/user.entity';
 import { FriendsSocket } from './friends.socket';
-import { friendships as f, hiddenPresence, userBlocks as b } from './friendship.entity';
+import {
+  friendships as f,
+  sharedWatching,
+  hiddenPresence,
+  userBlocks as b,
+} from './friendship.entity';
 
 export const friendActions = [
   'request',
@@ -63,6 +68,22 @@ export class FriendsService {
     }));
   }
 
+  async shareWatching(id: string, visible: boolean) {
+    if (visible) {
+      const [created] = await this.database.db
+        .insert(sharedWatching)
+        .values({ userId: id })
+        .onConflictDoNothing()
+        .returning();
+      if (created) this.live.clearWatching(id);
+    } else {
+      await this.database.db.delete(sharedWatching).where(eq(sharedWatching.userId, id));
+      this.live.clearWatching(id);
+    }
+    this.live.notify(id);
+    this.live.presenceChanged(id, true);
+  }
+
   async visibility(id: string, visible: boolean) {
     if (visible) await this.database.db.delete(hiddenPresence).where(eq(hiddenPresence.userId, id));
     else await this.database.db.insert(hiddenPresence).values({ userId: id }).onConflictDoNothing();
@@ -102,7 +123,11 @@ export class FriendsService {
       )
       .where(and(this.deliveries(id), or(isNull(f.acceptedAt), eq(f.notificationRead, false))))
       .orderBy(sql`coalesce(${f.acceptedAt}, ${f.requestedAt}) desc`);
-    return { visible: !hidden, items };
+    const [sharing] = await this.database.db
+      .select()
+      .from(sharedWatching)
+      .where(eq(sharedWatching.userId, id));
+    return { visible: !hidden, shareWatching: !!sharing, items };
   }
 
   async read(id: string, ids: string[]) {
@@ -146,6 +171,7 @@ export class FriendsService {
       .select({
         userId: users.id,
         hidden: hiddenPresence.userId,
+        sharing: sharedWatching.userId,
         handle: users.handle,
         displayName: users.displayName,
         avatarAssetId: users.avatarAssetId,
@@ -153,6 +179,7 @@ export class FriendsService {
         status: sql<string>`coalesce(${links.status}, case when ${b.blockerId} is null then 'none' else 'unavailable' end)`,
       })
       .from(users)
+      .leftJoin(sharedWatching, eq(sharedWatching.userId, users.id))
       .leftJoin(hiddenPresence, eq(hiddenPresence.userId, users.id))
       .leftJoin(links, eq(links.userId, users.id))
       .leftJoin(b, and(eq(b.blockerId, users.id), eq(b.blockedId, id)))
@@ -160,7 +187,10 @@ export class FriendsService {
         handles ? and(ne(users.id, id), inArray(users.handle, handles)) : isNotNull(links.userId),
       )
       .orderBy(users.displayName, users.handle);
-    return rows.map(({ avatarAssetId, hidden, ...person }) => ({
+    return rows.map(({ avatarAssetId, hidden, sharing, ...person }) => ({
+      ...(person.status === 'friends' && sharing
+        ? { watching: this.live.watching(person.userId) }
+        : {}),
       ...(person.status === 'friends' && !hidden
         ? { online: this.live.online(person.userId) }
         : {}),

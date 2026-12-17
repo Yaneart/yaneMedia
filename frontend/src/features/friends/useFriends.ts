@@ -1,5 +1,5 @@
 import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getAuthAccountKey, me, useAuth } from '@/entities/auth';
 import { mapAvatarUrl, type ProfileSearchResult } from '@/entities/profile/api/profileApi';
@@ -8,6 +8,7 @@ import { apiRequest, createApiUrl } from '@/shared/api';
 export type Person = ProfileSearchResult & {
   userId: string;
   online?: boolean;
+  watching?: string;
   status: 'friends' | 'incoming' | 'outgoing' | 'blocked' | 'none' | 'unavailable';
 };
 export type FriendAction =
@@ -56,10 +57,13 @@ export function useFriendInbox() {
     queryKey: [...key, 'notifications', 'inbox'],
     enabled: !!key[1],
     queryFn: ({ signal }) =>
-      apiRequest<{ visible: boolean; items: FriendNotice[] }>('/friends/inbox', {
-        credentials: 'include',
-        signal,
-      }),
+      apiRequest<{ visible: boolean; shareWatching: boolean; items: FriendNotice[] }>(
+        '/friends/inbox',
+        {
+          credentials: 'include',
+          signal,
+        },
+      ),
     staleTime: 15000,
   });
 }
@@ -68,13 +72,20 @@ export function useFriendSettings() {
   const key = useFriendsKey();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (body: { visible: boolean } | { ids: string[] }) =>
-      apiRequest<void>('visible' in body ? '/friends/visibility' : '/friends/read', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json', 'X-YaneMedia-CSRF': '1' },
-        body: JSON.stringify(body),
-      }),
+    mutationFn: (body: { visible: boolean; watching?: boolean } | { ids: string[] }) =>
+      apiRequest<void>(
+        'visible' in body
+          ? body.watching
+            ? '/friends/watching'
+            : '/friends/visibility'
+          : '/friends/read',
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json', 'X-YaneMedia-CSRF': '1' },
+          body: JSON.stringify('visible' in body ? { visible: body.visible } : body),
+        },
+      ),
     onSettled: () => client.invalidateQueries({ queryKey: key }),
   });
 }
@@ -84,7 +95,14 @@ export function getVoiceSocket() {
   return liveSocket?.readyState === WebSocket.OPEN ? liveSocket : undefined;
 }
 
-export function useFriendsLive(accountKey: string) {
+export function useFriendsLive(accountKey: string, title?: string) {
+  const watching = useRef('');
+  useEffect(() => {
+    const next = title?.slice(0, 300) ?? '';
+    if (next === watching.current) return;
+    watching.current = next;
+    if (liveSocket?.readyState === WebSocket.OPEN) liveSocket.send('watching:' + next);
+  }, [title]);
   const client = useQueryClient();
   const { refresh } = useAuth();
   useEffect(() => {
@@ -116,7 +134,9 @@ export function useFriendsLive(accountKey: string) {
     function connect() {
       socket = new WebSocket(url);
       liveSocket = socket;
+
       socket.onopen = () => {
+        if (watching.current) socket.send('watching:' + watching.current);
         delay = 1000;
         sync();
         syncRooms();

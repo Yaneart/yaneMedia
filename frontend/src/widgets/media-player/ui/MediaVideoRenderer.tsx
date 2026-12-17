@@ -3,7 +3,8 @@ import type { MediaSourceOption } from '@/entities/media-source';
 import type { SelectOption } from '@/shared';
 import { createAdStatistics, playerAdEvents, type PlaybackAds } from '@/entities/playback-ads';
 import { rememberTorrentAudio, type TorrentSession } from '@/entities/torrent-session';
-import { useLayoutEffect, useRef } from 'react';
+import { WatchingContext } from '@/features/friends/WatchingContext';
+import { useLayoutEffect, useRef, useContext } from 'react';
 import { reportPlaybackStart } from '@/shared/lib/yandexMetrika';
 import {
   type HostResult,
@@ -137,6 +138,8 @@ type MediaVideoRendererProps = {
 
 // App callbacks select URLs/sessions; yanePlayer owns media, controls and command intent.
 export function MediaVideoRenderer(props: MediaVideoRendererProps) {
+  const setWatching = useContext(WatchingContext);
+  useLayoutEffect(() => () => setWatching?.(undefined), [setWatching, props.mediaTitle]);
   const playbackUrl = useAniLibertyPlaybackUrl(props.source);
   const containerRef = useRef<HTMLDivElement>(null);
   const elementRef = useRef<YanePlayerElement | null>(null);
@@ -426,7 +429,10 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
       if (initializingRef.current) return;
       if (propsRef.current.roomPlayback) queueMicrotask(syncRef.current);
       if (canCountPlayback(snapshot)) reportPlaybackStart();
-      if (snapshot.playback === 'playing') playingAtEnd = true;
+      if (snapshot.playback === 'playing') {
+        playingAtEnd = true;
+        setWatching?.(propsRef.current.mediaTitle);
+      }
       if (
         snapshot.playback === 'paused' &&
         (snapshot.durationSeconds === null ||
@@ -539,13 +545,21 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
         return;
       continueTorrent(event.snapshot);
       const { snapshot } = event;
+      const atEnd =
+        snapshot.durationSeconds !== null &&
+        (snapshot.positionSeconds ?? 0) >= snapshot.durationSeconds - 0.5;
+      if (
+        !propsRef.current.torrentTimeline ||
+        propsRef.current.torrentTimeline.timeline.continuous ||
+        atEnd
+      )
+        setWatching?.(undefined);
       if (
         (propsRef.current.torrentTimeline || propsRef.current.localPlayback) &&
         propsRef.current.navigation?.autoAdvance &&
         propsRef.current.navigation.next &&
         playingAtEnd &&
-        snapshot.durationSeconds !== null &&
-        (snapshot.positionSeconds ?? 0) >= snapshot.durationSeconds - 0.5 &&
+        atEnd &&
         advancedRevision !== JSON.stringify(snapshot.source)
       ) {
         advancedRevision = JSON.stringify(snapshot.source);
@@ -744,7 +758,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
       torrentAudioRef.current = null;
       torrentTextRef.current = null;
     };
-  }, []);
+  }, [setWatching]);
 
   useLayoutEffect(() => {
     if (playbackUrl === undefined) return;
@@ -876,6 +890,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
     loadedSourceIdRef.current = descriptor.id;
     if (launch) loadedLaunchRef.current = launch;
     appliedLocalRef.current = local ?? null;
+    if (!sameMedia) setWatching?.(undefined);
     loadedMediaRef.current = { sourceRef: source.sourceRef, url: playbackUrl };
     if (timeline) streamRef.current?.configure(source.url, timeline, descriptor.revision);
     else streamRef.current?.dispose();

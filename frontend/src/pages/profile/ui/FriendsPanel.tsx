@@ -80,7 +80,9 @@ export function FriendsPanel() {
             type="checkbox"
             className="size-4 shrink-0 accent-action"
             checked={
-              visibility.isPending && 'visible' in visibility.variables
+              visibility.isPending &&
+              'visible' in visibility.variables &&
+              !visibility.variables.watching
                 ? visibility.variables.visible
                 : inbox.data.visible
             }
@@ -88,6 +90,24 @@ export function FriendsPanel() {
             onChange={(e) => visibility.mutate({ visible: e.target.checked })}
           />
           Показывать друзьям, когда я в сети
+        </label>
+      )}
+      {inbox.data && (
+        <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm text-text-secondary">
+          <input
+            type="checkbox"
+            className="size-4 shrink-0 accent-action"
+            checked={
+              visibility.isPending &&
+              'visible' in visibility.variables &&
+              visibility.variables.watching
+                ? visibility.variables.visible
+                : inbox.data.shareWatching
+            }
+            disabled={visibility.isPending}
+            onChange={(e) => visibility.mutate({ visible: e.target.checked, watching: true })}
+          />
+          Показывать друзьям, что я смотрю
         </label>
       )}
       {(inbox.isError || visibility.isError) && (

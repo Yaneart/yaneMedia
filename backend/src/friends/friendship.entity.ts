@@ -37,6 +37,10 @@ export const friendships = pgTable(
   ],
 );
 
+export const sharedWatching = pgTable('shared_watching', {
+  userId: userId('user_id').primaryKey(),
+});
+
 export const hiddenPresence = pgTable('hidden_presence', {
   userId: userId('user_id').primaryKey(),
 });

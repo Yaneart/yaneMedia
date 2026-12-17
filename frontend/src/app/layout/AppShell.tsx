@@ -26,6 +26,7 @@ import { SupportDialog, type SupportSource } from './support/SupportDialog';
 import { SupportCard } from './support/SupportCard';
 import { shouldShowSupport } from './support/supportStorage';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
+import { WatchingContext } from '@/features/friends/WatchingContext';
 import { useFriendInbox, useFriendsLive } from '@/features/friends/useFriends';
 import { ReleaseNotificationBell } from '@/features/release-notifications/ReleaseNotificationBell';
 import { ReleaseNotificationsPanel } from '@/features/release-notifications/ReleaseNotificationsPanel';
@@ -65,7 +66,9 @@ export function AppShell() {
   const { state: auth } = useAuth();
   const accountKey = auth.status === 'authenticated' ? getAuthAccountKey(auth.user) : '';
   const inbox = useReleaseInbox(accountKey);
-  useFriendsLive(accountKey);
+  const friends = useFriendInbox();
+  const [watching, setWatching] = useState<string>();
+  useFriendsLive(accountKey, friends.data?.shareWatching ? watching : undefined);
   const rooms = useRooms();
   const ownedRoom = rooms.data?.rooms.find((room) => room.owner)?.id;
   useEffect(() => {
@@ -80,7 +83,6 @@ export function AppShell() {
     return () => window.clearInterval(timer);
   }, [ownedRoom, accountKey, queryClient]);
   const invitations = rooms.data?.invitations ?? [];
-  const friends = useFriendInbox();
   const unreadFriends = friends.data?.items.filter((item) => !item.read) ?? [];
   const [notificationsAccount, setNotificationsAccount] = useState('');
   if (notificationsAccount && notificationsAccount !== accountKey) setNotificationsAccount('');
@@ -224,7 +226,9 @@ export function AppShell() {
                 isMediaListPage ? 'wide:media-list-layout' : '',
               ].join(' ')}
             >
-              <Outlet />
+              <WatchingContext value={setWatching}>
+                <Outlet />
+              </WatchingContext>
             </div>
           </ScrollRestorationProvider>
         </main>

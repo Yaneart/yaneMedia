@@ -12,12 +12,13 @@ import { SessionGuard } from '../auth/guards/session.guard';
 import { SESSION_COOKIE_NAME } from '../auth/session-cookie';
 import { hashToken, isToken } from '../auth/token';
 import { DatabaseService } from '../database/database.service';
-import { friendships as f, hiddenPresence } from './friendship.entity';
+import { friendships as f, sharedWatching, hiddenPresence } from './friendship.entity';
 
 type Connection = {
   socket: WebSocket;
   hash: string;
   alive: boolean;
+  watching?: string;
   grace?: NodeJS.Timeout;
 };
 
@@ -95,10 +96,24 @@ export class FriendsSocket implements OnModuleInit, OnModuleDestroy {
               count = 0;
             }
             if (++count > 150) return ws.close(1008);
-            if (!binary && ws.readyState === WebSocket.OPEN && Buffer.isBuffer(data))
-              this.voice.emit('message', user.id, ws, data.toString());
+            if (!binary && ws.readyState === WebSocket.OPEN && Buffer.isBuffer(data)) {
+              const message = data.toString();
+              if (message.startsWith('watching:')) {
+                const title = message.slice(9).trim();
+                if (title.length <= 300 && title !== (peer.watching ?? '')) {
+                  peer.watching = title || undefined;
+                  peers.delete(peer);
+                  peers.add(peer);
+                  this.presenceChanged(user.id, false, true);
+                }
+              } else this.voice.emit('message', user.id, ws, message);
+            }
           });
           ws.on('close', () => {
+            if (peer.watching) {
+              peer.watching = undefined;
+              this.presenceChanged(user.id, false, true);
+            }
             this.voice.emit('disconnect', ws);
             if (this.peers.get(user.id)?.has(peer))
               peer.grace = setTimeout(() => this.remove(user.id, peer), 10000);
@@ -120,6 +135,10 @@ export class FriendsSocket implements OnModuleInit, OnModuleDestroy {
     clearTimeout(peer.grace);
     this.voice.emit('disconnect', peer.socket);
     peer.socket.close(4001);
+    if (peer.watching) {
+      peer.watching = undefined;
+      this.presenceChanged(id, false, true);
+    }
     if (!peers.size) {
       this.peers.delete(id);
       this.presenceChanged(id);
@@ -147,6 +166,16 @@ export class FriendsSocket implements OnModuleInit, OnModuleDestroy {
       }
   }
 
+  watching(id: string) {
+    let title: string | undefined;
+    for (const peer of this.peers.get(id) ?? []) if (peer.watching) title = peer.watching;
+    return title;
+  }
+
+  clearWatching(id: string) {
+    for (const peer of this.peers.get(id) ?? []) peer.watching = undefined;
+  }
+
   online(id: string) {
     return this.peers.has(id);
   }
@@ -156,15 +185,22 @@ export class FriendsSocket implements OnModuleInit, OnModuleDestroy {
       if (peer.socket.readyState === WebSocket.OPEN) peer.socket.send(event);
   }
 
-  presenceChanged(id: string, visibilityChanged = false) {
+  presenceChanged(id: string, visibilityChanged = false, watchingChanged = false) {
     void this.database.db
-      .select({ from: f.requesterId, to: f.recipientId, hidden: hiddenPresence.userId })
+      .select({
+        from: f.requesterId,
+        to: f.recipientId,
+        sharing: sharedWatching.userId,
+        hidden: hiddenPresence.userId,
+      })
       .from(f)
+      .leftJoin(sharedWatching, eq(sharedWatching.userId, id))
       .leftJoin(hiddenPresence, eq(hiddenPresence.userId, id))
       .where(and(isNotNull(f.acceptedAt), or(eq(f.requesterId, id), eq(f.recipientId, id))))
       .then((rows) => {
         for (const row of rows)
-          if (visibilityChanged || !row.hidden) this.notify(row.from === id ? row.to : row.from);
+          if (visibilityChanged || (watchingChanged ? row.sharing : !row.hidden))
+            this.notify(row.from === id ? row.to : row.from);
       })
       .catch((error: unknown) => Logger.error(error, FriendsSocket.name));
   }

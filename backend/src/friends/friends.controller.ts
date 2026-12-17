@@ -63,6 +63,12 @@ export class FriendsController {
     return this.friends.visibility(user.id, body.visible);
   }
 
+  @Post('watching')
+  @HttpCode(204)
+  watching(@CurrentUser() user: AuthenticatedUser, @Body() body: VisibilityBody) {
+    return this.friends.shareWatching(user.id, body.visible);
+  }
+
   @Post('read')
   @HttpCode(204)
   read(@CurrentUser() user: AuthenticatedUser, @Body() body: ReadBody) {

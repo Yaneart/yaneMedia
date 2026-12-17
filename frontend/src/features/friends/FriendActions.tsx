@@ -39,6 +39,11 @@ export function FriendActions({
           {person.online ? 'В сети' : 'Не в сети'}
         </span>
       )}
+      {isFriend && person.watching && (
+        <p className="text-caption text-text-secondary [overflow-wrap:anywhere]">
+          Смотрит «<bdi>{person.watching}</bdi>»
+        </p>
+      )}
       <fieldset
         aria-label={`Дружба с @${handle}`}
         disabled={mutation.isPending}

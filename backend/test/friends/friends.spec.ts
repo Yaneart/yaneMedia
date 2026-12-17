@@ -269,6 +269,62 @@ const url = process.env.FRIENDS_TEST_DATABASE_URL;
     }
   });
 
+  it('shares a live title only with accepted friends independently of online visibility', async () => {
+    await act(a, b, 'request');
+    await act(b, a, 'accept');
+    await post(a, 'visibility', { visible: false });
+    expect((await friends.inbox(a.id)).shareWatching).toBe(false);
+    const tab = connect(a),
+      viewer = connect(b);
+    await Promise.all([tab, viewer].map((socket) => once(socket, 'open')));
+    const change = async (message: string) => {
+      const refreshed = once(viewer, 'message');
+      tab.send('watching:' + message);
+      await refreshed;
+      return (await friends.directory(b.id))[0];
+    };
+    const enable = async () => {
+      const refreshed = once(viewer, 'message');
+      expect((await post(a, 'watching', { visible: true })).status).toBe(204);
+      await refreshed;
+    };
+    try {
+      await enable();
+      const row = await change('Film');
+      expect(row.watching).toBe('Film');
+      expect(row).not.toHaveProperty('online');
+      expect(
+        (await friends.directory(c.id, ['wp_' + a.id.slice(0, 8)]))[0].watching,
+      ).toBeUndefined();
+      expect((await change('')).watching).toBeUndefined();
+      await change('Again');
+      const hidden = once(viewer, 'message');
+      await post(a, 'watching', { visible: false });
+      await hidden;
+      expect((await friends.directory(b.id))[0].watching).toBeUndefined();
+      await enable();
+      expect((await friends.directory(b.id))[0].watching).toBeUndefined();
+      await change('Next');
+      const disconnected = once(viewer, 'message');
+      tab.close();
+      await disconnected;
+      expect((await friends.directory(b.id))[0].watching).toBeUndefined();
+      const replacement = connect(a);
+      await once(replacement, 'open');
+      const resumed = once(viewer, 'message');
+      replacement.send('watching:Next');
+      await resumed;
+      const blocked = once(viewer, 'message');
+      await act(a, b, 'block');
+      await blocked;
+      replacement.terminate();
+      expect(await friends.directory(b.id)).toEqual([]);
+    } finally {
+      tab.terminate();
+      viewer.terminate();
+    }
+  });
+
   it('cannot race a block with a request', async () => {
     const [, block] = await Promise.all([act(a, b, 'request'), act(b, a, 'block')]);
     expect(block).toBe(204);

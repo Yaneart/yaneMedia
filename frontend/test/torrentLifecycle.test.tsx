@@ -56,6 +56,7 @@ class FakePlayer extends HTMLElement {
 }
 customElements.define('yane-player', FakePlayer);
 mock.module('@yaneart/yaneplayer', () => ({}));
+const { WatchingContext } = await import('../src/features/friends/WatchingContext');
 const { MediaVideoRenderer } = await import('../src/widgets/media-player/ui/MediaVideoRenderer');
 import type { AuthState } from '../src/entities/auth/model/authContext';
 import type { TorrentSessionDto } from '../src/entities/torrent-session/api/torrentSessionDto';
@@ -1234,7 +1235,16 @@ describe('torrent player adapter contract', () => {
       onPause: () => {},
       onProgress: () => {},
     };
-    const view = render(<MediaVideoRenderer {...props} />);
+    let watching: string | undefined;
+    const view = render(
+      <WatchingContext
+        value={(title) => {
+          watching = title;
+        }}
+      >
+        <MediaVideoRenderer {...props} />
+      </WatchingContext>,
+    );
     await act(async () => {});
     const player = players[0]!;
     const snapshot = {
@@ -1251,6 +1261,7 @@ describe('torrent player adapter contract', () => {
       player.emit('statechange', snapshot);
       player.emit('ended', { ...snapshot, playback: 'ended', positionSeconds: 120 });
     });
+    expect(watching).toBe('Fixture');
     expect(player.navigate).not.toHaveBeenCalled();
     await act(async () => {
       player.emit('ended', {
@@ -1282,6 +1293,7 @@ describe('torrent player adapter contract', () => {
       });
       player.emit('ended', { ...snapshot, playback: 'ended', positionSeconds: 1200 });
     });
+    expect(watching).toBeUndefined();
     expect(player.navigate).toHaveBeenCalledTimes(1);
     expect(player.navigate).toHaveBeenCalledWith('next');
     view.unmount();

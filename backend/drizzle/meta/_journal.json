@@ -288,6 +288,13 @@
       "when": 1797329901286,
       "tag": "0040_friend_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797489624674,
+      "tag": "0041_shared_watching",
+      "breakpoints": true
     }
   ]
 }
