@@ -306,6 +306,52 @@ function RoomDialog({ room, other, close }: { room?: Room; other?: Room; close: 
   );
 }
 
+function WatchlistInvite({
+  peer,
+  content,
+  blocked,
+  room,
+}: {
+  peer: string;
+  content: Content;
+  blocked?: string;
+  room?: Room;
+}) {
+  const friends = useFriends();
+  const action = useRoomAction();
+  const person = friends.data?.find((p) => p.userId === peer && p.status === 'friends');
+  if (!person) return friends.isPending ? null : <span>Приглашение недоступно</span>;
+  if (room)
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <span>@{person.handle}</span>
+        <InviteButton room={room} userId={peer} />
+      </div>
+    );
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        size="small"
+        disabled={!!blocked || action.isPending}
+        onClick={() =>
+          action.mutate(async () => {
+            const created = await postRoom<{ id: string }>('', { ...content, control: 'owner' });
+            await postRoom('/' + created.id + '/invite', { userId: peer });
+          })
+        }
+      >
+        Пригласить @{person.handle}
+      </Button>
+      {blocked && <span className="text-caption">{blocked}</span>}
+      {action.isError && (
+        <Feedback compact tone="error">
+          Не удалось отправить приглашение.
+        </Feedback>
+      )}
+    </div>
+  );
+}
+
 export function RoomToolbar({
   content,
   authenticated,
@@ -387,6 +433,16 @@ export function RoomToolbar({
             <path d="M4 10h12M10 4v12" />
           </svg>
         </button>
+        {authenticated && params.get('invite') && !rooms.isPending && (
+          <WatchlistInvite
+            peer={params.get('invite')!}
+            content={content}
+            room={room?.owner ? room : undefined}
+            blocked={
+              owner || room ? 'Сначала завершите текущую комнату или выйдите из неё.' : unavailable
+            }
+          />
+        )}
         {room && (
           <>
             <div className="flex -space-x-2">

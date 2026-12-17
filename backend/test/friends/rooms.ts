@@ -61,6 +61,34 @@ export function roomTests(
     if (room) await request(a, room + '/end', {});
   });
 
+  it('shares a unique watchlist only for the lifetime of an accepted friendship', async () => {
+    const path = '/watchlist/';
+    const first = 'work_728476ae-0f78-438e-a323-2f13f60bdfe3';
+    const second = 'work_e28476ae-0f78-438e-a323-2f13f60bdfe3';
+    const add = { action: 'add', mediaRef: first };
+    await act(a, b, 'request');
+    expect((await request(a, path + b.id, add)).status).toBe(404);
+    await act(b, a, 'accept');
+    expect((await request(a, path + b.id, { ...add, mediaRef: movie.mediaRef })).status).toBe(400);
+    await Promise.all([request(a, path + b.id, add), request(b, path + a.id, add)]);
+    expect(await (await request(b, path + a.id)).json()).toEqual([first]);
+    expect((await request(c, path + a.id)).status).toBe(404);
+    expect(await (await request(b, path + a.id, { ...add, mediaRef: second })).json()).toEqual([
+      second,
+      first,
+    ]);
+    expect(
+      await (await request(a, path + b.id, { action: 'remove', mediaRef: second })).json(),
+    ).toEqual([first]);
+    await act(b, a, 'remove');
+    expect((await request(a, path + b.id)).status).toBe(404);
+    await act(b, a, 'request');
+    await act(a, b, 'accept');
+    expect(await (await request(a, path + b.id)).json()).toEqual([]);
+    await act(a, b, 'block');
+    expect((await request(b, path + a.id, add)).status).toBe(404);
+  });
+
   it('broadcasts only to members and limits reactions separately from chat', async () => {
     await create();
     const body = { emoji: '😂' };

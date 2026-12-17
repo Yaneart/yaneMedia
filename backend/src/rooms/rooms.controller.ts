@@ -1,9 +1,19 @@
-import { Body, Controller, Get, HttpCode, Param, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import type { AuthenticatedUser } from '../auth/auth-request';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { CsrfGuard } from '../auth/guards/csrf.guard';
 import { SessionGuard } from '../auth/guards/session.guard';
 import {
+  WatchlistDto,
   RequestWatchDto,
   StatusDto,
   ChatDto,
@@ -15,12 +25,31 @@ import {
   JoinDto,
   PlaybackDto,
 } from './rooms.dto';
+import { FriendsService } from '../friends/friends.service';
 import { RoomsService } from './rooms.service';
 
 @Controller('rooms')
 @UseGuards(SessionGuard, CsrfGuard)
 export class RoomsController {
-  constructor(private readonly rooms: RoomsService) {}
+  constructor(
+    private readonly rooms: RoomsService,
+    private readonly friends: FriendsService,
+  ) {}
+
+  @Get('watchlist/:peer')
+  watchlist(@CurrentUser() user: AuthenticatedUser, @Param('peer', ParseUUIDPipe) peer: string) {
+    return this.friends.watchlist(user.id, peer.toLowerCase());
+  }
+
+  @Post('watchlist/:peer')
+  @HttpCode(200)
+  updateWatchlist(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('peer', ParseUUIDPipe) peer: string,
+    @Body() body: WatchlistDto,
+  ) {
+    return this.friends.watchlist(user.id, peer.toLowerCase(), body);
+  }
 
   @Post()
   create(@CurrentUser() user: AuthenticatedUser, @Body() body: CreateRoomDto) {

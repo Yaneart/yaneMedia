@@ -15,7 +15,7 @@ export type Person = ProfileSearchResult & {
 export type FriendAction =
   'request' | 'cancel' | 'accept' | 'decline' | 'remove' | 'block' | 'unblock';
 
-function useFriendsKey() {
+export function useFriendsKey() {
   const { state } = useAuth();
   return [
     'account',

@@ -26,6 +26,11 @@ export function FriendActions({
   const isFriend = status === 'friends';
   return (
     <div className="min-w-0 space-y-2">
+      {!SERVER_TORRENT_ENABLED && isFriend && (
+        <Link className={actionLink.text} to={'/profile?tab=friends&with=' + userId}>
+          Посмотреть вместе
+        </Link>
+      )}
       {isFriend && person.online !== undefined && (
         <span className="flex items-center gap-1.5 text-caption text-text-secondary">
           <span

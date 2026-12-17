@@ -1,3 +1,5 @@
+import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
+import { SharedWatchlist } from './SharedWatchlist';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { routePaths } from '@/app/router/routes';
@@ -23,6 +25,8 @@ export function FriendsPanel() {
 
   const people = query.data;
   const friends = people.filter((p) => p.status === 'friends');
+  const peer = friends.find((p) => p.userId === params.get('with'));
+  if (!SERVER_TORRENT_ENABLED && peer) return <SharedWatchlist key={peer.userId} peer={peer} />;
   const incoming = people.filter((p) => p.status === 'incoming');
   const outgoing = people.filter((p) => p.status === 'outgoing');
   const blocked = people.filter((p) => p.status === 'blocked');

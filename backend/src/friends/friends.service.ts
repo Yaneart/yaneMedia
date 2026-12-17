@@ -210,6 +210,38 @@ export class FriendsService {
     return !!row;
   }
 
+  async watchlist(
+    id: string,
+    target: string,
+    change?: { mediaRef: string; action: 'add' | 'remove' },
+  ) {
+    const pair = and(or(between(id, target), between(target, id)), isNotNull(f.acceptedAt));
+    const fields = { watchlist: f.watchlist };
+    if (!change) {
+      const [row] = await this.database.db.select(fields).from(f).where(pair);
+      if (!row) throw new NotFoundException();
+      return row.watchlist;
+    }
+
+    // PostgreSQL rechecks the current row after concurrent updates to the pair.
+    const ref = change.mediaRef;
+    const [row] = await this.database.db
+      .update(f)
+      .set({
+        watchlist:
+          change.action === 'remove'
+            ? sql`array_remove(${f.watchlist}, ${ref}::text)`
+            : sql`case when ${ref} = any(${f.watchlist}) then ${f.watchlist}
+            else array_prepend(${ref}::text, ${f.watchlist}) end`,
+      })
+      .where(pair)
+      .returning(fields);
+    if (!row) throw new NotFoundException();
+    this.live.notify(id);
+    this.live.notify(target);
+    return row.watchlist;
+  }
+
   async canInvite(id: string, target: string): Promise<boolean> {
     const [friend] = await this.database.db
       .select({ id: f.requesterId })

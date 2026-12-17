@@ -1,0 +1,1 @@
+ALTER TABLE "friendships" ADD COLUMN "watchlist" text[] DEFAULT '{}' NOT NULL;
