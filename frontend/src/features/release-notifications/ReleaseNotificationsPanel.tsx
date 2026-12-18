@@ -154,14 +154,12 @@ function FriendNotification({ item, avatar }: { item: FriendNotice; avatar?: str
   const read = useFriendSettings();
   const date = item.acceptedAt ?? item.requestedAt;
   return (
-    <li className="notice-card space-y-3" data-read={item.read}>
+    <li className="notice-card space-y-2 p-3" data-read={item.read}>
       <NoticeSender
         sender={{ ...item, avatarUrl: avatar }}
         time={<NoticeTime date={date} read={item.read} />}
       />
-      <p className="text-text-secondary">
-        {item.acceptedAt ? 'Заявка принята. Теперь вы друзья.' : 'Хочет добавить вас в друзья'}
-      </p>
+      {item.acceptedAt && <p className="text-text-secondary">Заявка принята. Теперь вы друзья.</p>}
       {item.acceptedAt ? (
         <Button
           variant="subtle"
@@ -172,10 +170,7 @@ function FriendNotification({ item, avatar }: { item: FriendNotice; avatar?: str
           Понятно
         </Button>
       ) : (
-        <fieldset
-          disabled={action.isPending}
-          className="grid grid-cols-2 gap-2 [&>button]:min-h-11"
-        >
+        <fieldset disabled={action.isPending} className="grid min-w-0 grid-cols-2 gap-2">
           <Button size="small" onClick={() => action.mutate('accept')}>
             Принять
           </Button>
@@ -414,7 +409,9 @@ export function ReleaseNotificationsPanel({
           )}
           {notices.length > 0 && (
             <section>
-              <h3 className="mb-2 text-caption font-semibold text-text-secondary">Друзья</h3>
+              <h3 className="mb-2 text-caption font-semibold text-text-secondary">
+                Заявки в друзья
+              </h3>
               <ul className="space-y-2">
                 {notices.map((item) => (
                   <FriendNotification avatar={avatars.get(item.userId)} key={item.id} item={item} />

@@ -30,7 +30,7 @@ export function PeopleCards({
             >
               <span
                 data-online={person?.online}
-                className="data-[online=true]:ring-2 data-[online=true]:ring-accent-text data-[online=true]:ring-offset-2 data-[online=true]:ring-offset-surface grid size-11 shrink-0 place-items-center overflow-hidden rounded-full bg-watermark/15 text-accent-text ring-1 ring-context-border sm:size-12"
+                className="data-[online=true]:ring-2 data-[online=true]:ring-success data-[online=true]:ring-offset-2 data-[online=true]:ring-offset-surface grid size-11 shrink-0 place-items-center overflow-hidden rounded-full bg-watermark/15 text-accent-text ring-1 ring-context-border sm:size-12"
               >
                 {profile.avatarUrl ? (
                   <img
