@@ -39,7 +39,7 @@ export function ProfileHeader({
   return (
     <header className="relative overflow-hidden rounded-card border border-context-border bg-surface/75">
       {!compact && (
-        <div className="h-22 border-b border-context-border/60 bg-linear-to-r from-watermark/30 via-watermark/15 to-surface-elevated sm:h-20" />
+        <div className="h-22 border-b border-context-border/60 bg-watermark/20 sm:h-20" />
       )}
       <div
         className={`grid gap-3 px-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-5 sm:px-6 lg:grid-cols-[auto_minmax(0,1fr)_auto] wide:px-8 ${compact ? 'items-center py-3' : 'items-start pb-4 sm:pb-5'}`}

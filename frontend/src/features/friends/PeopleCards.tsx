@@ -21,7 +21,7 @@ export function PeopleCards({
         return (
           <li
             key={profile.handle}
-            className="flex min-w-0 flex-col gap-4 rounded-card border border-context-border bg-linear-to-br from-watermark/10 via-surface/80 to-surface/90 p-3 transition-colors hover:border-action/50 sm:p-5"
+            className={`flex min-w-0 flex-col gap-4 rounded-card border border-context-border p-3 transition-colors hover:border-action/50 sm:p-5 ${person?.status === 'friends' ? 'bg-linear-to-r from-watermark/10 via-watermark/10 via-55% to-surface/90' : 'bg-surface/80'}`}
           >
             <Link
               to={createPublicProfilePath(profile.handle)}
