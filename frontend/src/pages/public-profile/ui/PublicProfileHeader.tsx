@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { routePaths } from '@/app/router/routes';
 import type { PublicProfile } from '@/entities/profile';
 import { ProfileHeader } from '@/entities/profile/ui/ProfileHeader';
-import { FriendActions } from '@/features/friends/FriendActions';
+import { FriendActions, FriendPresence } from '@/features/friends/FriendActions';
 import { useFriends } from '@/features/friends/useFriends';
 import { Button } from '@/shared';
 import { CommentIcon, FavoriteIcon, ProfileIcon, StarIcon, type IconProps } from '@/shared';
@@ -54,6 +54,7 @@ export function PublicProfileHeader({ profile, isOwner }: PublicProfileHeaderPro
   return (
     <ProfileHeader
       profile={profile}
+      presence={<FriendPresence person={person} />}
       initial={getProfileInitial(profile.displayName, profile.handle)}
       detail={formatProfileJoinedAt(profile.joinedAt)}
       actions={

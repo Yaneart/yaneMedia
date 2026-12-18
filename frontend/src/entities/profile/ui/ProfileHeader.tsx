@@ -17,6 +17,8 @@ type Props = {
   sponsorStatus?: ReactNode;
   avatarAction?: ReactNode;
   actions?: ReactNode;
+  navigation?: ReactNode;
+  presence?: ReactNode;
   children?: ReactNode;
 };
 
@@ -30,10 +32,12 @@ export function ProfileHeader({
   sponsorStatus,
   avatarAction,
   actions,
+  navigation,
+  presence,
   children,
 }: Props) {
   return (
-    <header className="overflow-hidden rounded-card border border-context-border bg-surface/75">
+    <header className="relative overflow-hidden rounded-card border border-context-border bg-surface/75">
       {!compact && (
         <div className="h-22 border-b border-context-border/60 bg-linear-to-r from-watermark/30 via-watermark/15 to-surface-elevated sm:h-20" />
       )}
@@ -64,6 +68,7 @@ export function ProfileHeader({
               {profile.displayName}
               <AdminHeart isAdmin={profile.isAdmin} />
             </h1>
+            {presence}
             <p className="w-full break-all text-sm text-text-secondary order-last">
               @{profile.handle}
               {handleHint && <span className="ml-2 text-caption">{handleHint}</span>}
@@ -88,6 +93,11 @@ export function ProfileHeader({
           <div className="border-t border-context-border/60 pt-3 sm:col-span-full">{children}</div>
         )}
       </div>
+      {navigation && (
+        <div className={compact ? 'px-3 pb-3' : 'px-3 pb-3 sm:absolute sm:right-0 sm:top-0 sm:p-0'}>
+          {navigation}
+        </div>
+      )}
     </header>
   );
 }

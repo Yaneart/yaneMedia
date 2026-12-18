@@ -5,10 +5,14 @@ import { createReport, type ReportReason, type ReportTarget } from '@/entities/m
 import type { ProfileModerationField } from '@/entities/moderation/model/moderation';
 import { profileFieldLabels } from '@/entities/moderation/model/moderationPresentation';
 import { describeSocialAccessError } from '@/features/social-access';
-import { Feedback, Button } from '@/shared';
+import { Feedback, Button, Select } from '@/shared';
 import { ApiClientError } from '@/shared/api';
 import { normalizeReportNote, reportReasons, validateReportNote } from '../model/contentReport';
 
+const fieldOptions = [
+  { value: '', label: 'Профиль целиком' },
+  ...Object.entries(profileFieldLabels).map(([value, label]) => ({ value, label })),
+];
 type ContentReportFormProps = {
   target: ReportTarget;
   onCancel: () => void;
@@ -54,55 +58,56 @@ export function ContentReportForm({ target, onCancel, onUnauthorized }: ContentR
     : null;
 
   return (
-    <form onSubmit={submit} className="w-full rounded-control border border-border bg-control p-4">
-      {target.type === 'profile' && (
-        <label className="mb-4 block text-sm font-semibold text-text-primary">
-          Что нарушает правила
-          <select
-            value={profileField}
-            disabled={mutation.isPending}
-            onChange={(event) => {
-              setProfileField(event.target.value as ProfileModerationField | '');
+    <form
+      onSubmit={submit}
+      className={
+        target.type === 'profile'
+          ? 'w-full'
+          : 'w-full rounded-control border border-border bg-control p-4'
+      }
+    >
+      <fieldset disabled={mutation.isPending} className="grid min-w-0 gap-4">
+        {target.type === 'profile' && (
+          <div className="grid min-w-0 gap-2">
+            <span className="text-sm font-semibold">Что нарушает правила</span>
+            <Select
+              aria-label="Что нарушает правила"
+              placeholder="Профиль целиком"
+              matchMenuWidth
+              allowEmpty={false}
+              value={profileField}
+              options={fieldOptions}
+              onChange={(value) => {
+                setProfileField((value ?? '') as ProfileModerationField | '');
+                mutation.reset();
+              }}
+            />
+          </div>
+        )}
+        <div className="grid min-w-0 gap-2">
+          <span className="text-sm font-semibold">Причина жалобы</span>
+          <Select
+            aria-label="Причина жалобы"
+            placeholder="Выберите причину"
+            matchMenuWidth
+            allowEmpty={false}
+            value={reason}
+            options={reportReasons}
+            onChange={(value) => {
+              if (value) setReason(value as ReportReason);
+              setValidationError(null);
               mutation.reset();
             }}
-            className="mt-2 min-h-11 w-full rounded-control border border-border bg-surface px-3 text-sm text-text-primary"
-          >
-            <option value="">Профиль целиком</option>
-            {Object.entries(profileFieldLabels).map(([field, label]) => (
-              <option key={field} value={field}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      <label htmlFor={`${id}-reason`} className="text-sm font-semibold text-text-primary">
-        Причина жалобы
-      </label>
-      <select
-        id={`${id}-reason`}
-        autoFocus
-        value={reason}
-        disabled={mutation.isPending}
-        onChange={(event) => {
-          setReason(event.target.value as ReportReason);
-          setValidationError(null);
-          mutation.reset();
-        }}
-        className="mt-2 min-h-11 w-full rounded-control border border-border bg-surface px-3 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/20"
-      >
-        {reportReasons.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+          />
+        </div>
+      </fieldset>
       <label htmlFor={`${id}-note`} className="mt-4 block text-sm font-semibold text-text-primary">
         Пояснение {reason === 'other' ? '(обязательно)' : '(необязательно)'}
       </label>
       <textarea
         id={`${id}-note`}
         value={note}
+        placeholder={target.type === 'profile' ? 'Опишите, что произошло' : undefined}
         rows={4}
         aria-invalid={!!validationError}
         aria-describedby={validationError ? `${id}-note-error` : undefined}
@@ -128,7 +133,13 @@ export function ContentReportForm({ target, onCancel, onUnauthorized }: ContentR
           {errorMessage}
         </Feedback>
       )}
-      <div className="mt-4 flex flex-wrap gap-2">
+      <div
+        className={
+          target.type === 'profile'
+            ? 'mt-4 flex flex-wrap gap-2 border-t border-border pt-4 [&>button]:grow'
+            : 'mt-4 flex flex-wrap gap-2'
+        }
+      >
         <Button type="submit" disabled={mutation.isPending}>
           {mutation.isPending ? 'Отправляем…' : 'Отправить жалобу'}
         </Button>

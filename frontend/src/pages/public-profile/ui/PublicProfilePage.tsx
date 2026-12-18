@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 
 import { createPublicProfilePath, routePaths } from '@/app/router/routes';
@@ -12,7 +12,15 @@ import {
 } from '@/features/social-data';
 import { ContentReportForm } from '@/features/content-report';
 import { createSocialLoginSearch, useRestoreSocialAction } from '@/features/social-access';
-import { Button, ErrorState, SocialNotFoundState, SocialPageSkeleton, YaneMark } from '@/shared';
+import {
+  Button,
+  ShieldIcon,
+  CloseIcon,
+  ErrorState,
+  SocialNotFoundState,
+  SocialPageSkeleton,
+  YaneMark,
+} from '@/shared';
 import { ApiClientError } from '@/shared/api';
 import { getPublicProfileDescription } from '../model/publicProfilePresentation';
 import { PublicProfileActivity } from './PublicProfileActivity';
@@ -42,6 +50,10 @@ function PublicProfileView({
 
   const isOwner = ownerQuery.data?.handle === profile.handle;
   const [reportOpen, setReportOpen] = useState(false);
+  const reportDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (reportOpen) reportDialog.current?.showModal();
+  }, [reportOpen]);
   const openLogin = () =>
     void navigate({
       pathname: routePaths.login,
@@ -82,23 +94,48 @@ function PublicProfileView({
         <PublicProfileHeader profile={profile} isOwner={isOwner} />
         {!isOwner && (state.status === 'guest' || ownerQuery.isSuccess) && (
           <div className="px-1">
-            {reportOpen ? (
-              <ContentReportForm
-                target={{ type: 'profile', handle: profile.handle }}
-                onCancel={() => setReportOpen(false)}
-                onUnauthorized={openLogin}
-              />
-            ) : (
-              <Button
-                variant="ghost"
-                size="small"
-                onClick={() =>
-                  state.status === 'authenticated' ? setReportOpen(true) : openLogin()
-                }
+            {reportOpen && (
+              <dialog
+                ref={reportDialog}
+                aria-labelledby="profile-report-title"
+                onClose={() => setReportOpen(false)}
+                className="social-enter m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg overflow-auto rounded-card border border-context-border bg-popover p-4 text-text-primary shadow-overlay backdrop:bg-black/60 backdrop:backdrop-blur-xs sm:p-6"
               >
-                Пожаловаться на профиль
-              </Button>
+                <header className="mb-5 flex items-center gap-3">
+                  <ShieldIcon
+                    aria-hidden
+                    className="size-11 shrink-0 rounded-control bg-watermark/15 p-2.5 text-accent-text"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <h2 id="profile-report-title" className="text-xl font-semibold">
+                      Жалоба на профиль
+                    </h2>
+                    <p className="break-all text-sm text-text-secondary">@{profile.handle}</p>
+                  </div>
+                  <Button
+                    iconOnly
+                    aria-label="Закрыть"
+                    variant="ghost"
+                    onClick={() => reportDialog.current?.close()}
+                  >
+                    <CloseIcon className="size-5" />
+                  </Button>
+                </header>
+                <ContentReportForm
+                  target={{ type: 'profile', handle: profile.handle }}
+                  onCancel={() => reportDialog.current?.close()}
+                  onUnauthorized={openLogin}
+                />
+              </dialog>
             )}
+            <Button
+              variant="ghost"
+              size="small"
+              onClick={() => (state.status === 'authenticated' ? setReportOpen(true) : openLogin())}
+            >
+              <ShieldIcon aria-hidden className="size-4" />
+              Пожаловаться на профиль
+            </Button>
           </div>
         )}
         <PublicProfileActivity

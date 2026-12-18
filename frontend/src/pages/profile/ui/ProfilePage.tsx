@@ -7,6 +7,7 @@ import { loadPublicProfilePage } from '@/app/router/socialRouteLoaders';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import type { PrivateProfile } from '@/entities/profile';
 import { ProfileHeader } from '@/entities/profile/ui/ProfileHeader';
+import { useFriends } from '@/features/friends/useFriends';
 import { FriendsPanel } from './FriendsPanel';
 import { TelegramButton } from '@/features/auth-form';
 import { privateProfileQueryOptions, profileSettingsQueryOptions } from '@/features/social-data';
@@ -166,6 +167,9 @@ function PrivateProfileView({
       return;
     }
     const next = new URLSearchParams(search);
+    next.delete('tab');
+    next.delete('list');
+    next.delete('with');
     next.set('edit', 'profile');
     setSearch(next, { replace: true, preventScrollReset: true });
   }
@@ -176,12 +180,13 @@ function PrivateProfileView({
     setSearch(next, { replace: true, preventScrollReset: true });
   }
   useRestoreSocialAction('profile', () => headingRef.current?.focus());
-  const friendsOpen = search.get('tab') === 'friends';
+  const incoming = useFriends().data?.filter((p) => p.status === 'incoming').length ?? 0;
+  const friendsOpen = !editing && search.get('tab') === 'friends';
 
   const tabs = (
     <nav
       aria-label="Вкладки профиля"
-      className="flex w-fit gap-1 rounded-full border border-context-border bg-surface-elevated p-1"
+      className="flex gap-1 rounded-overlay border border-context-border bg-surface/80 p-1 sm:mx-6 sm:my-3 sm:w-fit"
     >
       {[
         { label: 'Профиль', to: routePaths.profile, active: !friendsOpen },
@@ -189,26 +194,28 @@ function PrivateProfileView({
       ].map(({ label, to, active }) => (
         <Link
           key={label}
+          preventScrollReset
           to={to}
           aria-current={active ? 'page' : undefined}
-          className="inline-flex min-h-10 items-center rounded-full px-4 text-sm font-semibold text-text-secondary hover:bg-watermark/10 focus-visible:outline-2 focus-visible:outline-action aria-[current=page]:bg-action aria-[current=page]:text-action-text"
+          className="inline-flex min-h-11 flex-1 justify-center items-center gap-2 rounded-control transition-colors sm:flex-none px-3 text-sm font-semibold text-text-secondary hover:bg-watermark/10 focus-visible:outline-2 focus-visible:outline-action aria-[current=page]:bg-action aria-[current=page]:text-action-text"
         >
           {label}
+          {label === 'Друзья' && incoming > 0 && (
+            <span
+              aria-label={incoming + ' входящих заявок'}
+              className="rounded-full bg-watermark/25 px-2 py-0.5 text-xs tabular-nums"
+            >
+              {incoming}
+            </span>
+          )}
         </Link>
       ))}
     </nav>
   );
-  if (friendsOpen)
-    return (
-      <AccountSurface>
-        {tabs}
-        <FriendsPanel />
-      </AccountSurface>
-    );
   return (
     <AccountSurface>
-      {tabs}
       <ProfileHeader
+        navigation={tabs}
         compact={editing}
         profile={profile}
         initial={getProfileInitial(profile.displayName, profile.handle)}
@@ -256,52 +263,57 @@ function PrivateProfileView({
           </dl>
         )}
       </ProfileHeader>
-
-      <section
-        aria-labelledby="profile-appearance-heading"
-        className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-border bg-surface/40 p-3 lg:hidden"
-      >
-        <h2 id="profile-appearance-heading" className="text-heading text-text-primary">
-          Внешний вид
-        </h2>
-        <ThemeToggle />
-      </section>
-
-      <ModerationInbox key={accountKey} accountKey={accountKey} />
-
-      <div
-        className={`grid gap-3 wide:gap-5 ${editing ? 'xl:grid-cols-[minmax(0,3fr)_minmax(320px,2fr)]' : 'xl:grid-cols-2'}`}
-      >
-        {editing ? (
-          <ProfileEditForm
-            accountKey={accountKey}
-            profile={profile}
-            settings={settings}
-            onClose={() => {
-              clearEditTarget();
-              editButtonRef.current?.focus();
-            }}
-          />
-        ) : (
+      {friendsOpen ? (
+        <FriendsPanel profile={profile} />
+      ) : (
+        <>
           <section
-            aria-labelledby="profile-shortcuts-heading"
-            className="grid min-w-0 grid-rows-[auto_1fr] gap-3 rounded-card border border-border bg-surface/40 p-3 sm:p-4 wide:p-5"
+            aria-labelledby="profile-appearance-heading"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-border bg-surface/40 p-3 lg:hidden"
           >
-            <h2
-              id="profile-shortcuts-heading"
-              className="flex min-h-9 items-center text-heading text-text-primary"
-            >
-              Моя библиотека
+            <h2 id="profile-appearance-heading" className="text-heading text-text-primary">
+              Внешний вид
             </h2>
-            <ProfileNavigation canManagePlaybackAds={canManagePlaybackAds} />
+            <ThemeToggle />
           </section>
-        )}
-        <div className={editing ? 'grid min-w-0 gap-3 wide:gap-5' : 'contents'}>
-          <KidsPinSettings accountKey={accountKey} hasPassword={Boolean(profile.email)} />
-          <ProfileAccount profile={profile} />
-          <ReleaseNotificationSettings accountKey={accountKey} />
-        </div>
-      </div>
+
+          <ModerationInbox key={accountKey} accountKey={accountKey} />
+
+          <div
+            className={`grid gap-3 wide:gap-5 ${editing ? 'xl:grid-cols-[minmax(0,3fr)_minmax(320px,2fr)]' : 'xl:grid-cols-2'}`}
+          >
+            {editing ? (
+              <ProfileEditForm
+                accountKey={accountKey}
+                profile={profile}
+                settings={settings}
+                onClose={() => {
+                  clearEditTarget();
+                  editButtonRef.current?.focus();
+                }}
+              />
+            ) : (
+              <section
+                aria-labelledby="profile-shortcuts-heading"
+                className="grid min-w-0 grid-rows-[auto_1fr] gap-3 rounded-card border border-border bg-surface/40 p-3 sm:p-4 wide:p-5"
+              >
+                <h2
+                  id="profile-shortcuts-heading"
+                  className="flex min-h-9 items-center text-heading text-text-primary"
+                >
+                  Моя библиотека
+                </h2>
+                <ProfileNavigation canManagePlaybackAds={canManagePlaybackAds} />
+              </section>
+            )}
+            <div className={editing ? 'grid min-w-0 gap-3 wide:gap-5' : 'contents'}>
+              <KidsPinSettings accountKey={accountKey} hasPassword={Boolean(profile.email)} />
+              <ProfileAccount profile={profile} />
+              <ReleaseNotificationSettings accountKey={accountKey} />
+            </div>
+          </div>
+        </>
+      )}
     </AccountSurface>
   );
 }

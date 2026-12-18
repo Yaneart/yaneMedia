@@ -1,3 +1,4 @@
+import { NoticeSender } from '@/shared/ui/Notification';
 import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import { RoomNotice, WatchNotice } from '@/features/rooms/RoomInvites';
 import { useRooms } from '@/features/rooms/useRooms';
@@ -6,6 +7,7 @@ import BellIcon from '@mingcute/react/core-regular/notification';
 import { type MouseEvent, useEffect, useId, useRef, useState } from 'react';
 import { createPath, useLocation, useNavigate } from 'react-router';
 import {
+  useFriends,
   useFriendAction,
   useFriendSettings,
   type FriendNotice,
@@ -81,6 +83,19 @@ function groupNotifications(items: ReleaseNotification[]) {
   return [...groups.entries()];
 }
 
+function NoticeTime({ date, read }: { date: string; read: boolean }) {
+  const received = new Date(date);
+  return (
+    <span className="flex items-center gap-1.5 whitespace-nowrap pt-0.5 text-caption text-text-secondary">
+      {!read && (
+        <span className="size-1.5 rounded-full bg-action" role="img" aria-label="Непрочитанное" />
+      )}
+      <time dateTime={date} title={`${fullDate.format(received)}, ${time.format(received)}`}>
+        {time.format(received)}
+      </time>
+    </span>
+  );
+}
 function NotificationRow({
   item,
   onClick,
@@ -95,15 +110,16 @@ function NotificationRow({
       : item.event === 'movie-today'
         ? 'Сегодня премьера'
         : `Завтра выйдет ${item.episode}-я серия${item.season ? ` ${item.season}-го сезона` : ''}`;
-  const received = new Date(item.createdAt);
+
   return (
     <li className="release-notification-row">
       <MediaLink
         mediaRef={item.slug || item.mediaRef}
         onClick={onClick}
-        className={`grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 rounded-control border p-2.5 hover:bg-interactive-hover focus-visible:outline-2 focus-visible:outline-action ${item.readAt ? 'border-border bg-background/50' : 'border-context-border bg-watermark/15'}`}
+        data-read={!!item.readAt}
+        className="notice-card grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 hover:border-watermark/50 focus-visible:outline-2 focus-visible:outline-action"
       >
-        <span className="grid aspect-2/3 w-20 place-items-center overflow-hidden rounded-md bg-surface-elevated text-accent-text">
+        <span className="grid aspect-2/3 w-12 place-items-center overflow-hidden rounded-control bg-surface-elevated text-accent-text">
           {item.posterUrl && failedPoster !== item.posterUrl ? (
             <img
               alt=""
@@ -117,7 +133,7 @@ function NotificationRow({
           )}
         </span>
         <span className="min-w-0 self-center">
-          <span className="block break-words text-sm font-semibold text-text-primary">
+          <span className="block wrap-anywhere text-base font-semibold text-text-primary">
             {item.title}
           </span>
           <span className="mt-0.5 block text-caption text-text-secondary">{message}</span>
@@ -125,50 +141,25 @@ function NotificationRow({
             {dateOfRelease.format(new Date(item.releaseDate))}
           </time>
         </span>
-        <span className="flex items-center gap-1.5 whitespace-nowrap pt-0.5 text-caption text-text-secondary">
-          {!item.readAt && (
-            <span
-              className="size-1.5 rounded-full bg-action"
-              role="img"
-              aria-label="Непрочитанное"
-            />
-          )}
-          <time
-            dateTime={item.createdAt}
-            title={`${fullDate.format(received)}, ${time.format(received)}`}
-          >
-            {time.format(received)}
-          </time>
-        </span>
+        <NoticeTime date={item.createdAt} read={!!item.readAt} />
       </MediaLink>
     </li>
   );
 }
 
-function FriendNotification({ item }: { item: FriendNotice }) {
+function FriendNotification({ item, avatar }: { item: FriendNotice; avatar?: string | null }) {
   const action = useFriendAction(item.userId, item.id);
   const read = useFriendSettings();
   const date = item.acceptedAt ?? item.requestedAt;
   return (
-    <li
-      className={`space-y-2 rounded-control border p-3 text-sm ${item.read ? 'border-border bg-background/50' : 'border-context-border bg-watermark/15'}`}
-    >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 wrap-anywhere">
-          <strong>{item.displayName}</strong>{' '}
-          <span className="text-text-secondary">@{item.handle}</span>
-          <p>
-            {item.acceptedAt ? 'Заявка принята. Теперь вы друзья.' : 'Хочет добавить вас в друзья'}
-          </p>
-        </div>
-        <time
-          className="text-caption text-text-secondary"
-          dateTime={date}
-          title={fullDate.format(new Date(date))}
-        >
-          {time.format(new Date(date))}
-        </time>
-      </div>
+    <li className="notice-card space-y-3" data-read={item.read}>
+      <NoticeSender
+        sender={{ ...item, avatarUrl: avatar }}
+        time={<NoticeTime date={date} read={item.read} />}
+      />
+      <p className="text-text-secondary">
+        {item.acceptedAt ? 'Заявка принята. Теперь вы друзья.' : 'Хочет добавить вас в друзья'}
+      </p>
       {item.acceptedAt ? (
         <Button
           variant="subtle"
@@ -179,7 +170,10 @@ function FriendNotification({ item }: { item: FriendNotice }) {
           Понятно
         </Button>
       ) : (
-        <fieldset disabled={action.isPending} className="flex flex-wrap gap-2">
+        <fieldset
+          disabled={action.isPending}
+          className="grid grid-cols-2 gap-2 [&>button]:min-h-11"
+        >
           <Button size="small" onClick={() => action.mutate('accept')}>
             Принять
           </Button>
@@ -278,6 +272,8 @@ export function ReleaseNotificationsPanel({
   const pages = inbox.data?.pages ?? [];
   const groups = groupNotifications(pages.flatMap((page) => page.items));
   const notices = friends.data?.items ?? [];
+  const directory = useFriends(open && notices.length ? undefined : []);
+  const avatars = new Map(directory.data?.map((p) => [p.userId, p.avatarUrl]));
   const ids = notices.filter((item) => !item.read).map((item) => item.id);
   const friendRead = useFriendSettings();
   const releasesUnread = pages[0]?.unreadCount ?? 0;
@@ -410,7 +406,7 @@ export function ReleaseNotificationsPanel({
               <h3 className="mb-2 text-caption font-semibold text-text-secondary">Друзья</h3>
               <ul className="space-y-2">
                 {notices.map((item) => (
-                  <FriendNotification key={item.id} item={item} />
+                  <FriendNotification avatar={avatars.get(item.userId)} key={item.id} item={item} />
                 ))}
               </ul>
             </section>

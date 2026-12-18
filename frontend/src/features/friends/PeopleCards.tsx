@@ -2,8 +2,8 @@ import { Link } from 'react-router';
 import { createPublicProfilePath } from '@/app/router/routes';
 import { AdminHeart } from '@/entities/profile';
 import type { ProfileSearchResult } from '@/entities/profile/api/profileApi';
-import { ArrowRightIcon, ProfileIcon } from '@/shared';
-import { FriendActions } from './FriendActions';
+import { ArrowRightIcon } from '@/shared';
+import { FriendActions, FriendPresence } from './FriendActions';
 import type { Person } from './useFriends';
 
 export function PeopleCards({
@@ -15,19 +15,22 @@ export function PeopleCards({
 }) {
   const byHandle = new Map(actions?.map((row) => [row.handle, row]));
   return (
-    <ul className="grid gap-2 sm:grid-cols-2 sm:gap-3 xl:grid-cols-3">
+    <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-3 wide:gap-5">
       {profiles.map((profile) => {
         const person = byHandle.get(profile.handle);
         return (
           <li
             key={profile.handle}
-            className="flex min-w-0 flex-col justify-between gap-3 rounded-card border border-context-border bg-surface-elevated p-3 transition-colors hover:border-action/50 sm:p-4"
+            className="flex min-w-0 flex-col gap-4 rounded-card border border-context-border bg-linear-to-br from-watermark/10 via-surface/80 to-surface/90 p-3 transition-colors hover:border-action/50 sm:p-5"
           >
             <Link
               to={createPublicProfilePath(profile.handle)}
               className="group flex items-center gap-3 rounded-control focus-visible:outline-2 focus-visible:outline-action"
             >
-              <span className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-full bg-watermark/15 text-accent-text ring-1 ring-context-border sm:size-12">
+              <span
+                data-online={person?.online}
+                className="data-[online=true]:ring-2 data-[online=true]:ring-accent-text data-[online=true]:ring-offset-2 data-[online=true]:ring-offset-surface grid size-11 shrink-0 place-items-center overflow-hidden rounded-full bg-watermark/15 text-accent-text ring-1 ring-context-border sm:size-12"
+              >
                 {profile.avatarUrl ? (
                   <img
                     src={profile.avatarUrl}
@@ -36,7 +39,9 @@ export function PeopleCards({
                     className="size-full object-cover"
                   />
                 ) : (
-                  <ProfileIcon aria-hidden="true" className="size-5" />
+                  <span aria-hidden className="text-xl font-semibold">
+                    {Array.from(profile.displayName)[0]?.toUpperCase()}
+                  </span>
                 )}
               </span>
               <span className="min-w-0 flex-1">
@@ -48,10 +53,14 @@ export function PeopleCards({
                   @{profile.handle}
                 </span>
               </span>
-              <ArrowRightIcon
-                aria-hidden="true"
-                className="size-4 shrink-0 text-text-secondary group-hover:text-accent-text group-focus-visible:text-accent-text"
-              />
+              {person?.status === 'friends' ? (
+                <FriendPresence person={person} />
+              ) : (
+                <ArrowRightIcon
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-text-secondary group-hover:text-accent-text group-focus-visible:text-accent-text"
+                />
+              )}
             </Link>
             {person && <FriendActions key={person.userId + person.status} person={person} />}
           </li>

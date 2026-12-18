@@ -1,3 +1,4 @@
+import { NoticeSender } from '@/shared/ui/Notification';
 import { useLocation, useNavigate, Link } from 'react-router';
 import { Button, ConfirmDialog, Feedback, actionLink } from '@/shared';
 import {
@@ -40,9 +41,10 @@ export function WatchNotice({ item }: { item: WatchRequest }) {
     action.mutate(() => postRoom('/requests/' + item.id + '/' + choice));
   }
   return (
-    <section className="space-y-2 rounded-card bg-surface-elevated p-3 text-sm wrap-anywhere">
+    <section className="notice-card space-y-3">
+      <NoticeSender sender={item.sender} />
       <p>
-        <bdi>@{item.sender.handle}</bdi> хочет смотреть «<bdi>{item.title}</bdi>» вместе с вами.
+        Хочет смотреть «<bdi>{item.title}</bdi>» вместе с вами.
       </p>
       <p className="text-caption text-text-secondary">
         {item.existing
@@ -50,7 +52,7 @@ export function WatchNotice({ item }: { item: WatchRequest }) {
           : 'Создать комнату и отправить приглашение?'}{' '}
         До {new Date(item.expiresAt).toLocaleTimeString('ru')}.
       </p>
-      <fieldset disabled={action.isPending} className="flex flex-wrap gap-2">
+      <fieldset disabled={action.isPending} className="grid grid-cols-2 gap-2 [&>button]:min-h-11">
         <Button size="small" onClick={() => answer('approve')}>
           Разрешить
         </Button>
@@ -117,15 +119,11 @@ export function RoomLink({ authenticated }: { authenticated: boolean }) {
 export function RoomNotice({ item, onClose }: { item: Invitation; onClose: () => void }) {
   const { answer, pending, error } = useAnswer(item.id, item.invitationId, onClose);
   return (
-    <article className="space-y-2 rounded-control border border-context-border bg-surface p-3 text-sm wrap-anywhere">
-      <p>
-        <strong>
-          {item.sender.displayName} (@{item.sender.handle})
-        </strong>{' '}
-        приглашает смотреть вместе
-      </p>
+    <article className="notice-card space-y-3">
+      <NoticeSender sender={item.sender} />
+      <p>Приглашает смотреть вместе</p>
       <p className="text-text-secondary">{roomLabel(item)}</p>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 [&>button]:min-h-11 [&>button]:grow">
         <Button size="small" disabled={pending} onClick={() => answer(true)}>
           Присоединиться
         </Button>
@@ -189,7 +187,7 @@ export function ProfileInvite({ userId }: { userId: string }) {
     </div>
   ) : (
     <Link to="/search" className={actionLink.text}>
-      Смотреть вместе · выбрать фильм или серию
+      Выбрать фильм или сериал
     </Link>
   );
 }

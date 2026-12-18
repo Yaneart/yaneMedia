@@ -3,9 +3,32 @@ import { RequestWatch, ProfileInvite } from '@/features/rooms/RoomInvites';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { createPublicProfilePath } from '@/app/router/routes';
-import { Button, Feedback, MoreIcon, actionLink } from '@/shared';
-import { CheckIcon } from '@/shared/ui/Icons';
+import { Button, Feedback, MoreIcon, Popover, PlayIcon, MoonIcon, actionLink } from '@/shared';
+import { CheckIcon, DownIcon } from '@/shared/ui/Icons';
 import { useFriendAction, type Person } from './useFriends';
+
+export function FriendPresence({ person }: { person?: Person }) {
+  if (person?.status !== 'friends' || person.online === undefined) return null;
+  return (
+    <span
+      className={
+        'inline-flex shrink-0 items-center gap-1.5 rounded-full bg-watermark/10 px-2.5 py-1 text-caption font-medium whitespace-nowrap ' +
+        (person.online ? 'text-accent-text' : 'text-text-secondary')
+      }
+    >
+      {person.online ? (
+        <span aria-hidden className="flex h-4 items-center gap-0.5">
+          {[7, 14, 10, 5].map((h) => (
+            <span key={h} style={{ height: h }} className="w-0.5 rounded-full bg-current" />
+          ))}
+        </span>
+      ) : (
+        <MoonIcon aria-hidden className="size-4" />
+      )}
+      {person.online ? 'В сети' : 'Не в сети'}
+    </span>
+  );
+}
 
 export function FriendActions({
   person,
@@ -16,34 +39,11 @@ export function FriendActions({
 }) {
   const { userId, status, handle } = person;
   const mutation = useFriendAction(userId);
-  const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState<'remove' | 'block'>();
-  const close = () => {
-    setOpen(false);
-    setConfirm(undefined);
-  };
   const run = mutation.mutate;
   const isFriend = status === 'friends';
   return (
-    <div className="min-w-0 space-y-2">
-      {!SERVER_TORRENT_ENABLED && isFriend && (
-        <Link className={actionLink.text} to={'/profile?tab=friends&with=' + userId}>
-          Посмотреть вместе
-        </Link>
-      )}
-      {isFriend && person.online !== undefined && (
-        <span className="flex items-center gap-1.5 text-caption text-text-secondary">
-          <span
-            aria-hidden="true"
-            className={
-              person.online
-                ? 'size-2 rounded-full bg-success'
-                : 'size-2 rounded-full bg-text-secondary/50'
-            }
-          />
-          {person.online ? 'В сети' : 'Не в сети'}
-        </span>
-      )}
+    <div className="min-w-0 max-w-full space-y-3 lg:max-w-md">
       {isFriend && person.watching && (
         <>
           <p className="text-caption text-text-secondary [overflow-wrap:anywhere]">
@@ -57,8 +57,16 @@ export function FriendActions({
       <fieldset
         aria-label={`Дружба с @${handle}`}
         disabled={mutation.isPending}
-        className="flex min-w-0 flex-wrap items-center gap-2 disabled:opacity-60"
+        className="flex min-w-0 flex-wrap items-center gap-2 disabled:opacity-60 max-sm:[&>button]:min-h-11"
       >
+        {!SERVER_TORRENT_ENABLED && isFriend && (
+          <Link
+            className={actionLink.primary + ' grow max-sm:px-2'}
+            to={'/profile?tab=friends&with=' + userId}
+          >
+            <PlayIcon aria-hidden className="size-4" /> Посмотреть вместе
+          </Link>
+        )}
         {status === 'unavailable' && (
           <span className="text-sm text-text-secondary">Заявки недоступны</span>
         )}
@@ -87,64 +95,76 @@ export function FriendActions({
             Разблокировать
           </Button>
         ) : (
-          <Button
-            size="small"
-            variant={isFriend ? 'subtle' : 'ghost'}
-            iconOnly={!isFriend}
-            aria-label={isFriend ? undefined : `Действия с @${handle}`}
-            aria-expanded={open}
-            onClick={() => (open ? close() : setOpen(true))}
+          <Popover
+            triggerLabel={isFriend ? 'В друзьях' : 'Действия с @' + handle}
+            triggerSize={isFriend ? 'custom' : 'medium'}
+            triggerClassName={isFriend ? 'min-h-11 px-3 text-sm max-sm:px-2' : ''}
+            triggerVariant={isFriend ? 'subtle' : 'ghost'}
+            restoreFocusOnClose
+            focusPanelOnOpen
+            onOpenChange={() => setConfirm(undefined)}
+            trigger={
+              isFriend ? (
+                <>
+                  <CheckIcon aria-hidden className="hidden size-4 sm:block" />В друзьях
+                  <DownIcon aria-hidden className="size-4" />
+                </>
+              ) : (
+                <MoreIcon aria-hidden className="size-5" />
+              )
+            }
+            panelClassName="grid w-64 max-w-[calc(100vw-2rem)] max-h-[80dvh] overflow-y-auto gap-1 rounded-overlay bg-popover p-2 social-enter [&_button]:min-h-11 [&_button]:hover:bg-watermark/10 [&_a]:hover:bg-watermark/10"
           >
-            {isFriend && (
+            {(close) => (
               <>
-                <CheckIcon aria-hidden="true" className="size-4" />В друзьях
+                {confirm ? (
+                  <>
+                    <p className="p-2 text-sm text-text-secondary wrap-anywhere">
+                      {confirm === 'remove'
+                        ? `Удалить @${handle} из друзей?`
+                        : `Заблокировать @${handle}? Дружба и заявки будут отменены.`}
+                    </p>
+                    <Button
+                      size="small"
+                      variant="danger"
+                      className="text-error!"
+                      onClick={() => {
+                        run(confirm);
+                        close();
+                      }}
+                    >
+                      Подтвердить
+                    </Button>
+                    <Button size="small" variant="text" autoFocus onClick={close}>
+                      Отмена
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    {!SERVER_TORRENT_ENABLED && isFriend && <ProfileInvite userId={userId} />}
+                    {!inProfile && (
+                      <Link className={actionLink.text} to={createPublicProfilePath(handle)}>
+                        Открыть профиль
+                      </Link>
+                    )}
+                    {isFriend && (
+                      <Button size="small" variant="text" onClick={() => setConfirm('remove')}>
+                        Удалить из друзей
+                      </Button>
+                    )}
+                    <Button
+                      size="small"
+                      className="text-error!"
+                      variant="danger"
+                      onClick={() => setConfirm('block')}
+                    >
+                      Заблокировать
+                    </Button>
+                  </>
+                )}
               </>
             )}
-            <MoreIcon aria-hidden="true" className="size-4" />
-          </Button>
-        )}
-        {open && (
-          <div className="grid w-full gap-1 rounded-control border border-context-border bg-surface p-2">
-            {confirm ? (
-              <>
-                <p className="max-w-60 text-sm text-text-secondary wrap-anywhere">
-                  {confirm === 'remove'
-                    ? `Удалить @${handle} из друзей?`
-                    : `Заблокировать @${handle}? Дружба и заявки будут отменены.`}
-                </p>
-                <Button
-                  size="small"
-                  variant="subtle"
-                  onClick={() => {
-                    run(confirm);
-                    close();
-                  }}
-                >
-                  Подтвердить
-                </Button>
-                <Button size="small" variant="text" onClick={close}>
-                  Отмена
-                </Button>
-              </>
-            ) : (
-              <>
-                {!SERVER_TORRENT_ENABLED && isFriend && <ProfileInvite userId={userId} />}
-                {!inProfile && (
-                  <Link className={actionLink.text} to={createPublicProfilePath(handle)}>
-                    Открыть профиль
-                  </Link>
-                )}
-                {isFriend && (
-                  <Button size="small" variant="text" onClick={() => setConfirm('remove')}>
-                    Удалить из друзей
-                  </Button>
-                )}
-                <Button size="small" variant="danger" onClick={() => setConfirm('block')}>
-                  Заблокировать
-                </Button>
-              </>
-            )}
-          </div>
+          </Popover>
         )}
       </fieldset>
       {mutation.isError && (
