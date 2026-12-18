@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { alias } from 'drizzle-orm/pg-core';
 import { revokeUserSessions } from '../auth/auth.repository';
 import { DatabaseService } from '../database/database.service';
-import { createInitialHandle } from '../users/handle';
+import { createModerationHandle } from '../users/handle';
 import { users } from '../users/entities/user.entity';
 import { remainingIdentityChanges } from '../users/profile-identity';
 import { profileSearch } from '../users/profile-search';
@@ -240,7 +240,7 @@ export class ModerationWorkspaceRepository {
       const replacement = {
         avatar: { avatarAssetId: null },
         bio: { bio: '' },
-        handle: { handle: createInitialHandle(randomUUID()) },
+        handle: { handle: createModerationHandle(randomUUID()) },
         displayName: { displayName: 'Пользователь' },
       }[input.field];
       if (

@@ -57,14 +57,14 @@ export function FriendActions({
       <fieldset
         aria-label={`Дружба с @${handle}`}
         disabled={mutation.isPending}
-        className="flex min-w-0 flex-wrap items-center gap-2 disabled:opacity-60 max-sm:[&>button]:min-h-11"
+        className={`flex min-w-0 flex-wrap items-center gap-2 disabled:opacity-60 max-sm:[&>button]:min-h-11 ${inProfile ? '' : '[&>button]:min-h-11 [&>button]:flex-1 [&>button]:px-2'}`}
       >
         {!SERVER_TORRENT_ENABLED && isFriend && (
           <Link
             className={actionLink.primary + ' grow max-sm:px-2'}
             to={'/profile?tab=friends&with=' + userId}
           >
-            <PlayIcon aria-hidden className="size-4" /> Посмотреть вместе
+            <PlayIcon aria-hidden className="size-4" /> Смотреть вместе
           </Link>
         )}
         {status === 'unavailable' && (
@@ -96,15 +96,15 @@ export function FriendActions({
           </Button>
         ) : (
           <Popover
-            triggerLabel={isFriend ? 'В друзьях' : 'Действия с @' + handle}
-            triggerSize={isFriend ? 'custom' : 'medium'}
-            triggerClassName={isFriend ? 'min-h-11 px-3 text-sm max-sm:px-2' : ''}
-            triggerVariant={isFriend ? 'subtle' : 'ghost'}
+            triggerLabel={inProfile && isFriend ? 'В друзьях' : 'Действия с @' + handle}
+            triggerSize={inProfile && isFriend ? 'custom' : 'medium'}
+            triggerClassName={inProfile && isFriend ? 'min-h-11 px-3 text-sm max-sm:px-2' : ''}
+            triggerVariant="subtle"
             restoreFocusOnClose
             focusPanelOnOpen
             onOpenChange={() => setConfirm(undefined)}
             trigger={
-              isFriend ? (
+              inProfile && isFriend ? (
                 <>
                   <CheckIcon aria-hidden className="hidden size-4 sm:block" />В друзьях
                   <DownIcon aria-hidden className="size-4" />

@@ -848,10 +848,10 @@
 
 @layer components {
   .notice-card {
-    @apply rounded-card border border-context-border bg-watermark/10 p-3 text-sm wrap-anywhere transition-colors;
+    @apply rounded-card border border-context-border bg-surface-elevated p-4 text-sm wrap-anywhere transition-colors;
   }
 
   .notice-card[data-read='true'] {
-    @apply border-border bg-surface/65;
+    @apply border-border;
   }
 }

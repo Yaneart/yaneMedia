@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
 import { type NewUser, type User, users } from './entities/user.entity';
-import { createInitialHandle, normalizeHandle } from './handle';
+import { withInitialHandle, normalizeHandle } from './handle';
 
 export type CreateUser = Omit<NewUser, 'handle' | 'id'> & {
   email: string;
@@ -18,16 +18,20 @@ export class UsersRepository {
 
   async create(data: CreateUser): Promise<User> {
     const id = data.id ?? randomUUID();
-    const [user] = await this.databaseService.db
-      .insert(users)
-      .values({
-        ...data,
-        id,
-        handle: data.handle ? normalizeHandle(data.handle) : createInitialHandle(id),
-        email: data.email.trim().toLowerCase(),
-      })
-      .returning();
+    const insert = async (handle: string) =>
+      this.databaseService.db
+        .insert(users)
+        .values({
+          ...data,
+          id,
+          handle,
+          email: data.email.trim().toLowerCase(),
+        })
+        .returning();
 
+    const [user] = data.handle
+      ? await insert(normalizeHandle(data.handle))
+      : await withInitialHandle(id, insert);
     if (!user) {
       throw new Error('Не удалось создать пользователя');
     }

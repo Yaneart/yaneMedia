@@ -30,6 +30,7 @@ import { WatchTargetContext, WatchingContext } from '@/features/friends/Watching
 import { useFriendInbox, useFriendsLive } from '@/features/friends/useFriends';
 import { ReleaseNotificationBell } from '@/features/release-notifications/ReleaseNotificationBell';
 import { ReleaseNotificationsPanel } from '@/features/release-notifications/ReleaseNotificationsPanel';
+import { useCommentReplies } from '@/features/release-notifications/useCommentReplies';
 import { useReleaseInbox } from '@/features/release-notifications/useReleaseInbox';
 import { kidsFeedQuery } from '@/pages/kids/kidsApi';
 import { useKidsTransition } from '@/pages/kids/useKidsTransition';
@@ -66,6 +67,8 @@ export function AppShell() {
   const { state: auth } = useAuth();
   const accountKey = auth.status === 'authenticated' ? getAuthAccountKey(auth.user) : '';
   const inbox = useReleaseInbox(accountKey);
+  const replies = useCommentReplies(accountKey);
+  const replyCount = replies.inbox.data?.count ?? 0;
   const friends = useFriendInbox();
   const [watching, setWatching] = useState<string>();
   const [target, setTarget] = useState<string>();
@@ -94,14 +97,16 @@ export function AppShell() {
   const bellProps = {
     count:
       (firstInboxPage?.unreadCount ?? 0) +
+      replyCount +
       unreadFriends.length +
       invitations.length +
       requests.length,
     latestId:
-      latestDelivery || unreadFriends.length || invitations.length || requests.length
+      latestDelivery || replyCount || unreadFriends.length || invitations.length || requests.length
         ? [
             latestDelivery?.id,
             latestDelivery?.createdAt,
+            replies.inbox.data?.items[0]?.commentId,
             unreadFriends[0]?.id,
             invitations[0]?.invitationId,
             requests[0]?.id,
@@ -111,6 +116,7 @@ export function AppShell() {
     onClick: () => {
       setNotificationsAccount(accountKey);
       if (!SERVER_TORRENT_ENABLED && rooms.isStale) void rooms.refetch();
+      void replies.inbox.refetch();
       if (friends.isStale) void friends.refetch();
       if (inbox.isStale) void inbox.refetch();
     },
@@ -157,6 +163,7 @@ export function AppShell() {
         <ReleaseNotificationsPanel
           key={accountKey}
           inbox={inbox}
+          replies={replies}
           friends={friends}
           open={notificationsOpen}
           onClose={() => setNotificationsAccount('')}

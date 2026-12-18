@@ -39,7 +39,7 @@ export function SearchPage() {
     if (!restoreTabFocus.current) return;
     restoreTabFocus.current = false;
     pageRef.current
-      ?.querySelector<HTMLElement>('header nav a[aria-current="page"]')
+      ?.querySelector<HTMLElement>('header nav:not([inert] *) a[aria-current="page"]')
       ?.focus({ preventScroll: true });
   }, [showPeople]);
 
@@ -50,7 +50,7 @@ export function SearchPage() {
         aria-label="Разделы поиска"
         className={`gap-1 rounded-full border border-context-border bg-surface-elevated ${
           desktop
-            ? 'visible relative z-20 ml-auto hidden shrink-0 p-px lg:flex'
+            ? 'relative z-20 ml-auto hidden shrink-0 p-px lg:flex'
             : 'flex p-1 sm:w-fit lg:hidden'
         }`}
       >

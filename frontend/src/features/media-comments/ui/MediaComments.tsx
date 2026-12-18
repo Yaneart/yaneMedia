@@ -6,7 +6,8 @@ import {
   useQueryClient,
   type InfiniteData,
 } from '@tanstack/react-query';
-import { useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useLocation } from 'react-router';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import {
@@ -130,12 +131,12 @@ function CommentCard({
 
   return (
     <article
-      id={`media-comment-${comment.commentId}`}
+      id={comment.commentId}
       tabIndex={-1}
       className={
         isReply
-          ? 'rounded-control border border-context-border/80 bg-surface/40 p-4 outline-none focus-visible:ring-2 focus-visible:ring-action/20'
-          : 'rounded-card border border-context-border/80 bg-surface/40 p-4 outline-none focus-visible:ring-2 focus-visible:ring-action/20 sm:p-5'
+          ? 'rounded-control border border-context-border/80 bg-surface/40 p-4 outline-none target:ring-2 target:ring-accent-text focus-visible:ring-2 focus-visible:ring-action/20'
+          : 'rounded-card border border-context-border/80 bg-surface/40 p-4 outline-none target:ring-2 target:ring-accent-text focus-visible:ring-2 focus-visible:ring-action/20 sm:p-5'
       }
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -280,6 +281,36 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
     enabled: authState.status === 'authenticated',
   });
   const pages = query.data?.pages;
+  const location = useLocation();
+  const refreshed = useRef<string | null>(null);
+  const focused = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      !active ||
+      !/^#media_comment_[a-f0-9-]{36}$/.test(location.hash) ||
+      focused.current === location.key ||
+      !pages ||
+      query.isFetching
+    )
+      return;
+    const target = document.getElementById(location.hash.slice(1));
+    if (!target && query.hasNextPage && !query.isError) {
+      void query.fetchNextPage();
+      return;
+    }
+    // A fresh cache can still predate an answer received on this page.
+    if (!target && !query.isError && refreshed.current !== location.key) {
+      refreshed.current = location.key;
+      void query.refetch();
+      return;
+    }
+    focused.current = location.key;
+    if (!target)
+      setCommentNotice(query.isError ? 'Не удалось загрузить ответ.' : 'Ответ больше недоступен.');
+    const element = target ?? document.getElementById('media-community-comments-tab');
+    element?.focus({ preventScroll: true });
+    element?.scrollIntoView({ block: 'center' });
+  }, [active, location, pages, query]);
   const { comments, roots, repliesByRoot } = useMemo(() => {
     const comments = mergeMediaComments(pages ?? []);
     const ids = new Set(comments.map((comment) => comment.commentId));
@@ -370,9 +401,7 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
       append(comment);
       setBody('');
       setValidationError(null);
-      requestAnimationFrame(() =>
-        document.getElementById(`media-comment-${comment.commentId}`)?.focus(),
-      );
+      requestAnimationFrame(() => document.getElementById(comment.commentId)?.focus());
     },
     onError: (error) => {
       if (error instanceof ApiClientError && error.status === 401) setGuest();

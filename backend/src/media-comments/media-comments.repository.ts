@@ -1,11 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq, gt, isNull, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+import { userBlocks } from '../friends/friendship.entity';
+import { desc, notExists, and, asc, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import { requirePostingAllowed } from '../users/posting-restriction';
 import { DatabaseService } from '../database/database.service';
 import { mediaWorks } from '../media/registry/media-registry.schema';
 import { users, type User } from '../users/entities/user.entity';
 import type { MediaCommentBoundary } from './media-comment-cursor.service';
-import { mediaComments, type MediaComment } from './entities/media-comment.entity';
+import { commentReplies, mediaComments, type MediaComment } from './entities/media-comment.entity';
 
 export type MediaCommentAuthor = Pick<
   User,
@@ -67,9 +69,11 @@ export class MediaCommentsRepository {
       if (!media) return undefined;
 
       let parentCommentId: string | null = null;
+      let recipientId: string | null = null;
       if (requestedParentId) {
         const [parent] = await transaction
           .select({
+            userId: mediaComments.userId,
             commentId: mediaComments.commentId,
             parentCommentId: mediaComments.parentCommentId,
           })
@@ -85,6 +89,7 @@ export class MediaCommentsRepository {
           .limit(1)
           .for('update');
         if (!parent) return undefined;
+        recipientId = parent.userId;
         parentCommentId = parent.parentCommentId ?? parent.commentId;
       }
 
@@ -94,8 +99,80 @@ export class MediaCommentsRepository {
         .values({ mediaRef, parentCommentId, userId, body, createdAt: now, updatedAt: now })
         .returning();
       if (!comment) throw new Error('Media comment was not returned after creation');
+      if (requestedParentId && recipientId && recipientId !== userId) {
+        const blocked = await transaction
+          .select()
+          .from(userBlocks)
+          .where(blockedPair(userId, recipientId))
+          .limit(1);
+        if (!blocked.length)
+          await transaction
+            .insert(commentReplies)
+            .values({ commentId: comment.commentId, targetId: requestedParentId, recipientId });
+      }
       return comment;
     });
+  }
+
+  async replies(userId: string) {
+    const db = this.databaseService.db;
+    const target = alias(mediaComments, 'target');
+    const root = alias(mediaComments, 'root');
+    const rows = await db
+      .select({
+        commentId: mediaComments.commentId,
+        createdAt: mediaComments.createdAt,
+        preview: sql<string>`left(${mediaComments.body}, 160)`,
+        slug: mediaWorks.slug,
+        handle: users.handle,
+        displayName: users.displayName,
+        avatarAssetId: users.avatarAssetId,
+        total: sql<number>`count(*) over()::int`,
+      })
+      .from(commentReplies)
+      .innerJoin(mediaComments, eq(mediaComments.commentId, commentReplies.commentId))
+      .innerJoin(target, eq(target.commentId, commentReplies.targetId))
+      .innerJoin(root, eq(root.commentId, mediaComments.parentCommentId))
+      .innerJoin(mediaWorks, eq(mediaWorks.mediaRef, mediaComments.mediaRef))
+      .innerJoin(users, eq(users.id, mediaComments.userId))
+      .where(
+        and(
+          eq(commentReplies.recipientId, userId),
+          eq(target.userId, userId),
+          isNull(mediaWorks.redirectMediaRef),
+          ...[mediaComments, target, root].map((c) =>
+            and(isNull(c.deletedAt), eq(c.publicationState, 'published')),
+          ),
+          notExists(db.select().from(userBlocks).where(blockedPair(users.id, userId))),
+        ),
+      )
+      .orderBy(desc(mediaComments.createdAt), desc(mediaComments.commentId))
+      .limit(50);
+    return {
+      count: rows[0]?.total ?? 0,
+      items: rows.map(
+        ({ avatarAssetId, commentId, createdAt, preview, slug, handle, displayName }) => ({
+          commentId,
+          createdAt,
+          preview,
+          slug,
+          handle,
+          displayName,
+          avatarUrl: avatarAssetId ? `/api/v1/profile-assets/avatar_${avatarAssetId}.webp` : null,
+        }),
+      ),
+    };
+  }
+
+  async readReplies(userId: string, commentId?: string) {
+    await this.databaseService.db
+      .delete(commentReplies)
+      .where(
+        and(
+          eq(commentReplies.recipientId, userId),
+          commentId ? eq(commentReplies.commentId, commentId) : undefined,
+        ),
+      );
   }
 
   async findById(commentId: string): Promise<MediaComment | undefined> {
@@ -211,4 +288,11 @@ export class MediaCommentsRepository {
       .orderBy(asc(mediaComments.createdAt), asc(mediaComments.commentId))
       .limit(limit);
   }
+}
+
+function blockedPair(sender: string | typeof users.id, recipient: string) {
+  return or(
+    and(eq(userBlocks.blockerId, sender), eq(userBlocks.blockedId, recipient)),
+    and(eq(userBlocks.blockerId, recipient), eq(userBlocks.blockedId, sender)),
+  );
 }

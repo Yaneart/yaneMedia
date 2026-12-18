@@ -32,67 +32,82 @@ export function SearchHeader({
         <YaneMark className="absolute -top-20 -right-12 hidden size-80 rotate-12 text-watermark opacity-watermark sm:block" />
       </div>
 
-      {/* Keep the catalog layout as the sizing reference for both tabs, including wrapped text. */}
-      <div className={catalog ? layoutClass : `${layoutClass} invisible`}>
-        <div inert={!catalog}>
-          <p className="mb-1 text-xs font-semibold tracking-[0.14em] text-accent-text uppercase sm:mb-2 sm:text-caption">
-            Поиск по каталогу
-          </p>
-          <h1
-            data-page-heading={catalog ? true : undefined}
-            tabIndex={catalog ? -1 : undefined}
-            className={headingClass}
+      <div className={layoutClass}>
+        <div className="grid">
+          <div
+            inert={!catalog}
+            className={catalog ? '[grid-area:1/1]' : '[grid-area:1/1] invisible'}
           >
-            Что будем смотреть?
-          </h1>
-          <p className="mt-1 max-w-md text-sm text-text-secondary sm:mt-2 sm:text-body">
-            Фильмы, сериалы и аниме — в одном поиске.
-          </p>
-        </div>
-
-        <div className="min-w-0">
-          <div inert={!catalog}>
-            <SearchInput
-              data-page-search={catalog ? true : undefined}
-              aria-label="Название произведения"
-              value={catalog?.value ?? ''}
-              maxLength={maximumMediaSearchQueryLength}
-              placeholder="Введите название"
-              className="max-sm:text-base wide:min-h-12"
-              onQueryChange={(value) => catalog?.onQueryChange(value)}
-            />
+            <p className="mb-1 text-xs font-semibold tracking-[0.14em] text-accent-text uppercase sm:mb-2 sm:text-caption">
+              Поиск по каталогу
+            </p>
+            <h1
+              data-page-heading={catalog ? true : undefined}
+              tabIndex={catalog ? -1 : undefined}
+              className={headingClass}
+            >
+              Что будем смотреть?
+            </h1>
+            <p className="mt-1 max-w-md text-sm text-text-secondary sm:mt-2 sm:text-body">
+              Фильмы, сериалы и аниме — в одном поиске.
+            </p>
           </div>
 
-          <div className="mt-2 flex items-end gap-2 sm:mt-3">
-            <div inert={!catalog} className="flex min-w-0 flex-wrap items-center gap-1 sm:gap-2">
-              <span className="text-xs text-text-secondary sm:text-caption">Попробуйте:</span>
-              <div className="flex flex-wrap items-center gap-1 sm:gap-2">
-                {searchSuggestions.map((suggestion) => (
-                  <Button
-                    key={suggestion}
-                    variant="ghost"
-                    size="small"
-                    className="rounded-full bg-watermark/10 whitespace-nowrap text-text-primary hover:bg-watermark/20 max-sm:px-1.5 max-sm:text-xs lg:max-2xl:px-2"
-                    onClick={() => catalog?.onSuggestion(suggestion)}
-                  >
-                    {suggestion}
-                  </Button>
-                ))}
-              </div>
+          {peopleField && (
+            <div className="[grid-area:1/1]">
+              <p className="mb-1 text-xs font-semibold tracking-[0.14em] text-accent-text uppercase sm:mb-2 sm:text-caption">
+                Поиск людей
+              </p>
+              <h1 data-page-heading tabIndex={-1} className={headingClass}>
+                Кого ищем?
+              </h1>
+              <p className="mt-1 text-sm text-text-secondary sm:mt-2 sm:text-body">
+                Найдите друзей для совместного просмотра.
+              </p>
             </div>
-            {tabs}
+          )}
+        </div>
+        <div className="grid min-w-0 items-start">
+          <div
+            inert={!catalog}
+            className={catalog ? 'min-w-0 [grid-area:1/1]' : 'min-w-0 [grid-area:1/1] invisible'}
+          >
+            <div>
+              <SearchInput
+                data-page-search={catalog ? true : undefined}
+                aria-label="Название произведения"
+                value={catalog?.value ?? ''}
+                maxLength={maximumMediaSearchQueryLength}
+                placeholder="Введите название"
+                className="max-sm:text-base wide:min-h-12"
+                onQueryChange={(value) => catalog?.onQueryChange(value)}
+              />
+            </div>
+
+            <div className="mt-2 flex items-end gap-2 sm:mt-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-1 sm:gap-2">
+                <span className="text-xs text-text-secondary sm:text-caption">Попробуйте:</span>
+                <div className="flex flex-wrap items-center gap-1 sm:gap-2">
+                  {searchSuggestions.map((suggestion) => (
+                    <Button
+                      key={suggestion}
+                      variant="ghost"
+                      size="small"
+                      className="rounded-full bg-watermark/10 whitespace-nowrap text-text-primary hover:bg-watermark/20 max-sm:px-1.5 max-sm:text-xs lg:max-2xl:px-2"
+                      onClick={() => catalog?.onSuggestion(suggestion)}
+                    >
+                      {suggestion}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+              {tabs}
+            </div>
           </div>
+
+          {peopleField && <div className="min-w-0 [grid-area:1/1]">{peopleField}</div>}
         </div>
       </div>
-
-      {peopleField && (
-        <div className={`${layoutClass} content-center`}>
-          <h1 data-page-heading tabIndex={-1} className={headingClass}>
-            Поиск людей
-          </h1>
-          <div className="min-w-0">{peopleField}</div>
-        </div>
-      )}
     </header>
   );
 }

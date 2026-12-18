@@ -12,7 +12,7 @@ import {
   NewEmailVerificationToken,
 } from './entities/email-verification-token.entity';
 import { NewPasswordResetToken, passwordResetTokens } from './entities/password-reset-token.entity';
-import { createInitialHandle } from '../users/handle';
+import { withInitialHandle } from '../users/handle';
 import { isUniqueViolation } from '../database/is-unique-violation';
 
 @Injectable()
@@ -22,17 +22,19 @@ export class AuthRepository {
 
   async findOrCreateTelegramUser(subject: string, displayName: string): Promise<User> {
     const id = randomUUID();
-    const [created] = await this.databaseService.db
-      .insert(users)
-      .values({
-        id,
-        handle: createInitialHandle(id),
-        displayName,
-        telegramSubject: subject,
-        registeredWithTelegram: true,
-      })
-      .onConflictDoNothing({ target: users.telegramSubject })
-      .returning();
+    const [created] = await withInitialHandle(id, async (handle) =>
+      this.databaseService.db
+        .insert(users)
+        .values({
+          id,
+          handle,
+          displayName,
+          telegramSubject: subject,
+          registeredWithTelegram: true,
+        })
+        .onConflictDoNothing({ target: users.telegramSubject })
+        .returning(),
+    );
     if (created) return created;
     const [existing] = await this.databaseService.db
       .select()

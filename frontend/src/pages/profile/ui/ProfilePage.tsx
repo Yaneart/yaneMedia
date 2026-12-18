@@ -215,7 +215,7 @@ function PrivateProfileView({
   return (
     <AccountSurface>
       <ProfileHeader
-        navigation={tabs}
+        navigation={!editing && tabs}
         compact={editing}
         profile={profile}
         initial={getProfileInitial(profile.displayName, profile.handle)}

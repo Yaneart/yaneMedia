@@ -80,6 +80,32 @@ export class MediaCommentsController {
 export class MediaCommentActionsController {
   constructor(private readonly commentsService: MediaCommentsService) {}
 
+  @Get('notifications/replies')
+  @NoStore()
+  @UseGuards(SessionGuard)
+  replies(@CurrentUser() user: AuthenticatedUser) {
+    return this.commentsService.replies(user.id);
+  }
+
+  @Post('notifications/replies/read')
+  @HttpCode(204)
+  @NoStore()
+  @UseGuards(SessionGuard, CsrfGuard)
+  readAll(@CurrentUser() user: AuthenticatedUser) {
+    return this.commentsService.readReplies(user.id);
+  }
+
+  @Post('notifications/replies/:commentId/read')
+  @HttpCode(204)
+  @NoStore()
+  @UseGuards(SessionGuard, CsrfGuard)
+  readReply(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param(strictValidation) { commentId }: MediaCommentIdDto,
+  ) {
+    return this.commentsService.readReplies(user.id, commentId);
+  }
+
   @Patch(':commentId')
   @NoStore()
   @Throttle({ default: SOCIAL_RATE_LIMITS.commentWrite })

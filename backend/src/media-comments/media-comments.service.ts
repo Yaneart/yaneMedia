@@ -27,6 +27,13 @@ export class MediaCommentsService {
     private readonly cursorService: MediaCommentCursorService,
   ) {}
 
+  replies(userId: string) {
+    return this.repository.replies(userId);
+  }
+  readReplies(userId: string, commentId?: string) {
+    return this.repository.readReplies(userId, commentId);
+  }
+
   async list(
     mediaRef: string,
     query: MediaCommentListQueryDto,

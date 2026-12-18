@@ -61,3 +61,19 @@ export const mediaComments = pgTable(
 );
 
 export type MediaComment = typeof mediaComments.$inferSelect;
+
+export const commentReplies = pgTable(
+  'comment_reply_notifications',
+  {
+    commentId: varchar('comment_id', { length: 50 })
+      .primaryKey()
+      .references(() => mediaComments.commentId, { onDelete: 'cascade' }),
+    targetId: varchar('target_id', { length: 50 })
+      .notNull()
+      .references(() => mediaComments.commentId, { onDelete: 'cascade' }),
+    recipientId: uuid('recipient_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+  },
+  (t) => [index('comment_reply_recipient').on(t.recipientId)],
+);

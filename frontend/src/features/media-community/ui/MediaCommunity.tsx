@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useLocation } from 'react-router';
+import { useEffect, useState } from 'react';
 
 import type { MediaSummary } from '@/entities/media';
 import { MediaComments } from '@/features/media-comments';
@@ -11,6 +12,10 @@ type CommunityTab = 'comments' | 'reviews';
 export function MediaCommunity({ media }: { media: MediaSummary }) {
   const [tab, setTab] = useState<CommunityTab>('comments');
   const [reviewsVisited, setReviewsVisited] = useState(false);
+  const location = useLocation();
+  useEffect(() => {
+    if (location.hash.startsWith('#media_comment_')) setTab('comments');
+  }, [location]);
   const selectTab = (next: CommunityTab) => {
     if (next === 'reviews') setReviewsVisited(true);
     setTab(next);

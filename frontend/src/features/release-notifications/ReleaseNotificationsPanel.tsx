@@ -5,7 +5,9 @@ import { useRooms } from '@/features/rooms/useRooms';
 import { useMutation } from '@tanstack/react-query';
 import BellIcon from '@mingcute/react/core-regular/notification';
 import { type MouseEvent, useEffect, useId, useRef, useState } from 'react';
-import { createPath, useLocation, useNavigate } from 'react-router';
+import type { useCommentReplies } from './useCommentReplies';
+import { mapAvatarUrl } from '@/entities/profile/api/profileApi';
+import { Link, createPath, useLocation, useNavigate } from 'react-router';
 import {
   useFriends,
   useFriendAction,
@@ -193,10 +195,12 @@ function FriendNotification({ item, avatar }: { item: FriendNotice; avatar?: str
 
 export function ReleaseNotificationsPanel({
   inbox,
+  replies,
   friends,
   open,
   onClose,
 }: {
+  replies: ReturnType<typeof useCommentReplies>;
   inbox: ReturnType<typeof useReleaseInbox>;
   friends: ReturnType<typeof useFriendInbox>;
   open: boolean;
@@ -280,8 +284,14 @@ export function ReleaseNotificationsPanel({
   const rooms = useRooms();
   const requests = rooms.data?.requests ?? [];
   const invitations = rooms.data?.invitations ?? [];
-  const unread = releasesUnread + ids.length + invitations.length + requests.length;
-  const busy = friendRead.isPending || read.isPending || clear.isPending || undo.isPending;
+  const replyCount = replies.inbox.data?.count ?? 0;
+  const unread = replyCount + releasesUnread + ids.length + invitations.length + requests.length;
+  const busy =
+    replies.read.isPending ||
+    friendRead.isPending ||
+    read.isPending ||
+    clear.isPending ||
+    undo.isPending;
   const runAction = (action: () => void) => {
     setError('');
     heading.current?.focus();
@@ -309,7 +319,7 @@ export function ReleaseNotificationsPanel({
         if (backdropPressed.current && event.target === event.currentTarget) onClose();
         backdropPressed.current = false;
       }}
-      className="release-notifications-panel fixed inset-auto right-0 bottom-0 m-0 h-[min(85dvh,48rem)] max-h-none w-full max-w-none overflow-hidden rounded-t-overlay border border-border bg-popover text-text-primary shadow-overlay lg:top-0 lg:h-dvh lg:w-112 lg:rounded-none lg:rounded-l-overlay"
+      className="release-notifications-panel fixed inset-auto right-0 bottom-0 m-0 h-[min(85dvh,48rem)] max-h-none w-full max-w-none overflow-hidden rounded-t-overlay border border-border bg-background text-text-primary shadow-overlay lg:top-0 lg:h-dvh lg:w-112 lg:rounded-none lg:rounded-l-overlay"
     >
       <div
         aria-hidden="true"
@@ -345,9 +355,10 @@ export function ReleaseNotificationsPanel({
               variant="ghost"
               aria-label="Отметить все прочитанными"
               title="Отметить все прочитанными"
-              disabled={(!releasesUnread && !ids.length) || busy}
+              disabled={(!replyCount && !releasesUnread && !ids.length) || busy}
               onClick={() =>
                 runAction(() => {
+                  if (replyCount) replies.read.mutate(undefined);
                   if (releasesUnread) read.mutate(undefined);
                   if (ids.length) friendRead.mutate({ ids });
                 })
@@ -411,6 +422,46 @@ export function ReleaseNotificationsPanel({
               </ul>
             </section>
           )}
+          {(replies.inbox.isError || replies.read.isError) && (
+            <Feedback tone="error">Не удалось обновить уведомления об ответах.</Feedback>
+          )}
+          {replyCount > 0 && (
+            <section>
+              <h3 className="mb-2 text-caption font-semibold text-text-secondary">
+                Ответы на комментарии · {replyCount}
+              </h3>
+              <ul className="space-y-2">
+                {replies.inbox.data?.items.map((item) => {
+                  const path = '/media/' + encodeURIComponent(item.slug) + '#' + item.commentId;
+                  return (
+                    <li key={item.commentId}>
+                      <Link
+                        className="notice-card block space-y-2 hover:border-watermark/50 focus-visible:outline-2 focus-visible:outline-action"
+                        to={path}
+                        onClick={(event) => {
+                          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
+                            return;
+                          event.preventDefault();
+                          destination.current = path;
+                          replies.read.mutate(item.commentId);
+                          onClose();
+                        }}
+                      >
+                        <NoticeSender
+                          sender={{ ...item, avatarUrl: mapAvatarUrl(item.avatarUrl) }}
+                          time={<NoticeTime date={item.createdAt} read={false} />}
+                        />
+                        <p className="line-clamp-3 text-text-primary">{item.preview}</p>
+                        <span className="block text-caption font-semibold text-accent-text">
+                          Перейти к ответу →
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
           {inbox.isPending && (
             <div aria-busy="true" aria-label="Загружаем уведомления" className="space-y-2">
               {[1, 2, 3].map((key) => (
@@ -430,7 +481,9 @@ export function ReleaseNotificationsPanel({
               Не удалось загрузить уведомления.
             </Feedback>
           )}
-          {!friends.isPending &&
+          {replies.inbox.isSuccess &&
+            !replyCount &&
+            !friends.isPending &&
             !friends.isError &&
             !notices.length &&
             !requests.length &&

@@ -35,7 +35,7 @@ export function PeopleSearch({ tabs }: { tabs: ReactNode }) {
             {...search}
             placeholder="Имя или @адрес"
             inputClassName="max-sm:text-base wide:min-h-12"
-            hintClassName="lg:pr-56 lg:leading-snug"
+            actions={tabs}
           />
         }
       />
