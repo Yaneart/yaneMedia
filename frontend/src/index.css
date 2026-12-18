@@ -510,10 +510,6 @@
   flex: 1 1 12rem;
 }
 
-.media-player-loading {
-  min-height: 40px;
-}
-
 .media-info-watch {
   display: grid;
   grid-template-columns: 5.5rem minmax(0, 1fr);

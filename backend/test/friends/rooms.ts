@@ -61,6 +61,28 @@ export function roomTests(
     if (room) await request(a, room + '/end', {});
   });
 
+  it('requires the current room to be confirmed before switching', async () => {
+    await create();
+    const ticket = await invite(b);
+    const own = (await (await request(b, '', movie)).json()) as { id: string };
+    try {
+      await post(b, 'join', ticket, 409);
+      await post(b, 'join', { ...ticket, replaceRoomId: room.slice(1) }, 409);
+      await post(b, 'join', { invitationId: b.id, replaceRoomId: own.id }, 404);
+      expect((await request(b, '/' + own.id + '/reconnect', {})).status).toBe(200);
+      await post(b, 'join', { ...ticket, replaceRoomId: own.id });
+      expect((await request(b, '/' + own.id + '/reconnect', {})).status).toBe(404);
+      expect((await request(b, '', movie)).status).toBe(409);
+      const next = await request(b, '', { ...movie, replaceRoomId: room.slice(1) });
+      expect(next.status).toBe(201);
+      const { id } = (await next.json()) as { id: string };
+      await request(b, '/' + id + '/leave', {});
+      await post(b, 'reconnect', {}, 404);
+    } finally {
+      await request(b, '/' + own.id + '/leave', {});
+    }
+  });
+
   it('shares a unique watchlist only for the lifetime of an accepted friendship', async () => {
     const path = '/watchlist/';
     const first = 'work_728476ae-0f78-438e-a323-2f13f60bdfe3';

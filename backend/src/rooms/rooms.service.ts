@@ -462,10 +462,17 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  create(ownerId: string, body: CreateRoomDto) {
-    for (const room of this.rooms.values())
-      if (room.ownerId === ownerId && room.expiresAt > Date.now())
-        throw new ConflictException('У вас уже есть активная комната');
+  private switchRoom(user: string, replaceRoomId?: string) {
+    for (const room of this.rooms.values()) {
+      if (!room.members.has(user) || room.expiresAt <= Date.now()) continue;
+      if (room.id !== replaceRoomId) throw new ConflictException('Вы уже в другой комнате');
+      this.leave(room.id, user);
+      return;
+    }
+  }
+
+  create(ownerId: string, { replaceRoomId, ...body }: CreateRoomDto) {
+    this.switchRoom(ownerId, replaceRoomId);
     const room: Room = {
       ...body,
       id: randomUUID(),
@@ -556,7 +563,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     this.finishInvite(room, user, 'declined');
   }
 
-  async join(id: string, user: string, invitationId: string) {
+  async join(id: string, user: string, invitationId: string, replaceRoomId?: string) {
     const room = this.active(id);
     const ticket = () =>
       room.link?.invitationId === invitationId ? room.link : room.invitations.get(user);
@@ -575,6 +582,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     if (version !== room.accessVersion) throw new ConflictException();
     if (ticket() !== invite || invite.expiresAt <= Date.now()) throw new NotFoundException();
     if (room.members.has(user)) return this.snapshot(room);
+    this.switchRoom(user, replaceRoomId);
     room.invitations.delete(user);
     room.outcomes.delete(user);
     room.members.add(user);

@@ -73,10 +73,20 @@ function useAnswer(id: string, invitationId: string, onClose: () => void) {
   const navigate = useNavigate();
   const { hash } = useLocation();
   const action = useRoomAction();
+  const rooms = useRooms();
+  const active = rooms.data?.rooms.find((r) => r.id !== id);
+  const warning =
+    active &&
+    (active.owner
+      ? 'Текущая комната «' + active.title + '» закроется для всех.'
+      : 'Вы выйдете из комнаты «' + active.title + '».');
   function answer(join: boolean) {
     action.mutate(async () => {
       if (join) {
-        const room = await postRoom<RoomTarget>('/' + id + '/join', { invitationId });
+        const room = await postRoom<RoomTarget>('/' + id + '/join', {
+          invitationId,
+          replaceRoomId: active?.id,
+        });
         onClose();
         void navigate(roomPath(room), { replace: hash.startsWith('#join=') });
       } else await postRoom('/' + id + '/decline', { invitationId });
@@ -84,6 +94,8 @@ function useAnswer(id: string, invitationId: string, onClose: () => void) {
   }
   return {
     answer,
+    warning,
+    loading: rooms.isLoading,
     pending: action.isPending,
     error: action.isError
       ? 'Приглашение недоступно. Проверьте связь или попросите новую ссылку.'
@@ -95,14 +107,18 @@ export function RoomLink({ authenticated }: { authenticated: boolean }) {
   const { hash } = useLocation();
   const navigate = useNavigate();
   const match = /^#join=([a-f0-9-]{36})\.([a-f0-9-]{36})$/.exec(hash);
-  const { answer, pending, error } = useAnswer(match?.[1] ?? '', match?.[2] ?? '', () => {});
+  const { answer, pending, error, warning, loading } = useAnswer(
+    match?.[1] ?? '',
+    match?.[2] ?? '',
+    () => {},
+  );
   if (!match) return null;
   return (
     <ConfirmDialog
       title="Смотреть вместе"
       confirmVariant="primary"
       confirmLabel={authenticated ? 'Присоединиться' : 'Войти'}
-      pending={pending}
+      pending={pending || loading}
       error={error}
       onCancel={() => void navigate({ hash: '' }, { replace: true })}
       onConfirm={() =>
@@ -111,21 +127,28 @@ export function RoomLink({ authenticated }: { authenticated: boolean }) {
           : void navigate('/login?returnTo=' + encodeURIComponent('/' + hash))
       }
     >
-      Войти в комнату по ссылке могут только друзья владельца.
+      {warning ?? 'Войти в комнату по ссылке могут только друзья владельца.'}
     </ConfirmDialog>
   );
 }
 
 export function RoomNotice({ item, onClose }: { item: Invitation; onClose: () => void }) {
-  const { answer, pending, error } = useAnswer(item.id, item.invitationId, onClose);
+  const { answer, pending, error, warning, loading } = useAnswer(
+    item.id,
+    item.invitationId,
+    onClose,
+  );
   return (
     <article className="notice-card space-y-3">
       <NoticeSender sender={item.sender} />
-      <p>Приглашает смотреть вместе</p>
-      <p className="text-text-secondary">{roomLabel(item)}</p>
+      <div className="rounded-control bg-watermark/10 p-3">
+        <p className="text-caption text-text-secondary">Приглашает смотреть вместе</p>
+        <p className="mt-1 font-semibold wrap-anywhere">{roomLabel(item)}</p>
+      </div>
+      {warning && <p className="text-caption text-text-secondary">{warning}</p>}
       <div className="flex flex-wrap gap-2 [&>button]:min-h-11 [&>button]:grow">
-        <Button size="small" disabled={pending} onClick={() => answer(true)}>
-          Присоединиться
+        <Button size="small" disabled={pending || loading} onClick={() => answer(true)}>
+          {warning ? 'Перейти в комнату' : 'Присоединиться'}
         </Button>
         <Button size="small" variant="subtle" disabled={pending} onClick={() => answer(false)}>
           Отклонить
@@ -149,7 +172,7 @@ export function InviteButton({ room, userId }: { room: Room; userId: string }) {
     <div className="min-w-0 text-sm">
       <Button
         size="small"
-        variant={sent || member ? 'subtle' : 'primary'}
+        variant={sent || member ? 'ghost' : 'subtle'}
         disabled={member || sent || action.isPending}
         onClick={() => action.mutate(() => postRoom('/' + room.id + '/invite', { userId }))}
       >

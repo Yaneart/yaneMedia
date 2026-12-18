@@ -51,6 +51,10 @@ export class ControlDto {
 
 export class CreateRoomDto extends ControlDto {
   @ValidateIf((_, value) => value !== undefined)
+  @IsUUID('4')
+  replaceRoomId?: string;
+
+  @ValidateIf((_, value) => value !== undefined)
   @Matches(ROOM_BINDING)
   binding?: string;
 
@@ -80,6 +84,10 @@ export class RequestWatchDto extends InviteDto {
 }
 
 export class JoinDto {
+  @ValidateIf((_, value) => value !== undefined)
+  @IsUUID('4')
+  replaceRoomId?: string;
+
   @IsUUID('4')
   invitationId!: string;
 }

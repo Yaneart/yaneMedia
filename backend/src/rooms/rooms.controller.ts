@@ -111,7 +111,7 @@ export class RoomsController {
   @Post(':id/join')
   @HttpCode(200)
   join(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: JoinDto) {
-    return this.rooms.join(id, user.id, body.invitationId);
+    return this.rooms.join(id, user.id, body.invitationId, body.replaceRoomId);
   }
 
   @Post(':id/reconnect')
