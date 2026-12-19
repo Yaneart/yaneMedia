@@ -1,3 +1,4 @@
+import { createMediaPath } from '@/app/router/routes';
 import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
@@ -23,6 +24,7 @@ export const viewerLabels = {
 export type ViewerStatus = Exclude<keyof typeof viewerLabels, 'offline'>;
 export type Room = Content & {
   id: string;
+  code: string;
   owner: boolean;
   generation: number;
   wait: boolean;
@@ -56,14 +58,14 @@ export type Invitation = Content & {
   expiresAt: number;
 };
 
-export type RoomTarget = Pick<Room, 'id' | 'mediaRef' | 'episode'>;
-export function roomPath({ id, mediaRef, episode }: RoomTarget) {
-  const params = new URLSearchParams({ room: id });
+export type RoomTarget = Pick<Room, 'code' | 'mediaRef' | 'episode'>;
+export function roomPath({ code, mediaRef, episode }: RoomTarget) {
+  const params = new URLSearchParams();
   if (episode) {
     params.set('episode', String(episode.episodeNumber));
     if (episode.seasonNumber !== undefined) params.set('season', String(episode.seasonNumber));
   }
-  return '/media/' + encodeURIComponent(mediaRef) + '?' + params;
+  return createMediaPath(mediaRef, code) + (params.size ? '?' + params : '');
 }
 
 export function roomLabel({ title, episode, binding }: Content) {

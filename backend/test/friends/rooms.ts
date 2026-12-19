@@ -61,6 +61,19 @@ export function roomTests(
     if (room) await request(a, room + '/end', {});
   });
 
+  it('keeps a stable short code for members without granting access by code', async () => {
+    await create();
+    const ticket = await invite(b);
+    const joined = (await post(b, 'join', ticket)) as { code: string };
+    expect(joined.code).toMatch(/^[A-Za-z0-9_-]{8}$/);
+    for (const actor of [a, b]) {
+      expect(await (await request(actor, '')).json()).toMatchObject({
+        rooms: [{ id: room.slice(1), code: joined.code }],
+      });
+    }
+    expect((await request(c, '/' + joined.code + '/reconnect', {})).status).toBe(404);
+  });
+
   it('requires the current room to be confirmed before switching', async () => {
     await create();
     const ticket = await invite(b);

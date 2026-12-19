@@ -1,4 +1,4 @@
-import { useSearchParams } from 'react-router';
+import { useParams, useSearchParams } from 'react-router';
 import { useViewerStatus } from '@/features/rooms/useViewerStatus';
 import { postRoom, useRooms } from '@/features/rooms/useRooms';
 import {
@@ -1281,9 +1281,9 @@ export function MediaView({
     SERVER_TORRENT_ENABLED || kids
       ? []
       : roomsQuery.data?.rooms.filter((r) => r.mediaRef === media.mediaRef);
-  const requestedRoom = roomParams.get('room');
+  const requestedRoom = useParams().roomCode ?? roomParams.get('room');
   const room = requestedRoom
-    ? rooms?.find((r) => r.id === requestedRoom)
+    ? rooms?.find((r) => r.code === requestedRoom || r.id === requestedRoom)
     : (rooms?.find((r) => r.owner) ?? rooms?.[0]);
   const [adActive, setAdActive] = useState(false);
   const [syncMessage, setSyncMessage] = useState('');
@@ -1748,6 +1748,7 @@ export function MediaView({
                 <div className="media-player-toolbar relative z-10 flex min-w-0 flex-wrap items-center gap-3 rounded-t-card bg-surface/70 px-4 py-3">
                   {!SERVER_TORRENT_ENABLED && !kids && (
                     <RoomToolbar
+                      requestedRoom={requestedRoom}
                       authenticated={authState.status === 'authenticated'}
                       room={room}
                       content={roomContent}

@@ -8,7 +8,7 @@ import {
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { FriendsSocket } from '../friends/friends.socket';
 import { Voice } from './voice';
 import { FriendsService } from '../friends/friends.service';
@@ -47,6 +47,7 @@ type Room = CreateRoomDto & {
   inbox: Map<string, Message[]>;
   recent: Map<string, number[]>;
   id: string;
+  code: string;
   ownerId: string;
   expiresAt: number;
   members: Set<string>;
@@ -70,6 +71,7 @@ type Room = CreateRoomDto & {
 
 @Injectable()
 export class RoomsService implements OnModuleInit, OnModuleDestroy {
+  private readonly codes = new Set<string>();
   private readonly rooms = new Map<string, Room>();
   private readonly requests = new Map<string, WatchRequest>();
   private timer?: NodeJS.Timeout;
@@ -92,6 +94,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     this.friends.accessRevoked.off('pair', this.revoke);
     this.requests.clear();
     this.rooms.clear();
+    this.codes.clear();
   }
 
   private notify(room: Room) {
@@ -101,6 +104,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
   private close(room: Room) {
     this.voice.remove(room.id);
     this.rooms.delete(room.id);
+    this.codes.delete(room.code);
     this.notify(room);
     for (const id of room.invitations.keys()) this.friends.refreshRooms(id);
   }
@@ -236,7 +240,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     }
     const profiles = await this.friends.roomProfiles([...ids]);
     const byId = new Map(profiles.map((p) => [p.userId, p]));
-    type Content = Pick<Room, 'id' | 'mediaRef' | 'episode'> & { title: string };
+    type Content = Pick<Room, 'id' | 'code' | 'mediaRef' | 'episode'> & { title: string };
     const rooms: (Content & {
       control: Room['control'];
       playback: Room['playback'];
@@ -255,7 +259,14 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     for (const room of this.rooms.values()) {
       if (room.expiresAt <= Date.now()) continue;
       const { id, title, mediaRef, episode, control, ownerId } = room;
-      const content = { id, title: title ?? mediaRef, mediaRef, episode, binding: room.binding };
+      const content = {
+        id,
+        code: room.code,
+        title: title ?? mediaRef,
+        mediaRef,
+        episode,
+        binding: room.binding,
+      };
       const sender = byId.get(ownerId);
       const ticket = room.invitations.get(user);
       if (ticket && sender && ticket.expiresAt > Date.now())
@@ -449,6 +460,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     const { id, ownerId, mediaRef, episode, control, playback, members, expiresAt } = room;
     return {
       id,
+      code: room.code,
       ownerId,
       title: room.title,
       binding: room.binding,
@@ -473,8 +485,13 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
 
   create(ownerId: string, { replaceRoomId, ...body }: CreateRoomDto) {
     this.switchRoom(ownerId, replaceRoomId);
+    let code: string;
+    do {
+      code = randomBytes(6).toString('base64url');
+    } while (this.codes.has(code));
     const room: Room = {
       ...body,
+      code,
       id: randomUUID(),
       ownerId,
       expiresAt: Date.now() + ownerTimeout,
@@ -490,6 +507,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       accessVersion: 0,
       playback: { version: 0, playing: false, positionSeconds: 0, updatedAt: Date.now() },
     };
+    this.codes.add(code);
     this.rooms.set(room.id, room);
     this.notify(room);
     return this.snapshot(room);

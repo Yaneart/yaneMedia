@@ -1,7 +1,8 @@
-import { createPublicProfilePath } from '@/app/router/routes';
+import { isBackdropClick } from '@/shared/ui/isBackdropClick';
+import { createMediaPath, createPublicProfilePath } from '@/app/router/routes';
 import { WatchTargetContext } from '../friends/WatchingContext';
 import { useContext, useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { mapAvatarUrl } from '@/entities/profile/api/profileApi';
 import { CloseIcon, SearchIcon } from '@/shared/ui/Icons';
 import { Button, Feedback, Select, YaneMark, actionLink } from '@/shared';
@@ -272,6 +273,7 @@ function RoomDialog({
   close: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const pressedBackdrop = useRef(false);
   const action = useRoomAction();
   const [invite, setInvite] = useState(false);
   useEffect(() => {
@@ -286,6 +288,14 @@ function RoomDialog({
       ref={ref}
       aria-label="Смотреть вместе"
       onCancel={close}
+      onPointerDown={(event) => {
+        pressedBackdrop.current = event.button === 0 && isBackdropClick(event);
+      }}
+      onClick={(event) => {
+        const dismiss = pressedBackdrop.current && isBackdropClick(event);
+        pressedBackdrop.current = false;
+        if (dismiss) close();
+      }}
       className="social-enter fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-1.5rem)] max-w-144 overflow-hidden [scrollbar-width:thin] rounded-card border border-context-border bg-surface-elevated text-text-primary shadow-overlay backdrop:bg-black/60 backdrop:backdrop-blur-sm open:flex open:flex-col data-[owner=true]:h-156 sm:data-[owner=true]:h-128 [@media(max-height:560px)]:overflow-y-auto"
     >
       <header className="relative shrink-0 overflow-hidden bg-linear-to-br from-watermark/20 to-watermark/5 p-4 sm:p-6">
@@ -419,12 +429,12 @@ function RoomDialog({
 
 function WatchlistInvite({
   peer,
-  content,
+  create,
   blocked,
   room,
 }: {
   peer: string;
-  content: Content;
+  create: (peer: string) => Promise<void>;
   blocked?: string;
   room?: Room;
 }) {
@@ -444,12 +454,7 @@ function WatchlistInvite({
       <Button
         size="small"
         disabled={!!blocked || action.isPending}
-        onClick={() =>
-          action.mutate(async () => {
-            const created = await postRoom<{ id: string }>('', { ...content, control: 'owner' });
-            await postRoom('/' + created.id + '/invite', { userId: peer });
-          })
-        }
+        onClick={() => action.mutate(() => create(peer))}
       >
         Пригласить @{person.handle}
       </Button>
@@ -467,10 +472,12 @@ export function RoomToolbar({
   content,
   authenticated,
   unavailable,
+  requestedRoom,
   room,
 }: {
   content: Content;
   unavailable?: string;
+  requestedRoom: string | null;
   authenticated: boolean;
   room?: Room;
 }) {
@@ -478,16 +485,24 @@ export function RoomToolbar({
   const { pathname, search } = useLocation();
   const rooms = useRooms();
   const action = useRoomAction();
-  const [params] = useSearchParams();
+  const { mediaRef } = useParams();
+  const params = new URLSearchParams(search);
+  function replaceRoomPath(code?: string) {
+    params.delete('room');
+    void navigate(
+      { pathname: createMediaPath(mediaRef ?? content.mediaRef, code), search: params.toString() },
+      { replace: true },
+    );
+  }
   const [open, setOpen] = useState(false);
-  const [activeId, setActiveId] = useState(params.get('room'));
+  const [activeId, setActiveId] = useState(requestedRoom);
   const list = rooms.data?.rooms ?? [];
   const active = list[0];
   const id = room?.id;
   const setTarget = useContext(WatchTargetContext);
   const target = id
     ? id + '\n'
-    : !active && !unavailable && !params.has('room')
+    : !active && !unavailable && !requestedRoom
       ? '\n' + JSON.stringify(content)
       : undefined;
   useEffect(() => {
@@ -505,18 +520,15 @@ export function RoomToolbar({
     if (room || active) setOpen(true);
     else action.mutate(createRoom, { onSuccess: () => setOpen(true) });
   }
-  async function createRoom() {
-    const created = await postRoom<{ id: string }>('', {
+  async function createRoom(peer?: string) {
+    const created = await postRoom<Pick<Room, 'id' | 'code'>>('', {
       ...content,
       control: 'owner',
       replaceRoomId: active?.id,
     });
     setActiveId(null);
-    if (params.has('room')) {
-      const next = new URLSearchParams(params);
-      next.set('room', created.id);
-      void navigate({ search: next.toString() }, { replace: true });
-    }
+    replaceRoomPath(created.code);
+    if (peer) await postRoom('/' + created.id + '/invite', { userId: peer });
   }
   return (
     <>
@@ -548,7 +560,7 @@ export function RoomToolbar({
         {authenticated && params.get('invite') && !rooms.isPending && (
           <WatchlistInvite
             peer={params.get('invite')!}
-            content={content}
+            create={createRoom}
             room={room?.owner ? room : undefined}
             blocked={
               active || room ? 'Сначала завершите текущую комнату или выйдите из неё.' : unavailable
@@ -596,7 +608,7 @@ export function RoomToolbar({
           !action.isPending &&
           activeId &&
           rooms.isSuccess &&
-          !list.some((r) => r.id === activeId) &&
+          !list.some((r) => r.id === activeId || r.code === activeId) &&
           !open && (
             <Feedback compact onDismiss={() => setActiveId(null)}>
               Комната закрыта или доступ отозван
@@ -609,11 +621,7 @@ export function RoomToolbar({
           onLeave={() => {
             setOpen(false);
             setActiveId(null);
-            if (params.has('room')) {
-              const next = new URLSearchParams(params);
-              next.delete('room');
-              void navigate({ search: next.toString() }, { replace: true });
-            }
+            if (requestedRoom) replaceRoomPath();
           }}
           room={room}
           other={room ? undefined : active}

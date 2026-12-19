@@ -1,17 +1,10 @@
-import { useEffect, useId, useRef, type MouseEvent } from 'react';
+import { isBackdropClick } from '@/shared/ui/isBackdropClick';
+import { useEffect, useId, useRef } from 'react';
 import { Feedback, Button, CloseIcon, IconButton } from '@/shared';
 import ExternalLinkIcon from '@mingcute/react/core-regular/external-link';
 import type { CompanionConnection } from '../model/useCompanionConnection';
 import { CompanionInstallation } from './CompanionInstallation';
 import { MIN_COMPANION_VERSION } from '../api/companionClient';
-
-function isBackdropClick(event: MouseEvent<HTMLDialogElement>) {
-  if (event.target !== event.currentTarget) return false;
-  const { left, top, right, bottom } = event.currentTarget.getBoundingClientRect();
-  return (
-    event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom
-  );
-}
 
 export function CompanionDialog({
   connection,

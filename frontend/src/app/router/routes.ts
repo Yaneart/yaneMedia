@@ -10,6 +10,7 @@ export const routePaths = {
   schedule: '/schedule',
   editorialPicks: '/collections/editorial-picks',
   media: '/media/:mediaRef',
+  room: '/media/:mediaRef/room/:roomCode',
   favorites: '/favorites',
   history: '/history',
   profile: '/profile',
@@ -23,6 +24,14 @@ export const routePaths = {
   resetPassword: '/reset-password',
   notFound: '*',
 } as const;
+
+export function createMediaPath(mediaRef: string, roomCode?: string) {
+  return (
+    '/media/' +
+    encodeURIComponent(mediaRef) +
+    (roomCode ? '/room/' + encodeURIComponent(roomCode) : '')
+  );
+}
 
 export function createPublicProfilePath(handle: string): string {
   return `/u/${encodeURIComponent(handle)}`;

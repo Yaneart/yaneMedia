@@ -1,4 +1,5 @@
-import { useId, useLayoutEffect, useRef, type MouseEvent, type RefObject } from 'react';
+import { isBackdropClick } from '@/shared/ui/isBackdropClick';
+import { useId, useLayoutEffect, useRef, type RefObject } from 'react';
 import { Button, CloseIcon, FavoriteFilledIcon, IconButton } from '@/shared';
 import qr from './cloudtips-qr.svg';
 import { rememberSupportShown } from './supportStorage';
@@ -6,14 +7,6 @@ import { rememberSupportShown } from './supportStorage';
 const cloudTipsUrl = 'https://pay.cloudtips.ru/p/ab7e03da';
 
 export type SupportSource = 'first-visit' | 'desktop' | 'mobile';
-
-function isBackdrop(event: MouseEvent<HTMLDialogElement>) {
-  if (event.target !== event.currentTarget) return false;
-  const { left, top, right, bottom } = event.currentTarget.getBoundingClientRect();
-  return (
-    event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom
-  );
-}
 
 function moveTo(element: HTMLElement, target: HTMLElement, bend = 0): Keyframe[] {
   const from = element.getBoundingClientRect();
@@ -162,13 +155,13 @@ export function SupportDialog({
       aria-labelledby={titleId}
       aria-describedby={copyId}
       onPointerDown={(event) => {
-        pressedBackdrop.current = event.button === 0 && isBackdrop(event);
+        pressedBackdrop.current = event.button === 0 && isBackdropClick(event);
       }}
       onPointerCancel={() => {
         pressedBackdrop.current = false;
       }}
       onClick={(event) => {
-        const dismiss = pressedBackdrop.current && isBackdrop(event);
+        const dismiss = pressedBackdrop.current && isBackdropClick(event);
         pressedBackdrop.current = false;
         if (dismiss) minimize();
       }}

@@ -1,3 +1,4 @@
+import { createMediaPath } from '@/app/router/routes';
 import { useOpeningHistory } from '@/features/opening-history';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import { Button, EmptyState, ErrorState, Feedback, MediaPageSkeleton } from '@/shared';
@@ -22,7 +23,7 @@ export function MediaPage({ kids = false }: { kids?: boolean }) {
   const { state: authState } = useAuth();
   const ownerKey =
     authState.status === 'authenticated' ? getAuthAccountKey(authState.user) : authState.status;
-  const { mediaRef } = useParams();
+  const { mediaRef, roomCode } = useParams();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const episodeNumber = parseEpisodeNumber(searchParams.get('episode'));
@@ -50,12 +51,12 @@ export function MediaPage({ kids = false }: { kids?: boolean }) {
     if (!mediaRef || !canonicalSlug || mediaRef === canonicalSlug) return;
     navigate(
       {
-        pathname: `${kids ? '/kids/media' : '/media'}/${encodeURIComponent(canonicalSlug)}`,
+        pathname: (kids ? '/kids' : '') + createMediaPath(canonicalSlug, roomCode),
         search: searchParams.toString(),
       },
       { replace: true },
     );
-  }, [kids, mediaRef, navigate, result?.details.slug, searchParams]);
+  }, [kids, mediaRef, navigate, result?.details.slug, roomCode, searchParams]);
 
   useEffect(() => {
     if (!openingMediaRef) return;

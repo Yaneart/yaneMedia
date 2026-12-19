@@ -140,6 +140,10 @@ export const router = createBrowserRouter([
             element: lazyRoute(<ReleasesPage schedule />, <ReleasesPageSkeleton schedule />),
           },
           {
+            path: routePaths.room,
+            element: lazyRoute(<MediaPage />, <MediaPageSkeleton />),
+          },
+          {
             path: routePaths.media,
             element: lazyRoute(<MediaPage />, <MediaPageSkeleton />),
           },
