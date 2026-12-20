@@ -28,19 +28,14 @@ export function RoomReactions({ roomId, frame }: Props) {
     if (!video || hidden) return;
     const eventName = 'room-reaction:' + roomId;
     const layer = document.createElement('div');
-    // Fullscreen can move the layer into the player's shadow tree, outside app styles.
     layer.style.cssText =
       'pointer-events:none;position:absolute;left:4%;top:37%;z-index:1000;display:flex;gap:4px;font-size:clamp(24px,4vw,30px);line-height:1.2';
     layer.setAttribute('aria-hidden', 'true');
     function attach() {
       const full = document.fullscreenElement;
-      if (full && video?.contains(full)) {
-        // A fullscreen player host has no slot for light DOM children.
-        const root = full.shadowRoot;
-        (root?.fullscreenElement ?? root ?? full).append(layer);
-      } else {
-        video?.append(layer);
-      }
+      const player = full?.matches('yane-player') && video?.contains(full) ? full : null;
+      layer.slot = player ? 'overlay' : '';
+      (player ?? video)?.append(layer);
     }
     function show(event: Event) {
       const emoji = (event as CustomEvent<string>).detail;

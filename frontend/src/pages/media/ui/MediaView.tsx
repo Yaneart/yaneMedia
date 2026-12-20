@@ -1276,6 +1276,8 @@ export function MediaView({
       : null,
   };
   const [roomParams] = useSearchParams();
+  const [chatPlayer, setChatPlayer] = useState<HTMLElement | null>(null);
+  const [chatSlot, setChatSlot] = useState<HTMLDivElement | null>(null);
   const roomsQuery = useRooms();
   const rooms =
     SERVER_TORRENT_ENABLED || kids
@@ -1734,7 +1736,7 @@ export function MediaView({
         </div>
 
         <div className="media-view-playback min-w-0">
-          <div className="min-w-0">
+          <div className="contents">
             <div className="media-player-frame min-w-0 overflow-visible rounded-card border border-context-border bg-surface shadow-surface">
               <div className="relative z-20 isolate">
                 <div
@@ -1755,6 +1757,7 @@ export function MediaView({
                       unavailable={unavailable}
                     />
                   )}
+                  {room && <div ref={setChatSlot} />}
                   {room && (
                     <span role="status" className="text-caption text-text-secondary empty:hidden">
                       {viewer.start && roomPlayback && !adActive ? (
@@ -1908,6 +1911,7 @@ export function MediaView({
                 playbackAds={playbackAds}
                 localPlayback={localSelected ? (local.playback ?? undefined) : undefined}
                 onAdActive={setAdActive}
+                onPlayer={room ? setChatPlayer : undefined}
                 roomPlayback={roomPlayback}
                 navigation={
                   room && (!canControl || !!issue) ? { pending: local.pending } : playerNavigation
@@ -2141,8 +2145,10 @@ export function MediaView({
                 }
               />
             </div>
+            {room && chatSlot && (
+              <RoomChat key={room.id} room={room} slot={chatSlot} chatPlayer={chatPlayer} />
+            )}
             {room && <RoomVoice key={'voice-' + room.id} room={room} />}
-            {room && <RoomChat key={room.id} room={room} />}
           </div>
         </div>
 

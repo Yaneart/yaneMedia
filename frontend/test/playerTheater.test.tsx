@@ -47,7 +47,12 @@ function mount(desktop = true) {
   const toolbar = document.createElement('div');
   const container = document.createElement('div');
   frame.append(toolbar, container);
-  main.append(frame);
+  const playback = document.createElement('div');
+  playback.className = 'media-view-playback';
+  const chat = document.createElement('aside');
+  chat.className = 'room-chat';
+  playback.append(frame, chat);
+  main.append(playback);
   document.body.append(main);
   main.scrollTop = 140;
   const scroll = mock();
@@ -88,7 +93,7 @@ function mount(desktop = true) {
     });
   return {
     main,
-    frame,
+    playback,
     section,
     scroll,
     resize: () => resize(),
@@ -105,32 +110,54 @@ function mount(desktop = true) {
 test('theater fits the viewport, allows scrolling after resize and restores the previous position', () => {
   const fixture = mount();
   fixture.theater(true);
-  expect(fixture.section.style.getPropertyValue('--media-theater-height')).toBe('675px');
+  expect(fixture.playback.style.getPropertyValue('--media-theater-height')).toBe('900px');
   expect(fixture.scroll).toHaveBeenLastCalledWith({ top: 364, behavior: 'instant' });
-  expect(fixture.observe).toHaveBeenCalledWith(fixture.frame);
+  expect(fixture.observe).toHaveBeenCalledWith(fixture.main);
   Object.defineProperty(fixture.main, 'clientHeight', { value: 500 });
   fixture.resize();
-  expect(fixture.section.style.getPropertyValue('--media-theater-height')).toBe('500px');
+  expect(fixture.playback.style.getPropertyValue('--media-theater-height')).toBe('500px');
   expect(fixture.scroll).toHaveBeenCalledTimes(1);
   fixture.theater(false);
   expect(fixture.scroll).toHaveBeenLastCalledWith({ top: 140, behavior: 'instant' });
-  expect(fixture.section.style.getPropertyValue('--media-theater-height')).toBe('');
+  expect(fixture.playback.style.getPropertyValue('--media-theater-height')).toBe('');
   expect(fixture.disconnect).toHaveBeenCalledTimes(1);
   expect(fixture.query.removeEventListener).toHaveBeenCalledTimes(1);
+});
+
+test('reversing theater starts from the visible frame and cancels the previous animation', () => {
+  const fixture = mount();
+  const video = fixture.section.firstElementChild as HTMLElement;
+  let bounds = new DOMRect(300, 80, 800, 450);
+  video.getBoundingClientRect = () => bounds;
+  const cancel = mock();
+  const animate = mock((_frames: Keyframe[]) => ({ cancel }));
+  video.animate = animate as unknown as HTMLElement['animate'];
+  fixture.theater(true, () => {
+    bounds = new DOMRect(0, 0, 1440, 900);
+  });
+  expect(animate.mock.calls[0][0][0]).toMatchObject({ width: '800px', translate: '300px 80px' });
+  bounds = new DOMRect(100, 40, 1100, 700);
+  fixture.theater(false, () => {
+    bounds = new DOMRect(300, 80, 800, 450);
+  });
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(animate.mock.calls[1][0][0]).toMatchObject({ width: '1100px', translate: '-200px -40px' });
+  fixture.view.unmount();
+  expect(cancel).toHaveBeenCalledTimes(2);
 });
 
 test('narrow and touch layouts keep their scroll and only align when desktop theater becomes active', () => {
   const fixture = mount(false);
   fixture.theater(true);
   expect(fixture.scroll).not.toHaveBeenCalled();
-  expect(fixture.section.style.getPropertyValue('--media-theater-height')).toBe('');
+  expect(fixture.playback.style.getPropertyValue('--media-theater-height')).toBe('');
   fixture.query.matches = true;
   fixture.breakpoint();
-  expect(fixture.section.style.getPropertyValue('--media-theater-height')).toBe('675px');
+  expect(fixture.playback.style.getPropertyValue('--media-theater-height')).toBe('900px');
   fixture.query.matches = false;
   fixture.breakpoint();
   expect(fixture.scroll).toHaveBeenLastCalledWith({ top: 140, behavior: 'instant' });
-  expect(fixture.section.style.getPropertyValue('--media-theater-height')).toBe('');
+  expect(fixture.playback.style.getPropertyValue('--media-theater-height')).toBe('');
 });
 
 test('restoration remembers the position before layout changes trigger browser scroll anchoring', () => {
@@ -147,7 +174,7 @@ test('playback errors and unmount release theater sizing and restore scrolling',
   fixture.theater(true);
   fixture.view.rerender(<MediaPlayer {...fixture.props} status="error" />);
   expect(fixture.section.classList.contains('media-player-theater')).toBe(false);
-  expect(fixture.section.style.getPropertyValue('--media-theater-height')).toBe('');
+  expect(fixture.playback.style.getPropertyValue('--media-theater-height')).toBe('');
   expect(fixture.scroll).toHaveBeenLastCalledWith({ top: 140, behavior: 'instant' });
   fixture.view.rerender(<MediaPlayer {...fixture.props} />);
   fixture.theater(true);

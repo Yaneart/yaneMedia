@@ -592,13 +592,71 @@
   }
 }
 
+.media-view:has(.room-chat) {
+  grid-template-areas: 'playback' 'info' 'community';
+}
+.media-view-with-description:has(.room-chat) {
+  grid-template-areas: 'playback' 'info' 'details' 'community';
+}
+.room-chat {
+  margin-top: 0.5rem;
+  scroll-margin-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+  height: clamp(
+    13rem,
+    calc(100dvh - 56.25cqi - 10rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)),
+    30rem
+  );
+}
+@media (prefers-reduced-motion: no-preference) {
+  .room-chat {
+    animation: chat-enter 200ms ease-out;
+  }
+  @keyframes chat-enter {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+}
+@container media-page (min-width: 58rem) {
+  @media (prefers-reduced-motion: no-preference) {
+    .media-view-playback:not(:has(.media-player-theater)) .room-chat[data-overlay='false'] {
+      animation: chat-sidebar-enter 240ms ease-out;
+    }
+  }
+  .media-view-playback:has(.room-chat):not(:has(.media-player-theater)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(19rem, 23cqi, 26rem);
+    column-gap: 1rem;
+  }
+  .media-view-playback:not(:has(.media-player-theater)) .room-chat[data-overlay='false'] {
+    grid-column: 2;
+    grid-row: 1;
+    margin-top: 0;
+    height: auto;
+    contain: size;
+  }
+}
+@keyframes chat-sidebar-enter {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+    clip-path: inset(0 0 0 85%);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
 @container media-page (width >= 80rem) or ((width >= 72rem) and style(--media-page-compact-columns: true)) {
-  .media-view {
+  .media-view:not(:has(.room-chat)) {
     --media-info-width: clamp(calc(var(--spacing) * 72), 20cqi, calc(var(--spacing) * 80));
     grid-template-columns: var(--media-info-width) minmax(0, 1fr);
     grid-template-areas: 'info playback' 'community community';
   }
 
+  .media-view:has(.room-chat) {
+    --media-info-width: clamp(19rem, 23cqi, 26rem);
+  }
   .media-view:not(:has(.media-player-theater)) {
     /* Leave room for the frame padding and player toolbar on short viewports. */
     max-width: calc(
@@ -607,24 +665,24 @@
     );
     margin-inline: auto;
   }
-  .media-view-with-description {
+  .media-view-with-description:not(:has(.room-chat)) {
     grid-template-areas: 'info playback' 'details details' 'community community';
   }
-  .media-info-watch {
+  :where(.media-view:not(:has(.room-chat))) .media-info-watch {
     display: flex;
     flex-direction: column;
     gap: 16px;
   }
 
-  .media-info-content {
+  :where(.media-view:not(:has(.room-chat))) .media-info-content {
     display: flex;
     flex-direction: column;
   }
-  .media-info-poster {
+  :where(.media-view:not(:has(.room-chat))) .media-info-poster {
     width: 100%;
   }
 
-  .media-info-heading h1 {
+  :where(.media-view:not(:has(.room-chat))) .media-info-heading h1 {
     font-size: calc(var(--spacing) * 7);
   }
 }
@@ -681,6 +739,146 @@
   }
 }
 
+/* Slotted controls inherit player variables, but not its button selectors. */
+.room-chat-control {
+  --chat-size: 44px;
+  /* Match mobile settings so the controls slot follows it, before fullscreen (5). */
+  order: 4;
+  position: relative;
+  flex: 0 0 var(--chat-size);
+  width: var(--chat-size);
+  height: var(--chat-size);
+  border-radius: 10px;
+  background: transparent;
+  color: #f1f0ecc9;
+  transition:
+    background 180ms,
+    color 180ms,
+    transform 180ms;
+}
+.room-chat-control svg {
+  width: 18px;
+  height: 18px;
+}
+@media not (any-pointer: coarse) {
+  @container (width > 880px) {
+    .room-chat-control {
+      --chat-size: var(--yp-size, 48px);
+      --chat-active: #315fbd24;
+      order: 0;
+      border-radius: 50%;
+      background: #10111270;
+    }
+    .room-chat-control svg {
+      width: 24px;
+      height: 24px;
+    }
+  }
+}
+.room-chat-control:is(:hover, :focus-visible) {
+  color: #f1f0ec;
+  background: #ffffff12;
+}
+.room-chat-control:focus-visible {
+  outline: 2px solid var(--yp-accent-ink);
+  outline-offset: 3px;
+  box-shadow: none;
+}
+.room-chat-control:active {
+  scale: none;
+  transform: scale(0.94);
+}
+.room-chat-control[aria-expanded='true'] {
+  color: var(--yp-accent-ink);
+  background: var(--chat-active, transparent);
+}
+.room-chat[data-overlay='true'] {
+  position: absolute;
+  z-index: 3;
+  top: max(1rem, env(safe-area-inset-top));
+  right: max(1rem, env(safe-area-inset-right));
+  width: min(24rem, 100% - 2rem);
+  height: min(40rem, 100% - max(28%, 6rem) - max(1rem, env(safe-area-inset-top)));
+  margin: 0;
+  background: color-mix(in srgb, var(--theme-surface) 38%, transparent);
+  backdrop-filter: blur(7px);
+  color: var(--theme-text-primary);
+  cursor: auto;
+  user-select: text;
+}
+.room-chat[data-overlay='true'] > header {
+  background: color-mix(in srgb, var(--theme-surface) 74%, transparent);
+}
+@media (max-width: 880px), (any-pointer: coarse) {
+  .room-chat[data-overlay='true'] {
+    width: min(19rem, 100% - 2rem);
+    max-height: 20rem;
+  }
+  .room-chat[data-overlay='true'] > header {
+    padding-block: 0.25rem;
+  }
+  .room-chat[data-overlay='true'] > form,
+  .room-chat[data-overlay='true'] [role='log'] {
+    padding: 0.5rem;
+  }
+  @media (orientation: portrait) {
+    .room-chat[data-overlay='true'] {
+      /* Leave room for a centered 16:9 video and the top safe area. */
+      max-height: clamp(15rem, 50% - 28.125vw - max(2rem, env(safe-area-inset-top)), 20rem);
+    }
+  }
+}
+.room-chat[data-overlay='true'] [data-mine='true'] {
+  background: color-mix(in srgb, var(--theme-watermark) 28%, var(--theme-surface));
+}
+.room-previews > div {
+  animation: chat-preview 5s both;
+}
+@keyframes chat-preview {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  5%,
+  90% {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .room-previews > div {
+    animation-timing-function: step-end;
+    transform: none !important;
+  }
+}
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  .media-view-playback:has(.media-player-theater [slot='controls']) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 0rem;
+  }
+  .media-view-playback:has(.media-player-theater) > .contents > section:not(.room-chat) {
+    grid-column: 1;
+  }
+  .media-view-playback:has(.media-player-theater):has(.room-chat[data-overlay='false']) {
+    grid-template-columns: minmax(0, 1fr) clamp(18rem, 24vw, 26rem);
+  }
+  .media-view-playback:has(.media-player-theater) .room-chat[data-overlay='false'] {
+    grid-column: 2;
+    grid-row: 1;
+    contain: size;
+    height: var(--media-theater-height);
+    margin: 0;
+    border-radius: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .media-view-playback:has(.media-player-theater) {
+      transition: grid-template-columns 240ms ease-out;
+    }
+  }
+}
 .loading-state-glow {
   background: radial-gradient(
     ellipse closest-side,

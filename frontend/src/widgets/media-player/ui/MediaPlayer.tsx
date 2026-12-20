@@ -7,7 +7,7 @@ import {
   type MediaSourcePlaybackIssue,
 } from '@/entities/media-source';
 import { ErrorState, IconButton, PlayIcon, Spinner } from '@/shared';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { PlayerNavigation, PreferencesAdapter } from '@yaneart/yaneplayer';
 import type { LocalPlayback } from '@/features/companion';
 import type { PlaybackAds } from '@/entities/playback-ads';
@@ -55,6 +55,7 @@ export type MediaPlayerProps = {
   torrentTimeline?: TorrentVideoTimeline;
   localPlayback?: LocalPlayback;
   preferences?: PreferencesAdapter;
+  onPlayer?: (player: HTMLElement | null) => void;
   roomPlayback?: RoomPlayback;
   onAdActive?: (active: boolean) => void;
   navigation?: PlayerNavigation;
@@ -137,6 +138,7 @@ export function MediaPlayer({
   localPlayback,
   preferences,
   onAdActive,
+  onPlayer,
   roomPlayback,
   navigation,
   playbackAds,
@@ -146,12 +148,14 @@ export function MediaPlayer({
   const sectionRef = useRef<HTMLElement>(null);
   const videoFrame = useRef<HTMLDivElement>(null);
   const previousScrollRef = useRef<number | null>(null);
+  const beforeTheater = useRef<DOMRect | null>(null);
   const [theater, setTheater] = useState(false);
 
   useEffect(() => {
     const section = sectionRef.current!;
     const change = (event: Event) => {
       const expanded = (event as CustomEvent<{ theater: boolean }>).detail.theater;
+      beforeTheater.current = videoFrame.current?.getBoundingClientRect() ?? null;
       if (expanded && previousScrollRef.current === null) {
         previousScrollRef.current = section.closest('main')?.scrollTop ?? null;
       }
@@ -165,26 +169,26 @@ export function MediaPlayer({
     if (!isStarted || source?.kind === 'embed' || status === 'error') setTheater(false);
   }, [isStarted, source?.kind, status]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!theater || !isStarted || source?.kind === 'embed') return;
     const section = sectionRef.current!;
     const frame = section.closest<HTMLElement>('.media-player-frame');
     const scroller = section.closest('main');
     if (!frame || !scroller) return;
+    const playback = frame.closest<HTMLElement>('.media-view-playback') ?? section;
     const desktop = window.matchMedia('(min-width: 1024px) and (hover: hover) and (pointer: fine)');
     const previousScroll = previousScrollRef.current ?? scroller.scrollTop;
     let aligned = false;
     const align = () => {
       if (!desktop.matches) {
-        section.style.removeProperty('--media-theater-height');
+        playback.style.removeProperty('--media-theater-height');
         if (aligned) scroller.scrollTo({ top: previousScroll, behavior: 'instant' });
         aligned = false;
         return;
       }
-      const bounds = scroller.getBoundingClientRect();
-      const height = Math.min((frame.clientWidth * 9) / 16, scroller.clientHeight);
-      section.style.setProperty('--media-theater-height', `${Math.max(0, height)}px`);
+      playback.style.setProperty('--media-theater-height', `${scroller.clientHeight}px`);
       if (!aligned) {
+        const bounds = scroller.getBoundingClientRect();
         scroller.scrollTo({
           top: scroller.scrollTop + frame.getBoundingClientRect().top - bounds.top,
           behavior: 'instant',
@@ -195,16 +199,41 @@ export function MediaPlayer({
     align();
     const observer = new ResizeObserver(align);
     observer.observe(scroller);
-    observer.observe(frame);
+
     desktop.addEventListener('change', align);
     return () => {
       observer.disconnect();
       desktop.removeEventListener('change', align);
-      section.style.removeProperty('--media-theater-height');
+      playback.style.removeProperty('--media-theater-height');
       if (aligned) scroller.scrollTo({ top: previousScroll, behavior: 'instant' });
       previousScrollRef.current = null;
     };
   }, [isStarted, source?.kind, theater]);
+
+  useLayoutEffect(() => {
+    const from = beforeTheater.current;
+    beforeTheater.current = null;
+    const video = videoFrame.current;
+    if (!video || !from?.width || !from.height || document.fullscreenElement) return;
+    const motion = window.matchMedia(
+      '(min-width: 1024px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)',
+    );
+    if (!motion.matches) return;
+    const to = video.getBoundingClientRect();
+    if (!to.width || !to.height) return;
+    // Resize the viewport without stretching the video or moving the content below it.
+    const animation = video.animate(
+      [from, to].map((rect) => ({
+        width: rect.width + 'px',
+        height: rect.height + 'px',
+        marginBottom: to.height - rect.height + 'px',
+        translate: `${rect.left - to.left}px ${rect.top - to.top}px`,
+        zIndex: 30,
+      })),
+      { duration: 240, easing: 'ease-out' },
+    );
+    return () => animation.cancel();
+  }, [theater]);
   const sourceIssue = source ? getMediaSourcePlaybackIssue(source) : null;
   const sourceIssueContent = sourceIssue ? playbackIssueContent[sourceIssue] : null;
   const changeSourceAction = onSelectAnotherSource
@@ -275,6 +304,7 @@ export function MediaPlayer({
             localPlayback={localPlayback}
             preferences={preferences}
             onAdActive={onAdActive}
+            onPlayer={onPlayer}
             roomPlayback={roomPlayback}
             navigation={navigation}
             playbackAds={playbackAds}

@@ -161,8 +161,8 @@ export function roomTests(
     for (const text of ['  ', 'a'.repeat(501), 42]) await post(b, 'chat', { text }, 400);
     await post(b, 'chat', { text: ' hello ', userId: c.id }, 204);
     expect(await (await read(a)).json()).toMatchObject([
-      { text: 'before join' },
-      { userId: b.id, text: 'hello' },
+      { text: 'before join', mine: true },
+      { userId: b.id, text: 'hello', mine: false },
     ]);
     for (let i = 0; i < 4; i++) await post(b, 'chat', { text: String(i) }, 204);
     await post(b, 'chat', { text: 'spam' }, 429);

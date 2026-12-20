@@ -121,6 +121,7 @@ type MediaVideoRendererProps = {
   torrentTimeline?: TorrentVideoTimeline;
   localPlayback?: LocalPlayback;
   preferences?: PreferencesAdapter;
+  onPlayer?: (player: HTMLElement | null) => void;
   roomPlayback?: RoomPlayback;
   onAdActive?: (active: boolean) => void;
   navigation?: PlayerNavigation;
@@ -138,6 +139,7 @@ type MediaVideoRendererProps = {
 
 // App callbacks select URLs/sessions; yanePlayer owns media, controls and command intent.
 export function MediaVideoRenderer(props: MediaVideoRendererProps) {
+  const { onPlayer } = props;
   const setWatching = useContext(WatchingContext);
   useLayoutEffect(() => () => setWatching?.(undefined), [setWatching, props.mediaTitle]);
   const playbackUrl = useAniLibertyPlaybackUrl(props.source);
@@ -759,6 +761,11 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
       torrentTextRef.current = null;
     };
   }, [setWatching]);
+
+  useLayoutEffect(() => {
+    onPlayer?.(elementRef.current);
+    return () => onPlayer?.(null);
+  }, [onPlayer, setWatching]);
 
   useLayoutEffect(() => {
     if (playbackUrl === undefined) return;

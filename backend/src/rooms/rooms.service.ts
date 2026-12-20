@@ -343,7 +343,8 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     if (this.evaluate(room)) this.notify(room);
   }
   chat(id: string, user: string) {
-    return this.member(id, user).inbox.get(user) ?? [];
+    const messages = this.member(id, user).inbox.get(user) ?? [];
+    return messages.map((message) => ({ ...message, mine: message.userId === user }));
   }
 
   react(id: string, user: string, emoji: string) {
