@@ -1911,6 +1911,7 @@ export function MediaView({
                 playbackAds={playbackAds}
                 localPlayback={localSelected ? (local.playback ?? undefined) : undefined}
                 onAdActive={setAdActive}
+                roomPlayer={chatPlayer}
                 onPlayer={room ? setChatPlayer : undefined}
                 roomPlayback={roomPlayback}
                 navigation={

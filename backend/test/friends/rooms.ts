@@ -134,8 +134,8 @@ export function roomTests(
     await post(b, 'reactions', { emoji: 'unknown' }, 400);
     await post(b, 'reactions', body, 204);
     expect(notify.mock.calls).toEqual([a, b].map(({ id }) => [id, room.slice(1), body.emoji]));
-    await post(b, 'reactions', body, 204);
-    await post(b, 'reactions', body, 204);
+    for (const emoji of ['yane-star', 'yane-love', '🍿', '👏', '😱', '😡', '😴', '😎', '🤯'])
+      await post(b, 'reactions', { emoji }, 204);
     await post(b, 'reactions', body, 429);
     await post(a, 'reactions', body, 204);
     await post(b, 'chat', { text: 'ok' }, 204);

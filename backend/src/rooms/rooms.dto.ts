@@ -22,7 +22,27 @@ const ROOM_BINDING =
 
 export const statuses = ['selecting', 'loading', 'ad', 'ready', 'watching', 'error'] as const;
 export class ReactionDto {
-  @IsIn(['👍', '❤️', '😂', '😮', '😢', '🔥']) emoji!: string;
+  @IsIn([
+    '👍',
+    '❤️',
+    '😂',
+    '😮',
+    '😢',
+    '🔥',
+    '🍿',
+    '👏',
+    '😱',
+    '😡',
+    '😴',
+    '😎',
+    '🤯',
+    '😍',
+    '👀',
+    '🤡',
+    'yane-star',
+    'yane-love',
+  ])
+  emoji!: string;
 }
 
 export class WatchlistDto {

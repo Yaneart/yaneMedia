@@ -349,7 +349,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
 
   react(id: string, user: string, emoji: string) {
     const room = this.member(id, user);
-    this.limit(room, 'reaction:' + user, Date.now(), 3, 5000);
+    this.limit(room, 'reaction:' + user, Date.now(), 10, 5000);
     for (const uid of room.members) this.friends.sendReaction(uid, id, emoji);
   }
 

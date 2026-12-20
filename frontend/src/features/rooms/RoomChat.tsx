@@ -1,6 +1,6 @@
 import NotificationIcon from '@mingcute/react/core-regular/notification';
 import NotificationOffIcon from '@mingcute/react/core-regular/notification-off';
-import { usePlayerChat } from './usePlayerChat';
+import { usePlayerChat, usePlayerMenu } from './usePlayerChat';
 import { createPortal } from 'react-dom';
 import ChatIcon from '@mingcute/react/core-regular/chat-3';
 import SendIcon from '@mingcute/react/core-regular/send-plane';
@@ -54,7 +54,13 @@ export function RoomChat({
       /* Session only. */
     }
   }
-  const [open, setOpen] = useState(false);
+  const [sidebar, setSidebar] = useState(false);
+  const [composing, setComposing] = useState(false);
+  const menu = usePlayerMenu(setComposing);
+  const open = overlay ? composing : sidebar;
+  useLayoutEffect(() => {
+    if (!overlay) setComposing(false);
+  }, [overlay]);
   const previousFrame = useRef<DOMRect | null>(null);
   const [draft, setDraft] = useState('');
   const [seen, setSeen] = useState<string>();
@@ -65,13 +71,14 @@ export function RoomChat({
   const selection = useRef<[number, number]>([0, 0]);
   const toggle = useRef<HTMLButtonElement>(null);
   const [following, setFollowing] = useState(true);
-  const unread = last && last !== seen && !messages.at(-1)?.mine;
+  const unread = (!overlay || hidden) && last && last !== seen && !messages.at(-1)?.mine;
 
   function changeOpen(next: boolean) {
     if (!player && window.matchMedia('(prefers-reduced-motion: no-preference)').matches) {
       previousFrame.current = slot.closest('.media-player-frame')?.getBoundingClientRect() ?? null;
     }
-    setOpen(next);
+    if (overlay) setComposing(next);
+    else setSidebar(next);
   }
 
   useLayoutEffect(() => {
@@ -86,7 +93,7 @@ export function RoomChat({
     }
     if (open) {
       input.current?.setSelectionRange(...selection.current);
-      if (window.matchMedia('(pointer: fine)').matches)
+      if (overlay || window.matchMedia('(pointer: fine)').matches)
         input.current?.focus({ preventScroll: true });
     }
     if (!from || !frame || player) return;
@@ -103,7 +110,7 @@ export function RoomChat({
       { duration: 240, easing: 'ease-out' },
     );
     return () => animation.cancel();
-  }, [open, player, slot]);
+  }, [open, player, slot, overlay]);
 
   useLayoutEffect(() => {
     const node = log.current;
@@ -118,7 +125,7 @@ export function RoomChat({
   }, [open, following, last, overlay]);
 
   function close() {
-    if (following) setSeen(last);
+    if (!overlay && following) setSeen(last);
     changeOpen(false);
     toggle.current?.focus({ preventScroll: true });
     if (!player) requestAnimationFrame(() => toggle.current?.scrollIntoView({ block: 'nearest' }));
@@ -128,142 +135,136 @@ export function RoomChat({
     mutationFn: (text: string) => postRoom(path, { text }),
     onSuccess: (_, text) => {
       setDraft((current) => (current.trim() === text ? '' : current));
-      setFollowing(true);
+      if (!overlay) setFollowing(true);
       void client.invalidateQueries({ queryKey });
     },
   });
 
+  const Toggle = player ? 'button' : Button;
   const panel = open && (
     <section
       aria-label="Чат комнаты"
-      slot={overlay ? 'overlay' : undefined}
+      {...(overlay ? menu : {})}
       data-overlay={!!overlay}
-      className="room-chat flex min-w-0 flex-col overflow-hidden rounded-card border border-context-border bg-surface text-sm shadow-surface"
+      className={
+        overlay
+          ? 'room-compose'
+          : 'room-chat flex min-w-0 flex-col overflow-hidden rounded-card border border-context-border bg-surface text-sm shadow-surface'
+      }
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === 'Escape') close();
       }}
       onKeyUp={(e) => e.stopPropagation()}
     >
-      <header className="relative flex shrink-0 items-center gap-2 overflow-hidden border-b border-context-border bg-watermark/10 px-3 py-2">
-        <YaneMark className="pointer-events-none absolute -top-8 right-8 size-32 rotate-12 text-watermark opacity-15" />
-        <ChatIcon className="size-5 text-accent-text" />
-        <h2 className="mr-auto font-semibold">Чат комнаты</h2>
-        {overlay && (
-          <IconButton
-            size="small"
-            variant="ghost"
-            className="relative"
-            onClick={togglePreviews}
-            aria-pressed={!hidden}
-            aria-label="Сообщения поверх видео"
-            title={hidden ? 'Показывать сообщения поверх видео' : 'Скрыть сообщения поверх видео'}
-          >
-            {hidden ? (
-              <NotificationOffIcon className="size-5" />
-            ) : (
-              <NotificationIcon className="size-5" />
-            )}
-          </IconButton>
-        )}
-        <IconButton
-          aria-label="Закрыть чат"
-          size="small"
-          variant="ghost"
-          className="hover:bg-watermark/20! hover:text-accent-text!"
-          onClick={close}
-        >
-          <CloseIcon className="size-5" />
-        </IconButton>
-      </header>
-      <div className="relative min-h-0 flex-1">
-        <div
-          role="log"
-          aria-label="Сообщения"
-          ref={log}
-          onScroll={({ currentTarget: n }) => {
-            const bottom = n.scrollHeight - n.scrollTop - n.clientHeight < 24;
-            if (!bottom && following) setSeen(last);
-            setFollowing(bottom);
-          }}
-          className="flex h-full flex-col gap-3 overflow-y-auto overscroll-contain p-3 [scrollbar-width:thin]"
-        >
-          {!messages.length && (
-            <div className="m-auto flex flex-col items-center gap-2 text-center text-text-secondary">
-              <span className="grid size-12 place-items-center rounded-full bg-watermark/15 text-accent-text">
-                <ChatIcon className="size-6" />
-              </span>
-              {chat.isError ? (
-                <Button variant="subtle" size="small" onClick={() => void chat.refetch()}>
-                  Повторить загрузку
-                </Button>
-              ) : chat.isPending ? (
-                'Загрузка…'
-              ) : (
-                <>
-                  <strong className="text-text-primary">Пока нет сообщений</strong>Обсудите просмотр
-                  с друзьями
-                </>
-              )}
-            </div>
-          )}
-          {messages.map((m) => {
-            const author = room.members.find((p) => p.userId === m.userId);
-            const avatar = author && mapAvatarUrl(author.avatarUrl);
-            return (
-              <div
-                key={m.id}
-                className={
-                  'flex max-w-[92%] shrink-0 items-end gap-2 first:mt-auto ' +
-                  (m.mine ? 'self-end' : 'self-start')
-                }
-              >
-                {!m.mine && (
-                  <span className="grid size-7 shrink-0 place-items-center overflow-hidden rounded-full bg-watermark/15 font-semibold text-accent-text">
-                    {avatar ? (
-                      <img src={avatar} alt="" className="size-full object-cover" />
-                    ) : (
-                      (author?.displayName.slice(0, 1) ?? '?')
-                    )}
+      {!overlay && (
+        <>
+          <header className="relative flex shrink-0 items-center gap-2 overflow-hidden border-b border-context-border bg-watermark/10 px-3 py-2">
+            <YaneMark className="pointer-events-none absolute -top-8 right-8 size-32 rotate-12 text-watermark opacity-15" />
+            <ChatIcon className="size-5 text-accent-text" />
+            <h2 className="mr-auto font-semibold">Чат комнаты</h2>
+            <IconButton
+              aria-label="Закрыть чат"
+              size="small"
+              variant="ghost"
+              className="hover:bg-watermark/20! hover:text-accent-text!"
+              onClick={close}
+            >
+              <CloseIcon className="size-5" />
+            </IconButton>
+          </header>
+          <div className="relative min-h-0 flex-1">
+            <div
+              role="log"
+              aria-label="Сообщения"
+              ref={log}
+              onScroll={({ currentTarget: n }) => {
+                const bottom = n.scrollHeight - n.scrollTop - n.clientHeight < 24;
+                if (!bottom && following) setSeen(last);
+                setFollowing(bottom);
+              }}
+              className="flex h-full flex-col gap-3 overflow-y-auto overscroll-contain p-3 [scrollbar-width:thin]"
+            >
+              {!messages.length && (
+                <div className="m-auto flex flex-col items-center gap-2 text-center text-text-secondary">
+                  <span className="grid size-12 place-items-center rounded-full bg-watermark/15 text-accent-text">
+                    <ChatIcon className="size-6" />
                   </span>
-                )}
-                <div
-                  data-mine={m.mine}
-                  className={
-                    'min-w-0 rounded-2xl px-3 py-2 ' +
-                    (m.mine ? 'rounded-br-sm bg-watermark/25' : 'rounded-bl-sm bg-surface-elevated')
-                  }
-                >
-                  <div className="mb-1 flex items-baseline gap-3 text-xs">
-                    <strong className="truncate text-accent-text">
-                      {m.mine ? 'Вы' : (author?.displayName ?? 'Бывший участник')}
-                    </strong>
-                    <time className="ml-auto text-text-secondary tabular-nums">
-                      {new Date(m.sentAt).toLocaleTimeString('ru', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                        hour12: false,
-                      })}
-                    </time>
-                  </div>
-                  <p className="wrap-anywhere whitespace-pre-wrap">{m.text}</p>
+                  {chat.isError ? (
+                    <Button variant="subtle" size="small" onClick={() => void chat.refetch()}>
+                      Повторить загрузку
+                    </Button>
+                  ) : chat.isPending ? (
+                    'Загрузка…'
+                  ) : (
+                    <>
+                      <strong className="text-text-primary">Пока нет сообщений</strong>Обсудите
+                      просмотр с друзьями
+                    </>
+                  )}
                 </div>
-              </div>
-            );
-          })}
-        </div>
-        {!following && (
-          <Button
-            size="small"
-            variant="secondary"
-            className="absolute bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap shadow-surface"
-            onClick={() => setFollowing(true)}
-          >
-            {unread ? 'Новые сообщения' : 'Вниз'}
-            <ArrowRightIcon className="size-4 rotate-90" />
-          </Button>
-        )}
-      </div>
+              )}
+              {messages.map((m) => {
+                const author = room.members.find((p) => p.userId === m.userId);
+                const avatar = author && mapAvatarUrl(author.avatarUrl);
+                return (
+                  <div
+                    key={m.id}
+                    className={
+                      'flex max-w-[92%] shrink-0 items-end gap-2 first:mt-auto ' +
+                      (m.mine ? 'self-end' : 'self-start')
+                    }
+                  >
+                    {!m.mine && (
+                      <span className="grid size-7 shrink-0 place-items-center overflow-hidden rounded-full bg-watermark/15 font-semibold text-accent-text">
+                        {avatar ? (
+                          <img src={avatar} alt="" className="size-full object-cover" />
+                        ) : (
+                          (author?.displayName.slice(0, 1) ?? '?')
+                        )}
+                      </span>
+                    )}
+                    <div
+                      data-mine={m.mine}
+                      className={
+                        'min-w-0 rounded-2xl px-3 py-2 ' +
+                        (m.mine
+                          ? 'rounded-br-sm bg-watermark/25'
+                          : 'rounded-bl-sm bg-surface-elevated')
+                      }
+                    >
+                      <div className="mb-1 flex items-baseline gap-3 text-xs">
+                        <strong className="truncate text-accent-text">
+                          {m.mine ? 'Вы' : (author?.displayName ?? 'Бывший участник')}
+                        </strong>
+                        <time className="ml-auto text-text-secondary tabular-nums">
+                          {new Date(m.sentAt).toLocaleTimeString('ru', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            hour12: false,
+                          })}
+                        </time>
+                      </div>
+                      <p className="wrap-anywhere whitespace-pre-wrap">{m.text}</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            {!following && (
+              <Button
+                size="small"
+                variant="secondary"
+                className="absolute bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap shadow-surface"
+                onClick={() => setFollowing(true)}
+              >
+                {unread ? 'Новые сообщения' : 'Вниз'}
+                <ArrowRightIcon className="size-4 rotate-90" />
+              </Button>
+            )}
+          </div>
+        </>
+      )}
       <form
         className="shrink-0 p-3 pt-1"
         onSubmit={(e) => {
@@ -273,6 +274,36 @@ export function RoomChat({
         }}
       >
         <div className="flex items-end gap-1 rounded-2xl border border-context-border bg-surface-elevated p-1 transition-shadow focus-within:border-watermark focus-within:ring-2 focus-within:ring-watermark/25 hover:border-watermark/70">
+          {overlay && (
+            <>
+              <IconButton
+                size="small"
+                variant="ghost"
+                className="relative"
+                onClick={togglePreviews}
+                aria-pressed={!hidden}
+                aria-label="Сообщения поверх видео"
+                title={
+                  hidden ? 'Показывать сообщения поверх видео' : 'Скрыть сообщения поверх видео'
+                }
+              >
+                {hidden ? (
+                  <NotificationOffIcon className="size-5" />
+                ) : (
+                  <NotificationIcon className="size-5" />
+                )}
+              </IconButton>
+              <IconButton
+                aria-label="Закрыть чат"
+                size="small"
+                variant="ghost"
+                className="order-last"
+                onClick={close}
+              >
+                <CloseIcon className="size-5" />
+              </IconButton>
+            </>
+          )}
           <textarea
             ref={input}
             onBlur={({ currentTarget }) => {
@@ -322,24 +353,26 @@ export function RoomChat({
   return (
     <>
       {createPortal(
-        <Button
+        <Toggle
+          type="button"
           ref={toggle}
           slot={player ? 'controls' : undefined}
-          size="custom"
-          variant="bare"
+          {...(player
+            ? { 'data-yp-control': '', 'data-tooltip': 'Чат комнаты' }
+            : ({ size: 'custom', variant: 'bare', title: 'Чат комнаты' } as const))}
+          aria-controls={overlay ? menu.id : undefined}
           aria-expanded={open}
           aria-label={unread && !open ? 'Чат комнаты, новые сообщения' : 'Чат комнаты'}
-          title="Чат комнаты"
           onKeyDown={(e) => e.stopPropagation()}
           className={
             player
-              ? 'room-chat-control'
+              ? undefined
               : 'group relative scroll-mt-24 h-10 min-w-10 rounded-full! border border-context-border bg-surface-elevated text-sm hover:border-watermark hover:bg-watermark/20 hover:text-accent-text aria-expanded:border-watermark aria-expanded:bg-watermark/20 aria-expanded:text-accent-text sm:px-3'
           }
           onClick={() => {
             if (open) return close();
             changeOpen(true);
-            setFollowing(true);
+            if (!overlay) setFollowing(true);
           }}
         >
           {player ? (
@@ -368,12 +401,15 @@ export function RoomChat({
               }
             />
           )}
-        </Button>,
+        </Toggle>,
         player?.control ?? slot,
       )}
       {overlay
         ? createPortal(
-            panel || (!hidden && chat.data && <Previews messages={chat.data} room={room} />),
+            <>
+              {panel}
+              {!hidden && chat.data && <Previews messages={chat.data} room={room} />}
+            </>,
             overlay,
           )
         : panel}
@@ -387,13 +423,13 @@ function Previews({ messages, room }: { messages: Message[]; room: Room }) {
   useLayoutEffect(() => {
     const known = new Set(previous.current.map((m) => m.id));
     previous.current = messages;
-    const incoming = messages.filter((m) => !m.mine && !known.has(m.id));
+    const incoming = messages.filter((m) => !known.has(m.id));
     if (incoming.length) setItems((current) => [...current, ...incoming].slice(-3));
   }, [messages]);
   return (
     <div
       slot="overlay"
-      className="room-previews pointer-events-none absolute right-[3%] top-[14%] z-1 flex max-h-[48%] w-[min(85%,22rem)] flex-col items-end gap-2 overflow-hidden text-sm text-white"
+      className="room-previews pointer-events-none absolute right-[3%] top-[12%] z-1 flex max-h-[48%] w-[min(85%,22rem)] flex-col items-end gap-2 overflow-hidden text-sm text-white"
       aria-hidden
     >
       {items.map((m) => (
@@ -404,7 +440,9 @@ function Previews({ messages, room }: { messages: Message[]; room: Room }) {
         >
           <p className="line-clamp-2 wrap-anywhere">
             <strong className="mr-2 text-blue-300">
-              {room.members.find((p) => p.userId === m.userId)?.displayName ?? 'Участник'}
+              {m.mine
+                ? 'Вы'
+                : (room.members.find((p) => p.userId === m.userId)?.displayName ?? 'Участник')}
             </strong>
             {m.text}
           </p>

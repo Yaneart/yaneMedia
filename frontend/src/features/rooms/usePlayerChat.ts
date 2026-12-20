@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useState } from 'react';
 
 type Targets = { control: HTMLElement; overlay: HTMLElement | null };
 
@@ -26,4 +26,18 @@ export function usePlayerChat(player: HTMLElement | null) {
     };
   }, [player]);
   return targets;
+}
+
+export function usePlayerMenu(setOpen: (open: boolean) => void) {
+  const id = useId();
+  const ref = useCallback(
+    (panel: HTMLElement | null) => {
+      if (!panel) return;
+      const dismiss = () => setOpen(false);
+      panel.addEventListener('yp-dismiss', dismiss);
+      return () => panel.removeEventListener('yp-dismiss', dismiss);
+    },
+    [setOpen],
+  );
+  return { id, ref, slot: 'overlay', 'data-yp-menu': '' };
 }

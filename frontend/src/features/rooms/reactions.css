@@ -1,0 +1,194 @@
+.reaction-tray {
+  container-type: inline-size;
+  color: var(--theme-text-secondary);
+}
+.reaction-bar {
+  --cell: 44px;
+  display: flex;
+  align-items: center;
+  padding: 6px 10px;
+  gap: 4px;
+}
+.reaction-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-width: 0;
+}
+.reaction-list button,
+.reaction-more {
+  width: var(--cell);
+  height: var(--cell);
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.reaction-bar button:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--theme-watermark) 20%, transparent);
+  color: var(--theme-accent-text);
+}
+.room-sticker,
+.yane-medal {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  transition: transform 0.2s;
+}
+.room-sticker img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.reaction-list :is(.room-sticker, .yane-medal) {
+  width: 70%;
+  height: 70%;
+}
+.room-sticker svg,
+.yane-medal svg {
+  position: absolute;
+  color: white;
+  width: 70%;
+  filter: drop-shadow(0 2px 2px #291b7166);
+}
+.room-sticker svg {
+  width: 60%;
+  top: 15%;
+}
+.yane-medal {
+  border-radius: 34%;
+  transform: rotate(-9deg) scale(0.9);
+  background: radial-gradient(circle at 35% 8%, #a3eeff, #4383ff 42%, #3021ad 95%);
+  box-shadow:
+    inset 0 1px 3px #fff9,
+    inset 0 -3px 4px #12096166;
+}
+.yane-medal:after {
+  content: '';
+  position: absolute;
+  right: -16%;
+  top: -18%;
+  width: 48%;
+  height: 48%;
+  background: linear-gradient(#fff8bd, #ffaf23);
+  clip-path: polygon(50% 0, 65% 35%, 100% 50%, 65% 65%, 50% 100%, 35% 65%, 0 50%, 35% 35%);
+}
+.reaction-bar[data-expanded='false'] .reaction-list {
+  flex-wrap: nowrap;
+}
+@container (width < 950px) {
+  .reaction-bar[data-expanded='false'] .reaction-list button:nth-child(n + 13) {
+    display: none;
+  }
+}
+@container (width < 680px) {
+  .reaction-bar[data-expanded='false'] .reaction-list button:nth-child(n + 9) {
+    display: none;
+  }
+}
+@container (width < 490px) {
+  .reaction-bar[data-expanded='false'] .reaction-list button:nth-child(n + 5) {
+    display: none;
+  }
+}
+@container (width < 310px) {
+  .reaction-bar {
+    --cell: 38px;
+    padding-inline: 4px;
+  }
+}
+@container (width < 260px) {
+  .reaction-bar[data-expanded='false'] .reaction-list button:nth-child(n + 4) {
+    display: none;
+  }
+}
+@container (width >= 950px) {
+  .reaction-more {
+    display: none;
+  }
+}
+.reaction-bar[data-floating='true'] {
+  position: absolute;
+  z-index: 4;
+  bottom: var(--yp-menu-bottom);
+  right: max(10px, env(safe-area-inset-right));
+  flex-direction: column;
+  width: min(306px, 100% - 20px);
+  max-height: calc(100% - var(--yp-menu-bottom) - 10px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  cursor: auto;
+}
+.reaction-bar[data-floating='true'] .reaction-list {
+  justify-content: center;
+}
+.room-bursts {
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
+  left: 4%;
+  bottom: 38%;
+  height: 24%;
+  width: min(43%, 450px);
+}
+.room-bursts > span {
+  position: absolute;
+  width: clamp(32px, 5cqw, 64px);
+  aspect-ratio: 1;
+  filter: drop-shadow(0 4px 6px #0005);
+  animation: reaction-rise 2.1s both;
+}
+@keyframes reaction-rise {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(-20%) scale(1.1);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-160%) rotate(10deg);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .reaction-list button:hover > span {
+    transform: translateY(-3px) scale(1.17);
+  }
+  .reaction-list button:active > span {
+    transform: scale(0.87);
+  }
+  .reaction-tray .reaction-bar[data-expanded='true'] {
+    animation: chat-enter 0.2s ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .room-bursts > span {
+    transform: none !important;
+  }
+}
+
+@media (max-width: 540px) {
+  .room-bursts:has(~ .reaction-bar[data-floating='true']) {
+    bottom: min(72%, 380px);
+  }
+}
+@media (max-height: 340px) {
+  .reaction-bar[data-floating='true'] {
+    padding-block: 1px;
+  }
+}
+@media (min-width: 2200px) {
+  .reaction-bar {
+    --cell: 52px;
+  }
+  .reaction-bar[data-floating='true'] {
+    width: 352px;
+  }
+}

@@ -55,6 +55,7 @@ export type MediaPlayerProps = {
   torrentTimeline?: TorrentVideoTimeline;
   localPlayback?: LocalPlayback;
   preferences?: PreferencesAdapter;
+  roomPlayer?: HTMLElement | null;
   onPlayer?: (player: HTMLElement | null) => void;
   roomPlayback?: RoomPlayback;
   onAdActive?: (active: boolean) => void;
@@ -138,6 +139,7 @@ export function MediaPlayer({
   localPlayback,
   preferences,
   onAdActive,
+  roomPlayer,
   onPlayer,
   roomPlayback,
   navigation,
@@ -417,6 +419,7 @@ export function MediaPlayer({
         <RoomReactions
           key={roomPlayback.room.id}
           roomId={roomPlayback.room.id}
+          player={roomPlayer ?? null}
           frame={videoFrame}
         />
       )}

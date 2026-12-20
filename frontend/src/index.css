@@ -739,97 +739,67 @@
   }
 }
 
-/* Slotted controls inherit player variables, but not its button selectors. */
-.room-chat-control {
-  --chat-size: 44px;
-  /* Match mobile settings so the controls slot follows it, before fullscreen (5). */
-  order: 4;
-  position: relative;
-  flex: 0 0 var(--chat-size);
-  width: var(--chat-size);
-  height: var(--chat-size);
-  border-radius: 10px;
-  background: transparent;
-  color: #f1f0ecc9;
-  transition:
-    background 180ms,
-    color 180ms,
-    transform 180ms;
-}
-.room-chat-control svg {
-  width: 18px;
-  height: 18px;
-}
-@media not (any-pointer: coarse) {
-  @container (width > 880px) {
-    .room-chat-control {
-      --chat-size: var(--yp-size, 48px);
-      --chat-active: #315fbd24;
-      order: 0;
-      border-radius: 50%;
-      background: #10111270;
-    }
-    .room-chat-control svg {
-      width: 24px;
-      height: 24px;
-    }
+/* Keep Tailwind preflight from overriding yanePlayer slot styles. */
+@layer base {
+  yane-player > :is([data-yp-control], [data-yp-surface]) {
+    all: revert-layer;
   }
 }
-.room-chat-control:is(:hover, :focus-visible) {
-  color: #f1f0ec;
-  background: #ffffff12;
+yane-player > [data-yp-control] svg {
+  width: var(--yp-icon-size);
+  height: var(--yp-icon-size);
 }
-.room-chat-control:focus-visible {
-  outline: 2px solid var(--yp-accent-ink);
-  outline-offset: 3px;
-  box-shadow: none;
-}
-.room-chat-control:active {
-  scale: none;
-  transform: scale(0.94);
-}
-.room-chat-control[aria-expanded='true'] {
-  color: var(--yp-accent-ink);
-  background: var(--chat-active, transparent);
-}
-.room-chat[data-overlay='true'] {
+
+.room-compose {
   position: absolute;
   z-index: 3;
-  top: max(1rem, env(safe-area-inset-top));
-  right: max(1rem, env(safe-area-inset-right));
-  width: min(24rem, 100% - 2rem);
-  height: min(40rem, 100% - max(28%, 6rem) - max(1rem, env(safe-area-inset-top)));
-  margin: 0;
-  background: color-mix(in srgb, var(--theme-surface) 38%, transparent);
-  backdrop-filter: blur(7px);
-  color: var(--theme-text-primary);
+  right: max(3%, env(safe-area-inset-right));
+  bottom: var(--yp-menu-bottom);
+  width: min(94%, 28rem);
   cursor: auto;
   user-select: text;
 }
-.room-chat[data-overlay='true'] > header {
-  background: color-mix(in srgb, var(--theme-surface) 74%, transparent);
+.room-compose form {
+  padding: 0;
 }
-@media (max-width: 880px), (any-pointer: coarse) {
-  .room-chat[data-overlay='true'] {
-    width: min(19rem, 100% - 2rem);
-    max-height: 20rem;
+.room-compose form > div,
+.room-compose [role='alert'] {
+  background: #10141edb;
+  backdrop-filter: blur(16px);
+  color: white;
+  border-color: #ffffff38;
+  border-radius: 22px;
+}
+.room-compose [role='alert'] {
+  padding: 6px 12px;
+}
+.room-compose button {
+  color: #dce6ff;
+}
+.room-compose textarea {
+  max-height: 5rem;
+}
+.room-compose textarea::placeholder {
+  color: #bdc5d3;
+}
+.room-compose ~ .room-previews {
+  max-height: calc(88% - 200px);
+}
+@media (max-height: 490px), (orientation: portrait) {
+  .room-compose {
+    top: max(8px, env(safe-area-inset-top));
+    bottom: auto;
   }
-  .room-chat[data-overlay='true'] > header {
-    padding-block: 0.25rem;
+  .room-compose ~ .room-previews {
+    top: calc(92px + env(safe-area-inset-top));
+    max-height: calc(100% - 185px);
   }
-  .room-chat[data-overlay='true'] > form,
-  .room-chat[data-overlay='true'] [role='log'] {
-    padding: 0.5rem;
-  }
-  @media (orientation: portrait) {
-    .room-chat[data-overlay='true'] {
-      /* Leave room for a centered 16:9 video and the top safe area. */
-      max-height: clamp(15rem, 50% - 28.125vw - max(2rem, env(safe-area-inset-top)), 20rem);
-    }
+  .room-compose textarea {
+    max-height: 64px;
   }
 }
-.room-chat[data-overlay='true'] [data-mine='true'] {
-  background: color-mix(in srgb, var(--theme-watermark) 28%, var(--theme-surface));
+.room-previews {
+  justify-content: safe flex-end;
 }
 .room-previews > div {
   animation: chat-preview 5s both;
