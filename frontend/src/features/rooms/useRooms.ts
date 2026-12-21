@@ -68,14 +68,19 @@ export function roomPath({ code, mediaRef, episode }: RoomTarget) {
   return createMediaPath(mediaRef, code) + (params.size ? '?' + params : '');
 }
 
-export function roomLabel({ title, episode, binding }: Content) {
+export function roomLabel(item: Content) {
+  return [item.title, roomDetails(item)].filter(Boolean).join(' · ');
+}
+
+export function roomDetails({ episode, binding }: Content) {
   const [kind, hash, index, bytes] = binding?.split(':') ?? [];
+  let source = '';
   if (kind === 'torrent')
-    title += ` · Раздача ${hash.slice(0, 10)}… · Файл №${index} (${(Number(bytes) / 1048576).toFixed(1)} МиБ)`;
-  if (kind === 'ani') title += ' · AniLiberty №' + hash;
-  if (!episode) return title;
+    source = `Раздача ${hash.slice(0, 10)}… · Файл №${index} (${(Number(bytes) / 1048576).toFixed(1)} МиБ)`;
+  if (kind === 'ani') source = 'AniLiberty №' + hash;
+  if (!episode) return source;
   return [
-    title,
+    source,
     episode.seasonNumber !== undefined && 'Сезон ' + episode.seasonNumber,
     'Серия ' + episode.episodeNumber,
   ]

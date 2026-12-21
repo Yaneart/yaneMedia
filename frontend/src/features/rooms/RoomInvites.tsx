@@ -1,8 +1,13 @@
-import { NoticeSender } from '@/shared/ui/Notification';
+import { useEffect, useState, type ReactNode } from 'react';
+import ClockIcon from '@mingcute/react/core-regular/clock';
+import { createPublicProfilePath } from '@/app/router/routes';
+import { getWatchPosterSrcSet, type MediaSummary } from '@/entities/media';
+import { CheckIcon, MoviesIcon, PlayIcon } from '@/shared/ui/Icons';
 import { useLocation, useNavigate, Link } from 'react-router';
-import { Button, ConfirmDialog, Feedback, actionLink } from '@/shared';
+import { Button, ConfirmDialog, Feedback, YaneMark, actionLink } from '@/shared';
 import {
   postRoom,
+  roomDetails,
   roomLabel,
   roomPath,
   useRoomAction,
@@ -37,37 +42,204 @@ export function RequestWatch({ userId, watchId }: { userId: string; watchId: str
   );
 }
 
-export function WatchNotice({ item }: { item: WatchRequest }) {
+function useRemainingSeconds(expiresAt: number, open: boolean) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!open) return;
+    const tick = () => {
+      const time = Date.now();
+      setNow(time);
+      if (time >= expiresAt) window.clearInterval(timer);
+    };
+    const timer = window.setInterval(tick, 1000);
+    tick();
+    return () => window.clearInterval(timer);
+  }, [open, expiresAt]);
+  return Math.max(0, Math.ceil((expiresAt - now) / 1000));
+}
+
+function Countdown({ expiresAt, seconds }: { expiresAt: number; seconds: number }) {
+  const label = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+  return (
+    <time
+      role="timer"
+      dateTime={new Date(expiresAt).toISOString()}
+      title={'До ' + new Date(expiresAt).toLocaleTimeString('ru')}
+      className={`flex shrink-0 items-center gap-1 tabular-nums motion-safe:transition-colors ${seconds <= 60 ? 'text-error' : 'text-text-secondary'}`}
+    >
+      <ClockIcon className="size-4" aria-hidden />
+      {seconds ? label : 'Истекло'}
+    </time>
+  );
+}
+
+type NoticeOptions = { open?: boolean; onClose: () => void };
+
+function WatchCard({
+  item,
+  media,
+  open = true,
+  onClose,
+  children,
+}: NoticeOptions & {
+  item: Invitation | WatchRequest;
+  media?: MediaSummary;
+  children: ReactNode;
+}) {
+  const invite = 'invitationId' in item;
+  const { sender, expiresAt } = item;
+  const seconds = useRemainingSeconds(expiresAt, open);
+  const details = invite ? roomDetails(item) : '';
+  const [failedPoster, setFailedPoster] = useState<string>();
+  const poster = media?.poster?.url !== failedPoster ? media?.poster : undefined;
+  const image = poster && { src: poster.url, srcSet: getWatchPosterSrcSet(poster), sizes: '5rem' };
+  return (
+    <article className="notice-card room-notice relative isolate space-y-3 max-[360px]:p-3">
+      {image && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 -z-10 mb-0 overflow-hidden rounded-[inherit]"
+        >
+          <img {...image} loading="lazy" alt="" className="room-notice-glow" />
+        </div>
+      )}
+      <header className="flex items-center justify-between gap-2 text-caption">
+        <span className="flex items-center gap-1.5 font-semibold text-accent-text">
+          <MoviesIcon aria-hidden className="size-4 shrink-0" />
+          {invite ? 'Приглашение' : 'Запрос на вход'}
+        </span>
+        <Countdown expiresAt={expiresAt} seconds={seconds} />
+      </header>
+      <div className="flex items-center gap-3">
+        {invite && (
+          <div
+            aria-hidden
+            className="relative grid aspect-2/3 w-16 shrink-0 place-items-center overflow-hidden rounded-control bg-watermark/10 text-accent-text min-[380px]:w-18"
+          >
+            <YaneMark className="w-10 -rotate-12 opacity-60" />
+            {poster && (
+              <img
+                alt=""
+                className="absolute inset-0 size-full object-cover"
+                {...image}
+                loading="lazy"
+                onError={() => setFailedPoster(poster.url)}
+              />
+            )}
+          </div>
+        )}
+        <div className="min-w-0 flex-1">
+          <h3
+            className="line-clamp-3 text-lg leading-tight font-bold text-balance"
+            title={item.title}
+          >
+            <bdi>{item.title}</bdi>
+          </h3>
+          {details && <p className="mt-1 text-caption text-text-secondary">{details}</p>}
+          <Link
+            to={createPublicProfilePath(sender.handle)}
+            onClick={(event) => {
+              if (
+                !event.metaKey &&
+                !event.ctrlKey &&
+                !event.altKey &&
+                !event.shiftKey &&
+                event.button === 0
+              )
+                onClose();
+            }}
+            className="mt-2 flex min-h-11 w-fit max-w-full items-center gap-2 rounded-control hover:text-accent-text focus-visible:outline-2 focus-visible:outline-action motion-safe:transition-colors"
+          >
+            <span
+              aria-hidden
+              className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-watermark/15 font-semibold text-accent-text"
+            >
+              {sender.avatarUrl ? (
+                <img alt="" src={sender.avatarUrl} className="size-full object-cover" />
+              ) : (
+                Array.from(sender.displayName)[0]
+              )}
+            </span>
+            <div className="min-w-0 leading-snug">
+              <p className="truncate font-semibold" title={sender.displayName}>
+                {sender.displayName}
+              </p>
+              <p className="truncate text-caption text-text-secondary">@{sender.handle}</p>
+            </div>
+          </Link>
+        </div>
+      </div>
+      {seconds > 0 ? (
+        children
+      ) : (
+        <p className="grid min-h-11 items-center text-caption text-text-secondary">
+          {invite ? 'Приглашение больше не действует.' : 'Время ответа на запрос истекло.'}
+        </p>
+      )}
+    </article>
+  );
+}
+
+function WatchActions({
+  label,
+  pending,
+  accept,
+  decline,
+  invite = false,
+}: {
+  label: string;
+  pending: boolean;
+  accept: () => void;
+  decline: () => void;
+  invite?: boolean;
+}) {
+  const Icon = invite ? PlayIcon : CheckIcon;
+  return (
+    <fieldset disabled={pending} className="grid min-w-0 grid-cols-[1fr_auto] gap-2">
+      <Button
+        size="custom"
+        className={`min-h-11 px-2 text-sm ${invite ? 'room-join-button hover:bg-accent-text hover:opacity-100! hover:shadow-md hover:shadow-watermark/25 focus-visible:bg-accent-text' : ''}`}
+        onClick={accept}
+      >
+        <Icon aria-hidden className="hidden size-4 min-[360px]:block" />
+        {label}
+      </Button>
+      <Button
+        size="custom"
+        className="min-h-11 border border-text-primary/15 bg-text-primary/5 px-3 text-sm hover:border-error/40 hover:bg-error/10 hover:text-error focus-visible:text-error"
+        variant="bare"
+        onClick={decline}
+      >
+        Отклонить
+      </Button>
+    </fieldset>
+  );
+}
+
+export function WatchNotice({ item, open, onClose }: NoticeOptions & { item: WatchRequest }) {
   const action = useRoomAction();
   function answer(choice: 'approve' | 'reject') {
     action.mutate(() => postRoom('/requests/' + item.id + '/' + choice));
   }
   return (
-    <section className="notice-card space-y-3">
-      <NoticeSender sender={item.sender} />
-      <p>
-        Хочет смотреть «<bdi>{item.title}</bdi>» вместе с вами.
-      </p>
+    <WatchCard item={item} open={open} onClose={onClose}>
       <p className="text-caption text-text-secondary">
         {item.existing
-          ? 'Отправить приглашение в комнату?'
-          : 'Создать комнату и отправить приглашение?'}{' '}
-        До {new Date(item.expiresAt).toLocaleTimeString('ru')}.
+          ? 'Хочет присоединиться к просмотру в вашей комнате.'
+          : 'Хочет смотреть вместе. При согласии создадим комнату и отправим приглашение.'}
       </p>
-      <fieldset disabled={action.isPending} className="grid grid-cols-2 gap-2 [&>button]:min-h-11">
-        <Button size="small" onClick={() => answer('approve')}>
-          Разрешить
-        </Button>
-        <Button size="small" variant="subtle" onClick={() => answer('reject')}>
-          Отклонить
-        </Button>
-      </fieldset>
+      <WatchActions
+        pending={action.isPending}
+        label={item.existing ? 'Пригласить' : 'Создать комнату'}
+        accept={() => answer('approve')}
+        decline={() => answer('reject')}
+      />
       {action.isError && (
         <Feedback compact tone="error">
           Не удалось ответить. Проверьте, актуален ли запрос.
         </Feedback>
       )}
-    </section>
+    </WatchCard>
   );
 }
 
@@ -96,6 +268,7 @@ function useAnswer(id: string, invitationId: string, onClose: () => void) {
   }
   return {
     answer,
+    active,
     warning,
     loading: rooms.isLoading,
     pending: action.isPending,
@@ -134,34 +307,51 @@ export function RoomLink({ authenticated }: { authenticated: boolean }) {
   );
 }
 
-export function RoomNotice({ item, onClose }: { item: Invitation; onClose: () => void }) {
-  const { answer, pending, error, warning, loading } = useAnswer(
+export function RoomNotice({
+  item,
+  media,
+  open,
+  onClose,
+}: NoticeOptions & {
+  item: Invitation;
+  media?: MediaSummary;
+}) {
+  const { answer, active, pending, error, warning, loading } = useAnswer(
     item.id,
     item.invitationId,
     onClose,
   );
+  const [switchFrom, setSwitchFrom] = useState<string>();
+  const confirming = active && switchFrom === active.id;
   return (
-    <article className="notice-card space-y-3">
-      <NoticeSender sender={item.sender} />
-      <div className="rounded-control bg-watermark/10 p-3">
-        <p className="text-caption text-text-secondary">Приглашает смотреть вместе</p>
-        <p className="mt-1 font-semibold wrap-anywhere">{roomLabel(item)}</p>
-      </div>
-      {warning && <p className="text-caption text-text-secondary">{warning}</p>}
-      <div className="flex flex-wrap gap-2 [&>button]:min-h-11 [&>button]:grow">
-        <Button size="small" disabled={pending || loading} onClick={() => answer(true)}>
-          {warning ? 'Перейти в комнату' : 'Присоединиться'}
-        </Button>
-        <Button size="small" variant="subtle" disabled={pending} onClick={() => answer(false)}>
-          Отклонить
-        </Button>
-      </div>
-      {error && (
-        <Feedback compact tone="error">
-          {error}
-        </Feedback>
+    <WatchCard item={item} media={media} open={open} onClose={onClose}>
+      <WatchActions
+        invite
+        pending={pending || loading}
+        label="Смотреть вместе"
+        accept={() => (active ? setSwitchFrom(active.id) : answer(true))}
+        decline={() => answer(false)}
+      />
+      {confirming ? (
+        <ConfirmDialog
+          title="Сменить комнату?"
+          confirmLabel="Перейти"
+          confirmVariant={active.owner ? 'danger' : 'primary'}
+          pending={pending}
+          error={error}
+          onCancel={() => setSwitchFrom(undefined)}
+          onConfirm={() => answer(true)}
+        >
+          {warning} Вы перейдёте в комнату «<bdi>{item.title}</bdi>».
+        </ConfirmDialog>
+      ) : (
+        error && (
+          <Feedback compact tone="error">
+            {error}
+          </Feedback>
+        )
       )}
-    </article>
+    </WatchCard>
   );
 }
 

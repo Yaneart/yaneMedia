@@ -1,10 +1,10 @@
 import { NoticeSender } from '@/shared/ui/Notification';
 import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import { RoomNotice, WatchNotice } from '@/features/rooms/RoomInvites';
-import { useRooms } from '@/features/rooms/useRooms';
+import { useRooms, type Invitation, type WatchRequest } from '@/features/rooms/useRooms';
 import { useMutation } from '@tanstack/react-query';
 import BellIcon from '@mingcute/react/core-regular/notification';
-import { type MouseEvent, useEffect, useId, useRef, useState } from 'react';
+import { type MouseEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { useCommentReplies } from './useCommentReplies';
 import { mapAvatarUrl } from '@/entities/profile/api/profileApi';
 import { Link, createPath, useLocation, useNavigate } from 'react-router';
@@ -15,7 +15,7 @@ import {
   type FriendNotice,
   type useFriendInbox,
 } from '@/features/friends/useFriends';
-import { MediaLink } from '@/entities/media';
+import { MediaLink, useMediaSummaryResolution } from '@/entities/media';
 import { mapMediaArtwork } from '@/entities/media/api/mapMediaSummary';
 import { Button, DeleteIcon, Feedback, Skeleton, YaneMark } from '@/shared';
 import { CheckIcon } from '@/shared/ui/Icons';
@@ -27,6 +27,35 @@ import {
 } from './api';
 import { useReleaseInbox } from './useReleaseInbox';
 import './release-notifications.css';
+
+function noticeKey(item: Invitation | WatchRequest) {
+  return 'invitationId' in item ? item.invitationId : item.id;
+}
+
+// A socket refresh can remove a card before its mutation finishes.
+function useRoomRows(data: ReturnType<typeof useRooms>['data'], open: boolean) {
+  const items = useMemo(
+    () => [...(data?.requests ?? []), ...(data?.invitations ?? [])],
+    [data?.requests, data?.invitations],
+  );
+  const [previous, setPrevious] = useState(items);
+  const keys = new Set(items.map(noticeKey));
+  const rows = items.map((item) => ({ item, leaving: false }));
+  if (open)
+    previous.forEach((item, index) => {
+      if (!keys.has(noticeKey(item))) rows.splice(index, 0, { item, leaving: true });
+    });
+  const leaving = rows.length > items.length;
+  useEffect(() => {
+    if (!leaving || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setPrevious(items);
+      return;
+    }
+    const timer = window.setTimeout(() => setPrevious(items), 240);
+    return () => window.clearTimeout(timer);
+  }, [items, leaving]);
+  return rows;
+}
 
 const fullDate = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long' });
 const time = new Intl.DateTimeFormat('ru-RU', { timeStyle: 'short' });
@@ -279,6 +308,11 @@ export function ReleaseNotificationsPanel({
   const rooms = useRooms();
   const requests = rooms.data?.requests ?? [];
   const invitations = rooms.data?.invitations ?? [];
+  const roomRows = useRoomRows(rooms.data, open);
+  const { resolution } = useMediaSummaryResolution(
+    invitations.map((item) => item.mediaRef),
+    { enabled: open },
+  );
   const replyCount = replies.inbox.data?.count ?? 0;
   const unread = replyCount + releasesUnread + ids.length + invitations.length + requests.length;
   const busy =
@@ -304,6 +338,7 @@ export function ReleaseNotificationsPanel({
         if (path) void navigate(path, { replace: path === createPath(location) });
       }}
       onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         onClose();
       }}
@@ -396,11 +431,29 @@ export function ReleaseNotificationsPanel({
               Не удалось обновить приглашения.
             </Feedback>
           )}
-          {requests.map((item) => (
-            <WatchNotice key={item.id} item={item} />
-          ))}
-          {invitations.map((item) => (
-            <RoomNotice key={item.invitationId} item={item} onClose={onClose} />
+          {roomRows.map(({ item, leaving }) => (
+            <div
+              className="room-notice-row"
+              key={noticeKey(item)}
+              inert={leaving}
+              data-leaving={leaving || undefined}
+            >
+              <div className="min-h-0 min-w-0 overflow-clip">
+                {'invitationId' in item ? (
+                  <RoomNotice
+                    open={open}
+                    item={item}
+                    media={
+                      resolution?.matches.find((match) => match.requestedMediaRef === item.mediaRef)
+                        ?.media
+                    }
+                    onClose={onClose}
+                  />
+                ) : (
+                  <WatchNotice item={item} open={open} onClose={onClose} />
+                )}
+              </div>
+            </div>
           ))}
           {(friends.isError || friendRead.isError) && (
             <Feedback tone="error" compact>
