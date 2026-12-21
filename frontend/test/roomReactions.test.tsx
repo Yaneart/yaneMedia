@@ -1,4 +1,4 @@
-﻿import { afterAll, expect, mock, test } from 'bun:test';
+import { afterAll, expect, mock, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 
 GlobalRegistrator.register({ url: 'http://localhost:5173' });
@@ -7,40 +7,47 @@ mock.module('@/entities/auth', () => ({
   getAuthAccountKey: () => 'viewer',
 }));
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
-const { render } = await import('@testing-library/react');
+const { act, render } = await import('@testing-library/react');
 const { RoomReactions } = await import('../src/features/rooms/RoomReactions');
 
 afterAll(() => GlobalRegistrator.unregister());
 
-test('reactions follow fullscreen host, inner fullscreen and exit', () => {
+test('reaction overlay stays slotted while controls follow fullscreen and player changes', () => {
   const frame = document.createElement('div');
-  const host = document.createElement('yane-player');
-  const root = host.attachShadow({ mode: 'open' });
-  const inner = document.createElement('div');
-  root.append(inner);
-  frame.append(host);
-  const { unmount } = render(
-    <QueryClientProvider client={new QueryClient()}>
-      <RoomReactions roomId="test" frame={{ current: frame }} />
-    </QueryClientProvider>,
+  const player = document.createElement('yane-player');
+  frame.append(player);
+  const client = new QueryClient();
+  const view = (target: HTMLElement | null) => (
+    <QueryClientProvider client={client}>
+      <RoomReactions roomId="test" frame={{ current: frame }} player={target} />
+    </QueryClientProvider>
   );
-  const layer = frame.lastElementChild;
-  expect(layer).not.toBe(host);
-  function fullscreen(full: Element | null, nested: Element | null) {
-    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: full });
-    Object.defineProperty(root, 'fullscreenElement', { configurable: true, value: nested });
-    document.dispatchEvent(new Event('fullscreenchange'));
+  const { unmount, rerender, container } = render(view(null));
+  const layer = '.room-bursts[slot="overlay"]';
+  const control = 'button[slot="controls"][data-yp-control]';
+  function fullscreen(value: HTMLElement | null) {
+    act(() => {
+      Object.defineProperty(document, 'fullscreenElement', { configurable: true, value });
+      document.dispatchEvent(new Event('fullscreenchange'));
+    });
   }
   try {
-    fullscreen(host, null);
-    expect(layer?.parentNode === root).toBe(true);
-    fullscreen(host, inner);
-    expect(layer?.parentNode === inner).toBe(true);
-    fullscreen(null, null);
-    expect(layer?.parentNode === frame).toBe(true);
+    expect(frame.querySelector(layer)?.parentNode === frame).toBe(true);
+    rerender(view(player));
+    const overlay = player.querySelector(layer);
+    expect(overlay).not.toBeNull();
+    expect(container.querySelector('.reaction-tray')).not.toBeNull();
+    fullscreen(player);
+    expect(player.querySelector(control)).not.toBeNull();
+    expect(container.querySelector('.reaction-tray')).toBeNull();
+    expect(player.querySelector(layer) === overlay).toBe(true);
+    fullscreen(null);
+    expect(player.querySelector(control)).toBeNull();
+    expect(container.querySelector('.reaction-tray')).not.toBeNull();
+    expect(player.querySelector(layer) === overlay).toBe(true);
   } finally {
     unmount();
     Reflect.deleteProperty(document, 'fullscreenElement');
   }
-  expect(layer?.parentNode).toBeNull();
+  expect(frame.querySelector(layer)).toBeNull();
 });

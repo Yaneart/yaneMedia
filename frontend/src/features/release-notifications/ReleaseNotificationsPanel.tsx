@@ -27,6 +27,7 @@ import {
   type ReleaseNotification,
 } from './api';
 import { useReleaseInbox } from './useReleaseInbox';
+import { useInboxSync } from './useInboxSync';
 import './release-notifications.css';
 
 function noticeKey(item: Invitation | WatchRequest) {
@@ -241,6 +242,7 @@ export function ReleaseNotificationsPanel({
   const [undoToken, setUndoToken] = useState<string | null>(null);
   const [error, setError] = useState('');
   const { refetch } = inbox;
+  const refreshReleases = useInboxSync('releases', refetch);
 
   useEffect(() => {
     const element = dialog.current;
@@ -278,14 +280,14 @@ export function ReleaseNotificationsPanel({
 
   const read = useMutation({
     mutationFn: markReleaseNotificationRead,
-    onSuccess: () => refetch(),
+    onSuccess: refreshReleases,
     onError: () => setError('Не удалось отметить уведомления прочитанными.'),
   });
   const clear = useMutation({
     mutationFn: clearReleaseNotifications,
     onSuccess: async ({ token }) => {
       setUndoToken(token);
-      await refetch();
+      await refreshReleases();
     },
     onError: () => setError('Не удалось очистить уведомления.'),
   });
@@ -293,7 +295,7 @@ export function ReleaseNotificationsPanel({
     mutationFn: undoReleaseNotificationClear,
     onSuccess: async () => {
       setUndoToken(null);
-      await refetch();
+      await refreshReleases();
     },
     onError: () => setError('Не удалось восстановить уведомления.'),
   });

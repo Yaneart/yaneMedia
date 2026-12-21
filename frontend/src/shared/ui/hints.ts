@@ -7,9 +7,11 @@ export function installHints() {
   hint.popover = 'manual';
   hint.setAttribute('aria-hidden', 'true');
   let anchor: HTMLElement | null = null;
+  let timer: number | undefined;
 
   function hide() {
     if (!anchor) return;
+    window.clearTimeout(timer);
     anchor = null;
     hint.remove();
   }
@@ -23,6 +25,13 @@ export function installHints() {
     hide();
     if (!next?.dataset.hint) return;
     anchor = next;
+    // Skip layout for brief pointer crossings and clicks. Keyboard focus is immediate.
+    if (event.type === 'pointerover') timer = window.setTimeout(() => reveal(next), 120);
+    else reveal(next);
+  }
+
+  function reveal(next: HTMLElement) {
+    if (!next.isConnected || !next.dataset.hint) return hide();
     hint.textContent = next.dataset.hint;
     (next.closest('dialog[open]') ?? document.fullscreenElement ?? document.body).append(hint);
     hint.showPopover?.();

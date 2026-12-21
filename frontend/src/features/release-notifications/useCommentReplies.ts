@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { useInboxSync } from './useInboxSync';
 import { accountQueryKey } from '@/entities/auth';
 import { apiRequest } from '@/shared/api';
 
@@ -15,7 +16,6 @@ type Reply = {
 const path = '/media-comments/notifications/replies';
 
 export function useCommentReplies(accountKey: string) {
-  const client = useQueryClient();
   const queryKey = [...accountQueryKey, accountKey, 'comment-replies'];
   const inbox = useQuery({
     queryKey,
@@ -25,6 +25,7 @@ export function useCommentReplies(accountKey: string) {
     refetchInterval: 30000,
     retry: false,
   });
+  const refreshReplies = useInboxSync('replies', inbox.refetch, !!accountKey);
   const read = useMutation({
     mutationFn: (id?: string) =>
       apiRequest<void>(path + (id ? '/' + encodeURIComponent(id) : '') + '/read', {
@@ -32,7 +33,7 @@ export function useCommentReplies(accountKey: string) {
         credentials: 'include',
         headers: { 'X-YaneMedia-CSRF': '1' },
       }),
-    onSuccess: () => client.invalidateQueries({ queryKey }),
+    onSuccess: refreshReplies,
   });
   return { inbox, read };
 }

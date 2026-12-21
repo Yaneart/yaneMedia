@@ -14,6 +14,11 @@ import { Button, IconButton, YaneMark } from '@/shared';
 import { postRoom, type Room } from './useRooms';
 
 type Message = { id: string; userId: string; text: string; sentAt: number; mine: boolean };
+const messageTime = new Intl.DateTimeFormat('ru', {
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
 
 export function RoomChat({
   room,
@@ -238,11 +243,7 @@ export function RoomChat({
                           {m.mine ? 'Вы' : (author?.displayName ?? 'Бывший участник')}
                         </strong>
                         <time className="ml-auto text-text-secondary tabular-nums">
-                          {new Date(m.sentAt).toLocaleTimeString('ru', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                            hour12: false,
-                          })}
+                          {messageTime.format(m.sentAt)}
                         </time>
                       </div>
                       <p className="wrap-anywhere whitespace-pre-wrap">{m.text}</p>
