@@ -1019,3 +1019,45 @@ yane-player > [data-yp-control] svg {
     @apply border-border;
   }
 }
+
+@media (hover: hover) {
+  .voice-action {
+    position: relative;
+  }
+  .voice-action::after {
+    content: attr(data-hint);
+    position: absolute;
+    top: calc(100% + 12px);
+    left: 50%;
+    translate: -50% -3px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: #101216ed;
+    color: white;
+    font-size: 12px;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    z-index: 10;
+  }
+  .voice-action:is(:hover, :focus-visible)::after {
+    opacity: 1;
+    translate: -50% 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .voice-action::after {
+      transition:
+        opacity 0.16s,
+        translate 0.16s;
+    }
+  }
+}
+
+yane-player > .voice-mic[data-muted='true'] svg {
+  color: #ff868c;
+}
+@container (390px <= width < 430px) {
+  yane-player:has(> .voice-mic) > [data-yp-control] {
+    --yp-size: 36px;
+  }
+}

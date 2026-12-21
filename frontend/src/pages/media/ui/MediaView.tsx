@@ -10,7 +10,6 @@ import {
   type RoomPlayback,
 } from '@/features/rooms/playback';
 import { RoomToolbar } from '@/features/rooms/RoomToolbar';
-import { RoomVoice } from '@/features/rooms/RoomVoice';
 import { RoomChat } from '@/features/rooms/RoomChat';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
@@ -1750,6 +1749,7 @@ export function MediaView({
                 <div className="media-player-toolbar relative z-10 flex min-w-0 flex-wrap items-center gap-3 rounded-t-card bg-surface/70 px-4 py-3">
                   {!SERVER_TORRENT_ENABLED && !kids && (
                     <RoomToolbar
+                      player={chatPlayer}
                       requestedRoom={requestedRoom}
                       authenticated={authState.status === 'authenticated'}
                       room={room}
@@ -2149,7 +2149,6 @@ export function MediaView({
             {room && chatSlot && (
               <RoomChat key={room.id} room={room} slot={chatSlot} chatPlayer={chatPlayer} />
             )}
-            {room && <RoomVoice key={'voice-' + room.id} room={room} />}
           </div>
         </div>
 

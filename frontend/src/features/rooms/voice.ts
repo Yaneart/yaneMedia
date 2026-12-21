@@ -1,4 +1,4 @@
-export type Speaker = { id: string; speaking: boolean; connected: boolean };
+export type Speaker = { id: string; speaking: boolean; connected: boolean; muted?: boolean };
 
 function monitor(context: AudioContext, stream: MediaStream, remote: boolean) {
   const source = context.createMediaStreamSource(stream);
@@ -14,6 +14,12 @@ function monitor(context: AudioContext, stream: MediaStream, remote: boolean) {
   const samples = new Float32Array(analyser.fftSize);
   let until = 0;
   return {
+    getVolume() {
+      return (audio?.volume ?? 1) * 100;
+    },
+    volume(value: number) {
+      if (audio) audio.volume = value;
+    },
     stop: () => {
       source.disconnect();
       if (audio) audio.srcObject = null;
@@ -28,7 +34,14 @@ function monitor(context: AudioContext, stream: MediaStream, remote: boolean) {
   };
 }
 
-type Peer = { pc: RTCPeerConnection; meter?: ReturnType<typeof monitor>; queue: Promise<void> };
+type Peer = {
+  sender: RTCRtpSender;
+  status: RTCDataChannel;
+  muted: boolean;
+  pc: RTCPeerConnection;
+  meter?: ReturnType<typeof monitor>;
+  queue: Promise<void>;
+};
 type Signal = { room: string; type: string; user: string; value: string };
 
 export function joinVoice(
@@ -36,6 +49,8 @@ export function joinVoice(
   room: string,
   update: (speakers: Speaker[]) => void,
   fail: (message: string) => void,
+  device: string,
+  sounds: boolean,
 ) {
   const context = new AudioContext();
   const peers = new Map<string, Peer>();
@@ -45,25 +60,55 @@ export function joinVoice(
   let previous: Speaker[] = [];
   let stopped = false;
   let joined = false;
+  let muted = false;
+  let pending: MediaStream | undefined;
+  function tone(...notes: number[]) {
+    if (!sounds || context.state !== 'running') return;
+    notes.forEach((frequency, i) => {
+      const start = context.currentTime + i * 0.075;
+      const osc = context.createOscillator();
+      const gain = context.createGain();
+      osc.frequency.value = frequency;
+      gain.gain.setValueAtTime(0, start);
+      gain.gain.linearRampToValueAtTime(0.045, start + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.15);
+      osc.connect(gain).connect(context.destination);
+      osc.start(start);
+      osc.stop(start + 0.16);
+    });
+  }
+  function state(channel: RTCDataChannel) {
+    if (channel.readyState === 'open') channel.send(muted ? 'off' : 'on');
+  }
+
   const timeout = window.setTimeout(() => error(), 30000);
   const timer = window.setInterval(() => {
     if (!self || !meter) return;
-    const list = [{ id: self, connected: true, speaking: meter.speaking() }];
-    for (const [id, { pc, meter }] of peers)
+    const list: Speaker[] = [
+      { id: self, connected: true, speaking: !muted && meter.speaking(), muted },
+    ];
+    for (const [id, { pc, meter, muted }] of peers)
       list.push({
         id,
         connected: pc.connectionState === 'connected',
-        speaking: meter?.speaking() ?? false,
+        muted,
+        speaking: !muted && (meter?.speaking() ?? false),
       });
     if (
       list.length !== previous.length ||
       list.some(
-        ({ id, connected, speaking }, i) =>
+        ({ id, connected, speaking, muted }, i) =>
           id !== previous[i].id ||
+          muted !== previous[i].muted ||
           connected !== previous[i].connected ||
           speaking !== previous[i].speaking,
       )
     ) {
+      if (
+        previous.length &&
+        list.some((p) => p.connected && !previous.some((old) => old.id === p.id && old.connected))
+      )
+        tone(660, 880);
       previous = list;
       update(list);
     }
@@ -89,7 +134,11 @@ export function joinVoice(
     socket.removeEventListener('message', receive);
     local?.getTracks().forEach((track) => track.stop());
     for (const id of peers.keys()) drop(id);
-    void context.close();
+    pending?.getTracks().forEach((t) => t.stop());
+    if (self && sounds) {
+      tone(523, 349);
+      window.setTimeout(() => void context.close(), 260);
+    } else void context.close();
     if (joined) send('leave');
   }
   function error() {
@@ -99,9 +148,15 @@ export function joinVoice(
   }
   function create(id: string) {
     const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
-    const peer: Peer = { pc, queue: Promise.resolve() };
+    const status = pc.createDataChannel('mic', { negotiated: true, id: 0 });
+    const sender = pc.addTrack(local!.getAudioTracks()[0], local!);
+    const peer: Peer = { pc, status, sender, muted: false, queue: Promise.resolve() };
+    status.onopen = () => state(status);
+    status.onmessage = ({ data }) => {
+      peer.muted = data === 'off';
+    };
     peers.set(id, peer);
-    pc.addTrack(local!.getAudioTracks()[0], local!);
+
     pc.onicecandidate = ({ candidate }) => {
       if (candidate && peers.get(id) === peer) send('ice', id, JSON.stringify(candidate));
     };
@@ -140,6 +195,7 @@ export function joinVoice(
     }
     if (type === 'ready') {
       self = user;
+      tone(440, 659);
       clearTimeout(timeout);
       return;
     }
@@ -158,7 +214,7 @@ export function joinVoice(
   socket.addEventListener('message', receive);
   void context.resume().catch(error);
   void navigator.mediaDevices
-    .getUserMedia({ audio: true })
+    .getUserMedia({ audio: device ? { deviceId: { ideal: device } } : true })
     .then((stream) => {
       if (stopped) return stream.getTracks().forEach((track) => track.stop());
       local = stream;
@@ -174,8 +230,63 @@ export function joinVoice(
     });
   return {
     stop,
-    mute(muted: boolean) {
+    device() {
+      return local?.getAudioTracks()[0].getSettings().deviceId;
+    },
+    setSounds(value: boolean) {
+      sounds = value;
+    },
+    getVolume(id: string) {
+      return peers.get(id)?.meter?.getVolume();
+    },
+    volume(id: string, value: number) {
+      peers.get(id)?.meter?.volume(value);
+    },
+    async switchDevice(id: string) {
+      if (!local || stopped || pending) return;
+      const next = await navigator.mediaDevices.getUserMedia({
+        audio: id ? { deviceId: { exact: id } } : true,
+      });
+      const track = next.getAudioTracks()[0];
+      if (stopped) {
+        track.stop();
+        return;
+      }
+      pending = local;
+      track.enabled = !muted;
+      const old = local;
+      try {
+        const updated = monitor(context, next, false);
+        local = next;
+        await Promise.all(
+          [...peers.values()].map((p) =>
+            p.sender.replaceTrack(track).catch((e) => {
+              if (p.pc.signalingState !== 'closed') throw e;
+            }),
+          ),
+        );
+        if (stopped) {
+          updated.stop();
+          return;
+        }
+        track.onended = error;
+        meter?.stop();
+        meter = updated;
+      } catch (e) {
+        track.stop();
+        error();
+        throw e;
+      } finally {
+        pending = undefined;
+        old.getTracks().forEach((t) => t.stop());
+      }
+    },
+    mute(value: boolean) {
+      muted = value;
+      if (pending) pending.getAudioTracks()[0].enabled = !muted;
       if (local) local.getAudioTracks()[0].enabled = !muted;
+      for (const peer of peers.values()) state(peer.status);
+      tone(muted ? 370 : 740);
     },
   };
 }

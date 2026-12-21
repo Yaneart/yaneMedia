@@ -1,3 +1,4 @@
+import { RoomVoice } from './RoomVoice';
 import { isBackdropClick } from '@/shared/ui/isBackdropClick';
 import { createMediaPath, createPublicProfilePath } from '@/app/router/routes';
 import { WatchTargetContext } from '../friends/WatchingContext';
@@ -473,11 +474,13 @@ export function RoomToolbar({
   authenticated,
   unavailable,
   requestedRoom,
+  player,
   room,
 }: {
   content: Content;
   unavailable?: string;
   requestedRoom: string | null;
+  player: HTMLElement | null;
   authenticated: boolean;
   room?: Room;
 }) {
@@ -532,7 +535,7 @@ export function RoomToolbar({
   }
   return (
     <>
-      <div className="flex min-w-0 items-center gap-2">
+      <div className={room ? 'contents' : 'flex min-w-0 items-center gap-2'}>
         <button
           type="button"
           title={(!room && !active && unavailable) || 'Смотреть вместе'}
@@ -568,34 +571,47 @@ export function RoomToolbar({
           />
         )}
         {room && (
-          <>
-            <div className="flex -space-x-1">
-              {room.members.slice(0, 5).map((p) => (
-                <Link
-                  to={createPublicProfilePath(p.handle)}
-                  target="_blank"
-                  rel="noopener"
-                  key={p.userId}
-                  className="group relative rounded-full hover:z-10 hover:-translate-y-0.5 motion-safe:transition-transform focus-visible:outline-action"
-                  aria-label={'Профиль ' + p.displayName}
-                >
-                  <Avatar member={p} />
-                  <span className="absolute bottom-full left-0 z-10 mb-2 hidden max-w-36 truncate rounded-control bg-popover px-2 py-1 text-caption shadow-overlay group-hover:block group-focus:block">
-                    {p.displayName}
-                  </span>
-                </Link>
-              ))}
-              {room.members.length > 5 && (
-                <button
-                  type="button"
-                  className="relative size-8 rounded-full bg-surface-elevated text-caption ring-2 ring-surface"
-                  onClick={show}
-                >
-                  +{room.members.length - 5}
-                </button>
-              )}
-            </div>
-          </>
+          <RoomVoice key={room.id} room={room} player={player}>
+            {(speakers) => (
+              <div className="flex gap-1">
+                {room.members.slice(0, 5).map((p) => {
+                  const speaking = speakers.some((s) => s.id === p.userId && s.speaking);
+                  return (
+                    <Link
+                      to={createPublicProfilePath(p.handle)}
+                      target="_blank"
+                      rel="noopener"
+                      key={p.userId}
+                      data-speaking={speaking}
+                      className="group relative rounded-full data-[speaking=true]:z-10 hover:z-10 hover:-translate-y-0.5 motion-safe:transition-transform focus-visible:outline-action"
+                      aria-label={'Профиль ' + p.displayName + (speaking ? ', говорит' : '')}
+                    >
+                      <Avatar member={p} />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -inset-0.5 rounded-full border-2 border-emerald-400 opacity-0 shadow-[0_0_10px_#34d39966] motion-safe:transition-opacity duration-300 group-data-[speaking=true]:opacity-100 group-data-[speaking=true]:duration-100"
+                      />
+                      <span className="absolute bottom-full left-0 z-10 mb-2 hidden max-w-36 truncate rounded-control bg-popover px-2 py-1 text-caption shadow-overlay group-hover:block group-focus:block">
+                        {p.displayName}
+                      </span>
+                    </Link>
+                  );
+                })}
+                {room.members.length > 5 && (
+                  <button
+                    type="button"
+                    data-speaking={room.members
+                      .slice(5)
+                      .some((p) => speakers.some((s) => s.id === p.userId && s.speaking))}
+                    className="relative size-8 rounded-full bg-surface-elevated text-caption ring-2 ring-surface data-[speaking=true]:ring-emerald-400 motion-safe:transition-shadow"
+                    onClick={show}
+                  >
+                    +{room.members.length - 5}
+                  </button>
+                )}
+              </div>
+            )}
+          </RoomVoice>
         )}
       </div>
       {!!room?.waitingFor.length && !open && <Waiting room={room} />}
