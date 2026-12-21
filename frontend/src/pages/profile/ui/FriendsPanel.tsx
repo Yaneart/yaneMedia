@@ -1,3 +1,4 @@
+import { SettingsPopover, SettingsSwitch } from '@/shared/ui/SettingsPopover';
 import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import type { PrivateProfile } from '@/entities/profile';
 import { SharedWatchlist } from './SharedWatchlist';
@@ -7,7 +8,6 @@ import { routePaths } from '@/app/router/routes';
 import { PeopleCards } from '@/features/friends/PeopleCards';
 import { useFriends, useFriendInbox, useFriendSettings } from '@/features/friends/useFriends';
 import {
-  Popover,
   ShieldIcon,
   SearchIcon,
   ProfileIcon,
@@ -86,48 +86,39 @@ export function FriendsPanel({ profile }: { profile: PrivateProfile }) {
       <title>Друзья — yaneMedia</title>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="mr-auto text-xl font-semibold sm:text-heading text-text-primary">Друзья</h2>
-        <Popover
+        <SettingsPopover
           trigger={<ShieldIcon className="size-5" />}
           triggerLabel="Приватность"
           title="Приватность"
           triggerVariant="subtle"
           focusPanelOnOpen
-          panelClassName="social-enter w-80 max-w-[calc(100vw-2rem)] rounded-overlay bg-popover p-4"
+          triggerClassName="aria-expanded:text-accent-text"
         >
-          <h3 className="mb-2 font-semibold">Приватность</h3>
-          {inbox.data &&
-            [false, true].map((watching) => {
-              const current = watching ? inbox.data.shareWatching : inbox.data.visible;
-              const checked =
-                visibility.isPending &&
-                'visible' in visibility.variables &&
-                Boolean(visibility.variables.watching) === watching
-                  ? visibility.variables.visible
-                  : current;
-              return (
-                <label
-                  key={String(watching)}
-                  className="flex cursor-pointer items-center justify-between gap-4 border-t border-border py-3"
-                >
-                  {watching
-                    ? 'Показывать друзьям, что я смотрю'
-                    : 'Показывать друзьям, когда я в сети'}
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    className="peer sr-only"
+          <h3 className="text-base font-bold">Приватность</h3>
+          <div className="mt-3 border-t border-context-border pt-3">
+            <p className="mb-1.5 text-caption text-text-secondary">Показывать друзьям</p>
+            {inbox.data &&
+              [false, true].map((watching) => {
+                const current = watching ? inbox.data.shareWatching : inbox.data.visible;
+                const checked =
+                  visibility.isPending &&
+                  'visible' in visibility.variables &&
+                  Boolean(visibility.variables.watching) === watching
+                    ? visibility.variables.visible
+                    : current;
+                return (
+                  <SettingsSwitch
+                    key={String(watching)}
                     checked={checked}
-                    disabled={visibility.isPending}
-                    onChange={(e) => visibility.mutate({ watching, visible: e.target.checked })}
-                  />
-                  <span
-                    aria-hidden
-                    className="h-6 w-11 shrink-0 rounded-full bg-text-secondary/35 p-1 transition-colors after:block after:size-4 after:rounded-full after:bg-text-primary after:transition-transform peer-checked:bg-action peer-checked:after:translate-x-5 peer-checked:after:bg-action-text peer-focus-visible:ring-2"
-                  />
-                </label>
-              );
-            })}
-        </Popover>
+                    pending={visibility.isPending}
+                    onToggle={() => visibility.mutate({ watching, visible: !checked })}
+                  >
+                    {watching ? 'Что я смотрю' : 'Когда я в сети'}
+                  </SettingsSwitch>
+                );
+              })}
+          </div>
+        </SettingsPopover>
         <Link
           to={routePaths.search + '?tab=people'}
           className={actionLink.primary + ' max-sm:px-2'}

@@ -1,3 +1,4 @@
+import { SettingsSwitch } from '@/shared/ui/SettingsPopover';
 import { useEffect, useState } from 'react';
 import { Button, Select } from '@/shared';
 import { IconButton } from '@/shared/ui/IconButton';
@@ -162,29 +163,9 @@ export function VoiceSettings({
             </IconButton>
           )}
         </div>
-        <Button
-          role="switch"
-          aria-checked={sounds}
-          size="custom"
-          variant="bare"
-          className="min-h-9 w-full justify-between! font-medium!"
-          onClick={onSounds}
-        >
+        <SettingsSwitch checked={sounds} onToggle={onSounds}>
           Звуки звонка
-          <span
-            className={
-              'flex w-10 rounded-full p-1 transition-colors ' +
-              (sounds ? 'bg-watermark' : 'bg-text-secondary/40')
-            }
-          >
-            <span
-              className={
-                'size-4 rounded-full bg-white shadow-sm motion-safe:transition-transform ' +
-                (sounds ? 'translate-x-4' : '')
-              }
-            />
-          </span>
-        </Button>
+        </SettingsSwitch>
       </div>
     </>
   );

@@ -4,7 +4,7 @@ import { usePlayerChat } from './usePlayerChat';
 import { useVoiceShortcut, preference, remember } from './voiceShortcut';
 import { Button, Feedback } from '@/shared';
 import { IconButton } from '@/shared/ui/IconButton';
-import { Popover } from '@/shared/ui/Popover';
+import { SettingsPopover } from '@/shared/ui/SettingsPopover';
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { getVoiceSocket } from '../friends/useFriends';
@@ -239,7 +239,7 @@ export function RoomVoice({
           </IconButton>
         )}
         <span className="h-4 w-px bg-border" />
-        <Popover
+        <SettingsPopover
           trigger={
             <svg
               width="18"
@@ -262,9 +262,7 @@ export function RoomVoice({
           triggerSize="custom"
           triggerClassName="group h-8.5 w-9 rounded-full! aria-expanded:text-accent-text"
           align="center"
-          restoreFocusOnClose
           onOpenChange={() => shortcut.record(false)}
-          panelClassName="motion-safe:transition-[opacity,translate] motion-safe:duration-200 starting:opacity-0 starting:translate-y-1 max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain w-84 max-w-[calc(100vw-2rem)] rounded-overlay border border-context-border bg-popover p-4 text-sm shadow-overlay"
         >
           <VoiceSettings
             room={room}
@@ -281,7 +279,7 @@ export function RoomVoice({
               remember('sounds', sounds ? 'off' : 'on');
             }}
           />
-        </Popover>
+        </SettingsPopover>
       </div>
       {error && (
         <div className="absolute left-3 top-full z-30 max-w-[calc(100%-1.5rem)] rounded-control bg-surface-elevated shadow-overlay">

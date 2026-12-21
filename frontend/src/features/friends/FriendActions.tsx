@@ -4,29 +4,48 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { createPublicProfilePath } from '@/app/router/routes';
 import { Button, Feedback, MoreIcon, Popover, PlayIcon, MoonIcon, actionLink } from '@/shared';
+import BookmarksIcon from '@mingcute/react/core-regular/bookmarks';
 import { CheckIcon, DownIcon } from '@/shared/ui/Icons';
 import { useFriendAction, type Person } from './useFriends';
 
 export function FriendPresence({ person }: { person?: Person }) {
   if (person?.status !== 'friends' || person.online === undefined) return null;
   return (
-    <span
-      className={
-        'inline-flex shrink-0 items-center gap-1.5 rounded-full bg-watermark/10 px-2.5 py-1 text-caption font-medium whitespace-nowrap ' +
-        (person.online ? 'text-accent-text' : 'text-text-secondary')
-      }
-    >
+    <span className="inline-flex shrink-0 items-center gap-2 text-caption font-medium text-text-secondary">
       {person.online ? (
-        <span aria-hidden className="flex h-4 items-center gap-0.5">
-          {[7, 14, 10, 5].map((h) => (
-            <span key={h} style={{ height: h }} className="w-0.5 rounded-full bg-current" />
-          ))}
-        </span>
+        <span aria-hidden className="mx-1 size-2 rounded-full bg-success ring-4 ring-success/10" />
       ) : (
         <MoonIcon aria-hidden className="size-4" />
       )}
       {person.online ? 'В сети' : 'Не в сети'}
     </span>
+  );
+}
+
+export function WatchingActivity({ person }: { person: Person }) {
+  if (person.status !== 'friends' || !person.watching) return null;
+  return (
+    <div className="social-enter mb-3 flex flex-col gap-3 rounded-control border border-watermark/25 bg-linear-to-r from-watermark/20 to-watermark/5 p-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+      <div className="flex min-w-0 items-center gap-3">
+        <span
+          aria-hidden
+          className="grid size-10 shrink-0 place-items-center rounded-full bg-watermark/20 text-accent-text"
+        >
+          <PlayIcon className="size-5" />
+        </span>
+        <div className="min-w-0">
+          <span className="text-caption font-medium text-accent-text">Сейчас смотрит</span>
+          <bdi className="block font-semibold wrap-anywhere text-text-primary">
+            {person.watching}
+          </bdi>
+        </div>
+      </div>
+      {!SERVER_TORRENT_ENABLED && person.watchId && (
+        <div className="sm:w-52 sm:shrink-0">
+          <RequestWatch key={person.watchId} userId={person.userId} watchId={person.watchId} />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -42,30 +61,25 @@ export function FriendActions({
   const [confirm, setConfirm] = useState<'remove' | 'block'>();
   const run = mutation.mutate;
   const isFriend = status === 'friends';
+  const requestId =
+    !SERVER_TORRENT_ENABLED && isFriend && !inProfile && person.watching && person.watchId;
+  const listPath = '/profile?tab=friends&with=' + userId;
   return (
-    <div className="min-w-0 max-w-full space-y-3 lg:max-w-md">
-      {isFriend && person.watching && (
-        <>
-          <p className="text-caption text-text-secondary [overflow-wrap:anywhere]">
-            Смотрит «<bdi>{person.watching}</bdi>»
-          </p>
-          {!SERVER_TORRENT_ENABLED && person.watchId && (
-            <RequestWatch key={person.watchId} userId={userId} watchId={person.watchId} />
-          )}
-        </>
-      )}
+    <div className="min-w-0 max-w-full space-y-3">
       <fieldset
         aria-label={`Дружба с @${handle}`}
         disabled={mutation.isPending}
         className={`flex min-w-0 flex-wrap items-center gap-2 disabled:opacity-60 max-sm:[&>button]:min-h-11 ${inProfile ? '' : '[&>button]:min-h-11 [&>button]:flex-1 [&>button]:px-2'}`}
       >
-        {!SERVER_TORRENT_ENABLED && isFriend && (
-          <Link
-            className={actionLink.primary + ' grow max-sm:px-2'}
-            to={'/profile?tab=friends&with=' + userId}
-          >
-            <PlayIcon aria-hidden className="size-4" /> Смотреть вместе
-          </Link>
+        {requestId ? (
+          <RequestWatch key={requestId} userId={userId} watchId={requestId} />
+        ) : (
+          !SERVER_TORRENT_ENABLED &&
+          isFriend && (
+            <Link className={actionLink.subtle + ' grow max-sm:px-2'} to={listPath}>
+              <BookmarksIcon aria-hidden className="size-5" /> Общий список
+            </Link>
+          )
         )}
         {status === 'unavailable' && (
           <span className="text-sm text-text-secondary">Заявки недоступны</span>
@@ -141,6 +155,11 @@ export function FriendActions({
                   </>
                 ) : (
                   <>
+                    {requestId && (
+                      <Link className={actionLink.text} to={listPath}>
+                        Общий список
+                      </Link>
+                    )}
                     {!SERVER_TORRENT_ENABLED && isFriend && <ProfileInvite userId={userId} />}
                     {!inProfile && (
                       <Link className={actionLink.text} to={createPublicProfilePath(handle)}>

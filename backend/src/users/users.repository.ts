@@ -1,3 +1,4 @@
+import { sharedWatching } from '../friends/friendship.entity';
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
@@ -19,17 +20,21 @@ export class UsersRepository {
   async create(data: CreateUser): Promise<User> {
     const id = data.id ?? randomUUID();
     const insert = async (handle: string) =>
-      this.databaseService.db
-        .insert(users)
-        .values({
-          ...data,
-          id,
-          handle,
-          email: data.email.trim().toLowerCase(),
-        })
-        .returning();
+      this.databaseService.db.transaction(async (tx) => {
+        const [created] = await tx
+          .insert(users)
+          .values({
+            ...data,
+            id,
+            handle,
+            email: data.email.trim().toLowerCase(),
+          })
+          .returning();
+        if (created) await tx.insert(sharedWatching).values({ userId: created.id });
+        return created;
+      });
 
-    const [user] = data.handle
+    const user = data.handle
       ? await insert(normalizeHandle(data.handle))
       : await withInitialHandle(id, insert);
     if (!user) {

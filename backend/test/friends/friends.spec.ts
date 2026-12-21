@@ -1,3 +1,4 @@
+import { UsersRepository } from '../../src/users/users.repository';
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -266,6 +267,33 @@ const url = process.env.FRIENDS_TEST_DATABASE_URL;
     } finally {
       for (const socket of [tab, other, viewer]) socket.terminate();
       await app.get(AuthRepository).deleteByTokenHash(hashToken(b.token));
+    }
+  });
+
+  it('shares online and watching by default for new accounts and preserves Telegram opt-outs', async () => {
+    const auth = new AuthRepository(db);
+    const subject = randomUUID();
+    const ids: string[] = [];
+    try {
+      const emailUser = await new UsersRepository(db).create({
+        email: subject + '@example.com',
+        passwordHash: 'test',
+        displayName: 'Test',
+      });
+      ids.push(emailUser.id);
+      const telegram = await auth.findOrCreateTelegramUser(subject, 'Test');
+      ids.push(telegram.id);
+      for (const id of ids) {
+        expect(await friends.inbox(id)).toMatchObject({ visible: true, shareWatching: true });
+      }
+      await friends.shareWatching(telegram.id, false);
+      const returning = await auth.findOrCreateTelegramUser(subject, 'Test');
+      expect(await friends.inbox(returning.id)).toMatchObject({
+        visible: true,
+        shareWatching: false,
+      });
+    } finally {
+      await db.db.delete(users).where(inArray(users.id, ids));
     }
   });
 

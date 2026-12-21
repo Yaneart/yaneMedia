@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { routePaths } from '@/app/router/routes';
 import type { PublicProfile } from '@/entities/profile';
 import { ProfileHeader } from '@/entities/profile/ui/ProfileHeader';
-import { FriendActions, FriendPresence } from '@/features/friends/FriendActions';
+import { FriendActions, FriendPresence, WatchingActivity } from '@/features/friends/FriendActions';
 import { useFriends } from '@/features/friends/useFriends';
 import { Button } from '@/shared';
 import { CommentIcon, FavoriteIcon, ProfileIcon, StarIcon, type IconProps } from '@/shared';
@@ -75,6 +75,7 @@ export function PublicProfileHeader({ profile, isOwner }: PublicProfileHeaderPro
         ) : null
       }
     >
+      {person && <WatchingActivity person={person} />}
       <dl
         className={`grid grid-cols-2 gap-2 wide:gap-3 ${counts.length > 2 ? 'lg:grid-cols-4' : 'sm:grid-cols-2'}`}
       >

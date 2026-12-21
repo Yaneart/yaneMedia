@@ -46,7 +46,9 @@ describe('UsersRepository', () => {
     const returning = jest.fn().mockResolvedValue([user]);
     const values = jest.fn().mockReturnValue({ returning });
     const insert = jest.fn().mockReturnValue({ values });
-    const repository = new UsersRepository({ db: { insert } } as unknown as DatabaseService);
+    const repository = new UsersRepository({
+      db: { transaction: (run: (tx: { insert: typeof insert }) => unknown) => run({ insert }) },
+    } as unknown as DatabaseService);
     const data: CreateUser = {
       id: user.id,
       displayName: 'Артём',
@@ -69,7 +71,9 @@ describe('UsersRepository', () => {
     const returning = jest.fn().mockResolvedValue([]);
     const values = jest.fn().mockReturnValue({ returning });
     const insert = jest.fn().mockReturnValue({ values });
-    const repository = new UsersRepository({ db: { insert } } as unknown as DatabaseService);
+    const repository = new UsersRepository({
+      db: { transaction: (run: (tx: { insert: typeof insert }) => unknown) => run({ insert }) },
+    } as unknown as DatabaseService);
 
     await expect(
       repository.create({

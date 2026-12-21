@@ -1,3 +1,4 @@
+import { sharedWatching } from '../friends/friendship.entity';
 import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../database/database.service';
@@ -22,18 +23,22 @@ export class AuthRepository {
 
   async findOrCreateTelegramUser(subject: string, displayName: string): Promise<User> {
     const id = randomUUID();
-    const [created] = await withInitialHandle(id, async (handle) =>
-      this.databaseService.db
-        .insert(users)
-        .values({
-          id,
-          handle,
-          displayName,
-          telegramSubject: subject,
-          registeredWithTelegram: true,
-        })
-        .onConflictDoNothing({ target: users.telegramSubject })
-        .returning(),
+    const created = await withInitialHandle(id, async (handle) =>
+      this.databaseService.db.transaction(async (tx) => {
+        const [created] = await tx
+          .insert(users)
+          .values({
+            id,
+            handle,
+            displayName,
+            telegramSubject: subject,
+            registeredWithTelegram: true,
+          })
+          .onConflictDoNothing({ target: users.telegramSubject })
+          .returning();
+        if (created) await tx.insert(sharedWatching).values({ userId: created.id });
+        return created;
+      }),
     );
     if (created) return created;
     const [existing] = await this.databaseService.db

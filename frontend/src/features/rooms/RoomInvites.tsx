@@ -18,13 +18,15 @@ export function RequestWatch({ userId, watchId }: { userId: string; watchId: str
   const rooms = useRooms();
   const sent = rooms.data?.requested?.includes(watchId);
   return (
-    <div>
+    <div className="min-w-0 flex-1">
       <Button
-        size="small"
+        size="custom"
+        className="min-h-11 w-full px-2 text-sm"
+        title="Запросить совместный просмотр"
         disabled={action.isPending || sent}
         onClick={() => action.mutate(() => postRoom('/requests', { userId, watchId }))}
       >
-        {sent ? 'Запрос отправлен' : 'Запросить совместный просмотр'}
+        {sent ? 'Запрос отправлен' : action.isPending ? 'Отправляем…' : 'Запросить вход'}
       </Button>
       {action.isError && (
         <Feedback compact tone="error">
