@@ -1,10 +1,15 @@
+import AddIcon from '@mingcute/react/core-regular/add';
+import BookmarksIcon from '@mingcute/react/core-regular/bookmarks';
+import { ArrowRightIcon } from '@/shared/ui/Icons';
+import { WatchlistSearch } from './WatchlistSearch';
 import type { PrivateProfile } from '@/entities/profile';
 import { ResponsiveMediaPoster } from '@/entities/media/ui/ResponsiveMediaPoster';
-import { CheckIcon } from '@/shared/ui/Icons';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { VirtualGrid } from '@/shared/ui/VirtualGrid';
+import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMediaSearch, type MediaSummary } from '@/entities/media';
+import { MediaBackdropArtwork } from '@/entities/media/ui/MediaBackdropArtwork';
+import type { MediaSummary } from '@/entities/media';
 import { useFriendsKey, type Person } from '@/features/friends/useFriends';
 import {
   MoviesIcon,
@@ -13,21 +18,17 @@ import {
   DeleteIcon,
   actionLink,
   Button,
-  Feedback,
-  SearchInput,
+  ConfirmDialog,
 } from '@/shared';
 import { apiRequest } from '@/shared/api';
 import { useLibraryMedia } from '@/widgets/library-page';
 
 export function SharedWatchlist({ peer, profile }: { peer: Person; profile: PrivateProfile }) {
   const section = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    if (window.matchMedia('(max-width: 639px)').matches)
-      section.current?.scrollIntoView({ block: 'start' });
-  }, []);
-  const [limit, setLimit] = useState(8);
-  const [query, setQuery] = useState('');
-  const search = useMediaSearch({ query });
+
+  // Keep the grid stable while several titles are added in the search dialog.
+  const [searchSnapshot, setSearchSnapshot] = useState<string[] | null>(null);
+  const [removing, setRemoving] = useState<{ ref: string; title: string } | null>(null);
   const client = useQueryClient();
   const queryKey = [...useFriendsKey(), 'watchlist', peer.userId];
   const path = '/rooms/watchlist/' + peer.userId;
@@ -38,8 +39,14 @@ export function SharedWatchlist({ peer, profile }: { peer: Person; profile: Priv
     retry: false,
     queryFn: ({ signal }) => apiRequest<string[]>(path, { credentials: 'include', signal }),
   });
+  useLayoutEffect(() => {
+    if (!list.isPending && window.matchMedia('(max-width: 639px)').matches)
+      section.current?.scrollIntoView({ block: 'start' });
+  }, [list.isPending]);
+
   const refs = list.isError ? [] : (list.data ?? []);
-  const library = useLibraryMedia(refs);
+
+  const visibleRefs = searchSnapshot ?? refs;
   const change = useMutation({
     mutationFn: (body: { action: 'add' | 'remove'; mediaRef: string }) =>
       apiRequest<string[]>(path, {
@@ -48,100 +55,38 @@ export function SharedWatchlist({ peer, profile }: { peer: Person; profile: Priv
         headers: { 'Content-Type': 'application/json', 'X-YaneMedia-CSRF': '1' },
         body: JSON.stringify(body),
       }),
+    onSuccess: (next) => {
+      client.setQueryData(queryKey, next);
+      setRemoving(null);
+    },
     onSettled: () => client.invalidateQueries({ queryKey }),
   });
 
-  const grid =
-    'grid grid-cols-2 min-[540px]:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-3 gap-y-5 sm:gap-5';
-  function row(ref: string, media?: MediaSummary, result = false) {
-    const added = refs.includes(ref);
-    const title = media?.title ?? 'Название недоступно';
-    return (
-      <li key={ref} className="relative flex min-w-0 flex-col gap-2">
-        <Link
-          to={'/media/' + ref}
-          className="group flex flex-1 flex-col gap-2 rounded-control focus-visible:outline-2 focus-visible:outline-action"
-        >
-          <div className="relative aspect-[2/3] overflow-hidden rounded-overlay bg-surface-elevated ring-1 ring-context-border transition-shadow group-hover:ring-2 group-hover:ring-accent-text">
-            {media ? (
-              <ResponsiveMediaPoster media={media} sizes="(max-width: 420px) 42vw, 220px" />
-            ) : (
-              <div className="grid h-full place-items-center">
-                {library.isLoading ? <Spinner size="small" /> : <MoviesIcon className="size-8" />}
-              </div>
-            )}
-          </div>
-          <div>
-            <span className="line-clamp-2 font-semibold wrap-anywhere group-hover:text-accent-text">
-              {title}
-            </span>
-            {media && (
-              <span className="mt-0.5 block text-caption text-text-secondary">
-                {[{ movie: 'Фильм', series: 'Сериал', anime: 'Аниме' }[media.type], media.year]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </span>
-            )}
-          </div>
-        </Link>
-        <Button
-          iconOnly
-          variant="bare"
-          className="absolute top-2 right-2 bg-black/75 text-white shadow-md backdrop-blur-sm hover:bg-black/95 disabled:opacity-100!"
-          title={result ? (added ? 'В списке' : 'Добавить в общий список') : 'Убрать из списка'}
-          aria-label={
-            (result ? (added ? 'В списке' : 'Добавить') : 'Убрать из списка') + ' «' + title + '»'
-          }
-          disabled={change.isPending || (result && added)}
-          onClick={() => change.mutate({ action: result ? 'add' : 'remove', mediaRef: ref })}
-        >
-          {result ? (
-            added ? (
-              <CheckIcon aria-hidden className="size-6" />
-            ) : (
-              <svg
-                aria-hidden
-                viewBox="0 0 24 24"
-                className="size-6"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-              >
-                <path d="M12 5v14M5 12h14" />
-              </svg>
-            )
-          ) : (
-            <DeleteIcon aria-hidden className="size-5" />
-          )}
-        </Button>
-        {!result && (
-          <Link
-            className={actionLink.subtle + ' px-1!'}
-            to={'/media/' + ref + '?invite=' + peer.userId}
-          >
-            <PlayIcon aria-hidden className="size-4" />
-            Пригласить
-          </Link>
-        )}
-      </li>
-    );
+  function openSearch() {
+    change.reset();
+    setSearchSnapshot(refs);
   }
 
   return (
     <section
       ref={section}
-      className="scroll-mt-20 social-enter space-y-5 rounded-card border border-context-border bg-surface/50 p-3 sm:p-5"
+      className="@container social-enter scroll-mt-20 rounded-card border border-context-border bg-surface/50 p-3 sm:p-5"
     >
       <title>Посмотреть вместе — yaneMedia</title>
-      <Link className={actionLink.text} to="/profile?tab=friends">
-        ← Все друзья
-      </Link>
-      <div className="flex flex-wrap items-center gap-4">
-        <div className="flex -space-x-3">
+      <header className="flex flex-wrap items-center gap-3 @2xl:gap-5">
+        <Link
+          aria-label="Все друзья"
+          title="Все друзья"
+          className={actionLink.subtle + ' size-11 shrink-0 px-0!'}
+          to="/profile?tab=friends"
+        >
+          <ArrowRightIcon aria-hidden className="size-5 rotate-180" />
+        </Link>
+        <div className="hidden -space-x-3 @md:flex">
           {[profile, peer].map((p) => (
             <span
               key={p.handle}
-              className="grid size-14 place-items-center overflow-hidden rounded-full bg-surface-elevated text-xl font-semibold text-accent-text ring-2 ring-context-border"
+              className="grid size-12 place-items-center overflow-hidden rounded-full bg-surface-elevated text-lg font-semibold text-accent-text ring-2 ring-context-border"
             >
               {p.avatarUrl ? (
                 <img alt="" className="size-full object-cover" src={p.avatarUrl} />
@@ -151,88 +96,216 @@ export function SharedWatchlist({ peer, profile }: { peer: Person; profile: Priv
             </span>
           ))}
         </div>
-        <div className="min-w-0">
-          <h2 className="text-heading">Посмотреть вместе</h2>
-          <p className="wrap-anywhere text-text-secondary">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-base font-semibold @xs:text-xl @xl:text-2xl">Посмотреть вместе</h2>
+          <p
+            className="truncate text-caption text-text-secondary"
+            title={peer.displayName + ' · @' + peer.handle}
+          >
             Вы и {peer.displayName} · @{peer.handle}
           </p>
         </div>
-      </div>
+        {visibleRefs.length > 0 && (
+          <Button className="w-full @2xl:w-auto" onClick={openSearch}>
+            <AddIcon aria-hidden className="size-5" />
+            Добавить в список
+          </Button>
+        )}
+      </header>
       {list.isPending ? (
-        <div className="grid place-items-center py-8">
+        <div className="grid place-items-center py-12">
           <Spinner />
         </div>
       ) : list.isError ? (
-        <Button onClick={() => void list.refetch()}>Повторить загрузку списка</Button>
-      ) : (
+        <Button className="mt-5" onClick={() => void list.refetch()}>
+          Повторить загрузку списка
+        </Button>
+      ) : visibleRefs.length ? (
         <>
-          <SearchInput
-            aria-label="Добавить фильм или сериал"
-            placeholder="Найти фильм или сериал"
-            value={query}
-            onQueryChange={(value) => {
-              setQuery(value);
-              setLimit(8);
-            }}
-          />
-          {change.isError && <Feedback tone="error">Не удалось изменить список.</Feedback>}
-          {search.status !== 'idle' &&
-            (search.status === 'error' || search.status === 'paused' ? (
-              <Feedback
-                tone="error"
-                actions={
-                  <Button variant="subtle" onClick={search.retry}>
-                    Повторить
-                  </Button>
-                }
-              >
-                Не удалось выполнить поиск.
-              </Feedback>
-            ) : search.isPreviousResult || search.status === 'loading' ? (
-              <Feedback loading>Ищем фильмы и сериалы…</Feedback>
-            ) : search.status === 'empty' ? (
-              <Feedback>Ничего не нашли. Попробуйте другое название.</Feedback>
-            ) : (
-              <ul className={grid} aria-label="Результаты поиска">
-                {search.items.slice(0, limit).map((item) => row(item.mediaRef, item, true))}
-                {(limit < search.items.length || search.pagination.hasNextPage) && (
-                  <li className="col-span-full text-center">
-                    <Button
-                      disabled={search.pagination.isFetchingNextPage}
-                      variant="subtle"
-                      onClick={() => {
-                        if (limit >= search.items.length) void search.pagination.fetchNextPage();
-                        setLimit(limit + 8);
-                      }}
-                    >
-                      {search.pagination.isFetchingNextPage ? (
-                        <Spinner size="small" />
-                      ) : (
-                        'Показать ещё'
-                      )}
-                    </Button>
-                  </li>
-                )}
-              </ul>
-            ))}
-          <h2 className="border-t border-context-border pt-5 text-lg font-semibold">
-            Общий список · {refs.length}
-          </h2>
-          {refs.length ? (
-            <ul className={grid}>
-              {refs.map((ref) => row(ref, library.mediaByRequestedRef.get(ref)))}
-            </ul>
-          ) : (
-            <div className="grid justify-items-center gap-2 rounded-card bg-surface/40 px-4 py-12 text-center">
-              <MoviesIcon className="mb-2 size-14 rounded-full bg-watermark/15 p-3 text-accent-text" />
-              <h3 className="text-xl font-semibold">Что посмотрим?</h3>
-              <p className="max-w-sm text-text-secondary">
-                Найдите фильм или сериал выше. Вы оба можете пополнять список.
-              </p>
-            </div>
-          )}
+          <h3 className="my-4 flex items-center gap-2 text-sm font-semibold text-text-secondary after:ml-2 after:h-px after:flex-1 after:bg-context-border">
+            <BookmarksIcon aria-hidden className="size-5" />
+            Общий список
+            <span className="rounded-full bg-text-primary/10 px-2 py-0.5 text-xs tabular-nums text-text-primary">
+              {visibleRefs.length}
+            </span>
+          </h3>
+          <WatchGrid refs={visibleRefs} peerId={peer.userId} onRemove={setRemoving} />
         </>
+      ) : (
+        <div className="mt-5 grid justify-items-center gap-3 rounded-card bg-surface-elevated/80 px-4 py-10 text-center @xl:py-16">
+          <BookmarksIcon
+            aria-hidden
+            className="mb-1 size-16 rounded-full bg-watermark/15 p-4 text-accent-text"
+          />
+          <h3 className="text-heading">Что посмотрим?</h3>
+          <p className="max-w-sm text-balance text-text-secondary">
+            Добавьте первый фильм или сериал. Вы оба сможете пополнять этот список.
+          </p>
+          <Button className="mt-2" onClick={openSearch}>
+            <AddIcon aria-hidden className="size-5" />
+            Добавить в список
+          </Button>
+        </div>
+      )}
+      {searchSnapshot && (
+        <WatchlistSearch
+          refs={refs}
+          pending={change.isPending ? change.variables.mediaRef : undefined}
+          failed={change.isError}
+          onAdd={(mediaRef) => change.mutate({ action: 'add', mediaRef })}
+          onClose={() => {
+            if (!change.isPending) setSearchSnapshot(null);
+          }}
+        />
+      )}
+      {removing && (
+        <ConfirmDialog
+          title="Убрать из общего списка?"
+          confirmLabel="Убрать"
+          pending={change.isPending}
+          error={
+            change.isError && change.variables.action === 'remove'
+              ? 'Не удалось убрать из списка. Попробуйте ещё раз.'
+              : undefined
+          }
+          onCancel={() => {
+            change.reset();
+            setRemoving(null);
+          }}
+          onConfirm={() => change.mutate({ action: 'remove', mediaRef: removing.ref })}
+        >
+          «{removing.title}» исчезнет из списка у вас обоих.
+        </ConfirmDialog>
       )}
     </section>
+  );
+}
+
+const WatchGrid = memo(function WatchGrid({
+  refs,
+  peerId,
+  onRemove,
+}: {
+  refs: string[];
+  peerId: string;
+  onRemove: (item: { ref: string; title: string }) => void;
+}) {
+  const library = useLibraryMedia(refs);
+  return (
+    <VirtualGrid
+      role="list"
+      enabled={refs.length > 48}
+      measureBeforeRendering
+      estimatedRowHeight={215}
+      className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,28rem),1fr))] gap-3 @xl:gap-4"
+    >
+      {refs.map((ref) => {
+        const media = library.mediaByRequestedRef.get(ref);
+        const title = media?.title ?? (library.isLoading ? 'Загружаем…' : 'Название недоступно');
+        return (
+          <div role="listitem" key={ref} className="@container">
+            <WatchCard
+              media={media}
+              title={title}
+              mediaRef={ref}
+              peerId={peerId}
+              onRemove={() => onRemove({ ref, title })}
+            />
+          </div>
+        );
+      })}
+    </VirtualGrid>
+  );
+});
+
+function WatchCard({
+  media,
+  title,
+  mediaRef,
+  peerId,
+  onRemove,
+}: {
+  media?: MediaSummary;
+  title: string;
+  mediaRef: string;
+  peerId: string;
+  onRemove: () => void;
+}) {
+  const artwork = media?.backdrop ?? media?.poster;
+  const path = '/media/' + mediaRef;
+  return (
+    <article className="group relative isolate grid h-full grid-cols-[30%_1fr] gap-3 overflow-hidden rounded-overlay border border-context-border bg-surface-elevated p-3 transition-colors hover:border-text-primary/25 @sm:grid-cols-[7rem_1fr] @sm:gap-5 @sm:p-4 @3xl:grid-cols-[9rem_1fr] @3xl:p-5 motion-reduce:transition-none">
+      {artwork && (
+        <MediaBackdropArtwork
+          artwork={artwork}
+          responsive="storage"
+          fit="cover"
+          loading="lazy"
+          transparentBackground
+          className={
+            'pointer-events-none absolute inset-y-0 right-0 -z-10 w-full mask-l-from-0% mask-l-to-90% opacity-10 motion-safe:transition-transform motion-safe:duration-500 motion-safe:group-hover:scale-105 @3xl:w-1/2 ' +
+            (media?.backdrop
+              ? '@max-3xl:in-[[data-theme=light]]:opacity-25 @max-3xl:in-[[data-theme=light]]:mask-l-to-75% @3xl:opacity-85 @3xl:mask-l-to-75%'
+              : 'blur-xl')
+          }
+          imageClassName="motion-safe:transition-opacity motion-safe:duration-500"
+        />
+      )}
+      <Link
+        to={path}
+        className="group/link col-span-full grid grid-cols-subgrid items-center rounded-control focus-visible:outline-2 focus-visible:outline-action @3xl:pr-[43%] @sm:row-start-1"
+      >
+        <div className="relative grid aspect-2/3 place-items-center overflow-hidden rounded-control bg-surface shadow-lg ring-1 ring-context-border">
+          {media ? (
+            <ResponsiveMediaPoster media={media} sizes="10rem" />
+          ) : (
+            <MoviesIcon aria-hidden className="size-7" />
+          )}
+        </div>
+        <div className="min-w-0 @sm:self-start @sm:pt-2 @sm:pb-14">
+          <p className="text-caption text-text-secondary in-[[data-theme=light]]:text-text-primary/75">
+            {media &&
+              [{ movie: 'Фильм', series: 'Сериал', anime: 'Аниме' }[media.type], media.year]
+                .filter(Boolean)
+                .join(' · ')}
+          </p>
+          <h4 className="mt-1 line-clamp-3 text-base leading-tight font-semibold wrap-anywhere transition-colors group-hover/link:text-accent-text @sm:text-xl @3xl:text-2xl">
+            {title}
+          </h4>
+          {media?.genres.length ? (
+            <p className="mt-1 line-clamp-1 text-caption text-text-secondary in-[[data-theme=light]]:text-text-primary/75">
+              {media.genres.slice(0, 3).join(' · ')}
+            </p>
+          ) : null}
+          {media?.shortDescription && (
+            <p className="mt-3 hidden max-w-xl text-sm text-text-secondary @3xl:line-clamp-2">
+              {media.shortDescription}
+            </p>
+          )}
+        </div>
+      </Link>
+      <div className="relative col-span-full flex gap-2 @sm:col-start-2 @sm:row-start-1 @sm:self-end @sm:justify-self-start">
+        <Link
+          className={
+            actionLink.primary +
+            ' flex-1 scroll-mb-24 px-2! hover:bg-[#315fbd] hover:text-white hover:opacity-100! @sm:px-5!'
+          }
+          to={path + '?invite=' + peerId}
+        >
+          <PlayIcon aria-hidden className="size-4" />
+          Пригласить
+        </Link>
+        <Button
+          iconOnly
+          variant="subtle"
+          className="scroll-mb-24 hover:border-error/40 hover:bg-error/10 hover:text-error"
+          title="Убрать из списка"
+          aria-label={'Убрать из списка «' + title + '»'}
+          onClick={onRemove}
+        >
+          <DeleteIcon aria-hidden className="size-5" />
+        </Button>
+      </div>
+    </article>
   );
 }

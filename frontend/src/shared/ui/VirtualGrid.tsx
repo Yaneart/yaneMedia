@@ -25,6 +25,7 @@ type Layout = {
 export type VirtualGridProps = ComponentPropsWithRef<'div'> & {
   enabled?: boolean;
   overscan?: number;
+  estimatedRowHeight?: number;
   measureBeforeRendering?: boolean;
 };
 
@@ -32,6 +33,7 @@ export function VirtualGrid({
   children,
   enabled = true,
   overscan = 2,
+  estimatedRowHeight,
   measureBeforeRendering = false,
   ref,
   style,
@@ -76,6 +78,7 @@ export function VirtualGrid({
     initialOffset: () => scrollRef.current?.scrollTop ?? 0,
     estimateSize: (index) =>
       layout?.rowHeights[index] ??
+      estimatedRowHeight ??
       (((layout?.width ?? 0) - (columns - 1) * (layout?.columnGap ?? 16)) / columns) * 1.5 + 60,
     gap: layout?.rowGap ?? 24,
     scrollMargin: layout?.top ?? 0,
