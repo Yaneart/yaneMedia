@@ -149,7 +149,7 @@ function PlaybackAdStatistics({ accountKey }: { accountKey: string }) {
                     role="rowheader"
                     scope="row"
                     className="min-w-0 p-2 font-normal"
-                    title={row.videoUrl}
+                    data-hint={row.videoUrl}
                   >
                     <span className="block wrap-anywhere font-semibold">{name}</span>
                     {url && (
@@ -410,7 +410,7 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
                       variant="subtle"
                       iconOnly
                       aria-label={`Поднять ролик ${index + 1}`}
-                      title={`Поднять ролик ${index + 1}`}
+                      data-hint={`Поднять ролик ${index + 1}`}
                       disabled={index === 0}
                       onClick={() => moveVideo(index, -1)}
                     >
@@ -421,7 +421,7 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
                       variant="subtle"
                       iconOnly
                       aria-label={`Опустить ролик ${index + 1}`}
-                      title={`Опустить ролик ${index + 1}`}
+                      data-hint={`Опустить ролик ${index + 1}`}
                       disabled={index === clips.length - 1}
                       onClick={() => moveVideo(index, 1)}
                     >
@@ -432,7 +432,7 @@ export function PlaybackAdsSettings({ accountKey }: { accountKey: string }) {
                       variant="danger"
                       iconOnly
                       aria-label={`Удалить ролик ${index + 1}`}
-                      title={`Удалить ролик ${index + 1}`}
+                      data-hint={`Удалить ролик ${index + 1}`}
                       onClick={() => {
                         setEditedClips(clips.filter((_, position) => position !== index));
                         save.reset();

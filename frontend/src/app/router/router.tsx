@@ -159,11 +159,11 @@ export const router = createBrowserRouter([
             path: routePaths.admin,
             element: lazyRoute(<AdminPage />, <AdminPageSkeleton />),
           },
-          {
-            path: routePaths.profile,
+          ...[routePaths.profile, routePaths.friends, routePaths.watchlist].map((path) => ({
+            path,
             element: lazyRoute(<ProfilePage />, <SocialPageSkeleton variant="private-profile" />),
             errorElement: <SocialRouteErrorBoundary />,
-          },
+          })),
           {
             path: routePaths.publicProfile,
             element: lazyRoute(

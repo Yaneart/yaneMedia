@@ -3,8 +3,8 @@ import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import type { PrivateProfile } from '@/entities/profile';
 import { SharedWatchlist } from './SharedWatchlist';
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
-import { routePaths } from '@/app/router/routes';
+import { Link, useSearchParams, useParams, Navigate } from 'react-router';
+import { routePaths, createWatchlistPath } from '@/app/router/routes';
 import { PeopleCards } from '@/features/friends/PeopleCards';
 import { useFriends, useFriendInbox, useFriendSettings } from '@/features/friends/useFriends';
 import {
@@ -19,6 +19,7 @@ import {
 } from '@/shared';
 
 export function FriendsPanel({ profile }: { profile: PrivateProfile }) {
+  const { peerHandle } = useParams();
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState('');
   const query = useFriends();
@@ -36,7 +37,23 @@ export function FriendsPanel({ profile }: { profile: PrivateProfile }) {
 
   const people = query.data;
   const friends = people.filter((p) => p.status === 'friends');
-  const peer = friends.find((p) => p.userId === params.get('with'));
+  const peer = friends.find((p) =>
+    peerHandle ? p.handle === peerHandle : p.userId === params.get('with'),
+  );
+  if (!peerHandle && params.get('tab') === 'friends') {
+    const list = params.get('list');
+    return (
+      <Navigate
+        replace
+        to={
+          peer
+            ? createWatchlistPath(peer.handle)
+            : routePaths.friends + (list ? '?list=' + encodeURIComponent(list) : '')
+        }
+      />
+    );
+  }
+  if (peerHandle && !peer) return <Navigate replace to={routePaths.friends} />;
   if (!SERVER_TORRENT_ENABLED && peer)
     return <SharedWatchlist key={peer.userId} peer={peer} profile={profile} />;
   const incoming = people.filter((p) => p.status === 'incoming');
@@ -89,7 +106,6 @@ export function FriendsPanel({ profile }: { profile: PrivateProfile }) {
         <SettingsPopover
           trigger={<ShieldIcon className="size-5" />}
           triggerLabel="Приватность"
-          title="Приватность"
           triggerVariant="subtle"
           focusPanelOnOpen
           triggerClassName="aria-expanded:text-accent-text"
@@ -143,7 +159,10 @@ export function FriendsPanel({ profile }: { profile: PrivateProfile }) {
             className="inline-flex min-h-11 items-center justify-between gap-1 rounded-control px-2 sm:px-3 sm:gap-2 transition-colors text-sm font-semibold text-text-secondary hover:bg-watermark/10 focus-visible:outline-2 focus-visible:outline-action aria-pressed:bg-watermark/20 aria-pressed:text-text-primary"
             onClick={() => {
               setSearch('');
-              setParams({ tab: 'friends', list: id }, { replace: true, preventScrollReset: true });
+              setParams(id === 'all' ? {} : { list: id }, {
+                replace: true,
+                preventScrollReset: true,
+              });
             }}
           >
             {label}

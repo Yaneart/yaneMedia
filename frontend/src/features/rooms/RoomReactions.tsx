@@ -149,7 +149,7 @@ export function RoomReactions({ roomId, frame, player }: Props) {
             key={reaction[0]}
             size="custom"
             variant="bare"
-            title={reaction[2]}
+            data-hint={reaction[2]}
             aria-label={reaction[2]}
             onClick={() => void send(reaction[0])}
           >
@@ -162,6 +162,7 @@ export function RoomReactions({ roomId, frame, player }: Props) {
           variant="ghost"
           size="custom"
           className="reaction-more"
+          data-hint={expanded ? 'Свернуть реакции' : 'Все реакции'}
           aria-expanded={expanded}
           aria-label={expanded ? 'Свернуть реакции' : 'Все реакции'}
           onClick={() => setExpanded(!expanded)}

@@ -199,7 +199,7 @@ export function RoomVoice({
           aria-label={label}
           data-hint={hint}
           className={
-            'voice-action h-8.5 flex-1 rounded-full! text-sm hover:bg-interactive-hover ' +
+            'h-8.5 flex-1 rounded-full! text-sm hover:bg-interactive-hover ' +
             (ready
               ? muted
                 ? 'bg-error/10 text-error'
@@ -221,7 +221,7 @@ export function RoomVoice({
             size="custom"
             aria-label="Выйти из голосового чата"
             data-hint="Выйти из голосового чата"
-            className="voice-action motion-safe:starting:opacity-0 motion-safe:starting:scale-90 h-8.5 w-11 rounded-full! text-error hover:bg-error/15"
+            className="motion-safe:starting:opacity-0 motion-safe:starting:scale-90 h-8.5 w-11 rounded-full! text-error hover:bg-error/15"
             onClick={() => leave()}
           >
             <svg

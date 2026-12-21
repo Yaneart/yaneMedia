@@ -60,14 +60,14 @@ export function PeopleCards({
               </span>
               <span className="min-w-0 flex-1">
                 <span
-                  title={profile.displayName}
+                  data-hint={profile.displayName}
                   className="block truncate font-semibold transition-colors group-hover:text-accent-text text-text-primary"
                 >
                   {profile.displayName}
                   <AdminHeart isAdmin={profile.isAdmin} />
                   {status === 'friends' && showPresence && (
                     <span
-                      title="В друзьях"
+                      data-hint="В друзьях"
                       className="ml-1.5 inline-flex size-4 items-center justify-center rounded-full bg-watermark/15 align-middle text-accent-text"
                     >
                       <CheckIcon aria-hidden className="size-3" />
@@ -93,7 +93,7 @@ export function PeopleCards({
                   <Link
                     key={person.watching}
                     to={createPublicProfilePath(profile.handle)}
-                    title={person.watching}
+                    data-hint={person.watching}
                     className="social-enter flex min-w-0 items-center gap-2 rounded-control text-sm leading-5 text-accent-text focus-visible:outline-2 focus-visible:outline-action"
                   >
                     <PlayIcon aria-hidden className="size-4 shrink-0" />

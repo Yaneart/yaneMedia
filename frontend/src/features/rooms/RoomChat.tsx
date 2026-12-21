@@ -283,7 +283,7 @@ export function RoomChat({
                 onClick={togglePreviews}
                 aria-pressed={!hidden}
                 aria-label="Сообщения поверх видео"
-                title={
+                data-hint={
                   hidden ? 'Показывать сообщения поверх видео' : 'Скрыть сообщения поверх видео'
                 }
               >
@@ -359,15 +359,17 @@ export function RoomChat({
           slot={player ? 'controls' : undefined}
           {...(player
             ? { 'data-yp-control': '', 'data-tooltip': 'Чат комнаты' }
-            : ({ size: 'custom', variant: 'bare', title: 'Чат комнаты' } as const))}
+            : ({
+                size: 'custom',
+                variant: 'bare',
+                'data-hint': open ? 'Закрыть чат' : 'Открыть чат',
+              } as const))}
           aria-controls={overlay ? menu.id : undefined}
           aria-expanded={open}
           aria-label={unread && !open ? 'Чат комнаты, новые сообщения' : 'Чат комнаты'}
           onKeyDown={(e) => e.stopPropagation()}
           className={
-            player
-              ? undefined
-              : 'group relative scroll-mt-24 h-10 min-w-10 rounded-full! border border-context-border bg-surface-elevated text-sm hover:border-watermark hover:bg-watermark/20 hover:text-accent-text aria-expanded:border-watermark aria-expanded:bg-watermark/20 aria-expanded:text-accent-text sm:px-3'
+            player ? undefined : 'room-action relative scroll-mt-24 min-w-10 text-sm sm:px-3'
           }
           onClick={() => {
             if (open) return close();
@@ -389,7 +391,7 @@ export function RoomChat({
               <path d="M8 11.5h.1m3.9 0h.1m3.9 0h.1" strokeWidth="2.2" />
             </svg>
           ) : (
-            <ChatIcon className="size-5 motion-safe:transition-transform group-hover:-rotate-6" />
+            <ChatIcon className="size-5" />
           )}
           {!player && <span className="hidden sm:inline">Чат</span>}
           {!open && unread && (

@@ -13,6 +13,7 @@ const documentTitles: Record<string, string> = {
   [routePaths.favorites]: 'Избранное',
   [routePaths.history]: 'История',
   [routePaths.profile]: 'Профиль',
+  [routePaths.friends]: 'Друзья',
   [routePaths.admin]: 'Админка',
   [routePaths.login]: 'Вход',
   [routePaths.register]: 'Регистрация',
@@ -23,6 +24,7 @@ const documentTitles: Record<string, string> = {
 
 export function getDocumentTitle(pathname: string) {
   const normalizedPathname = pathname.replace(/\/+$/, '') || routePaths.home;
+  if (normalizedPathname.startsWith('/profile/watchlist/')) return 'Посмотреть вместе — yaneMedia';
   const pageTitle = normalizedPathname.startsWith('/media/')
     ? 'Произведение'
     : normalizedPathname.startsWith('/u/')

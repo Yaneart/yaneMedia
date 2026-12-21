@@ -135,7 +135,7 @@ export function VoiceSettings({
               placeholder="По умолчанию"
               options={options}
               allowEmpty={false}
-              matchMenuWidth
+              menuPlacement="inline"
               value={device || 'default'}
               onChange={(v) => changeDevice(v === 'default' ? '' : (v ?? ''))}
             />

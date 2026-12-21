@@ -382,7 +382,7 @@ export function UserRating({
       className={`flex min-w-0 flex-wrap items-center gap-2 ${className}`}
     >
       {media.rating && (
-        <span className={badgeClassName} title="Рейтинг каталога">
+        <span className={badgeClassName} data-hint="Рейтинг каталога">
           <StarIcon className="size-3.5 text-action" aria-hidden="true" />
           <span className="sr-only">Каталог</span>
           <span className="font-semibold text-text-primary">{media.rating.value}</span>
@@ -391,7 +391,7 @@ export function UserRating({
       )}
       <span
         className={badgeClassName}
-        title={
+        data-hint={
           summaryQuery.isError
             ? 'Общий рейтинг временно недоступен'
             : `Оценок: ${summary?.count ?? 0}`

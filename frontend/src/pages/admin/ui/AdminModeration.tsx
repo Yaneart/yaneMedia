@@ -1,3 +1,4 @@
+import { shortId } from '@/app/router/linkIds';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -61,7 +62,7 @@ function TargetPreview({
       </div>
     );
   const author = preview.authorUserId
-    ? `${routePaths.admin}?tab=users&user=${preview.authorUserId}`
+    ? `${routePaths.admin}?tab=users&user=${shortId(preview.authorUserId)}`
     : preview.handle
       ? createPublicProfilePath(preview.handle)
       : null;
@@ -171,7 +172,7 @@ function ReportGroup({
           <Link
             to={`${routePaths.admin}?${new URLSearchParams({
               tab: 'users',
-              user: first.target.userId,
+              user: shortId(first.target.userId),
               ...(first.target.field ? { field: first.target.field } : {}),
             })}`}
             className={`w-fit ${actionLink.subtle}`}

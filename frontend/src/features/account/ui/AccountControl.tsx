@@ -1,3 +1,7 @@
+import { RightIcon } from '@/shared/ui/Icons';
+import GroupIcon from '@mingcute/react/core-regular/group';
+import { routePaths } from '@/app/router/routes';
+import { SponsorBadge } from '@/entities/profile/ui/SponsorBadge';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
@@ -12,7 +16,7 @@ import {
 import { SocialLoginLink } from '@/features/social-access';
 import { privateProfileQueryOptions } from '@/features/social-data';
 import { usePlaybackSession } from '@/features/playback-session';
-import { Feedback, Button, ExitIcon, Popover, ProfileIcon } from '@/shared';
+import { Feedback, Button, ExitIcon, Popover, ProfileIcon, YaneMark } from '@/shared';
 import { ApiClientError } from '@/shared/api';
 
 type AccountControlProps = {
@@ -128,9 +132,9 @@ export function AccountControl({ profilePath, placement = 'bottom' }: AccountCon
       align="end"
       side={placement}
       panelClassName={[
-        placement === 'top' ? 'w-52' : 'w-60',
+        'w-68 motion-safe:transition-[opacity,translate] motion-safe:duration-200 starting:opacity-0 starting:translate-y-1',
         'max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] overflow-y-auto',
-        'rounded-overlay bg-popover p-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+        'rounded-card bg-popover p-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
       ].join(' ')}
     >
       {(closePopover) => (
@@ -148,8 +152,9 @@ export function AccountControl({ profilePath, placement = 'bottom' }: AccountCon
             </Feedback>
           ) : (
             <>
-              <div className="flex min-w-0 items-center gap-3 rounded-control border border-border bg-background/50 p-2">
-                <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-watermark/10 text-accent-text">
+              <div className="relative isolate flex min-w-0 items-center gap-3 overflow-hidden rounded-overlay bg-linear-to-br from-watermark/20 to-watermark/5 p-3">
+                <YaneMark className="pointer-events-none absolute -right-5 -top-4 -z-10 size-28 rotate-[138deg] text-watermark opacity-15" />
+                <span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-full bg-popover ring-2 ring-popover text-accent-text">
                   {avatarUrl && !hasAvatarError ? (
                     <img
                       src={avatarUrl}
@@ -162,28 +167,48 @@ export function AccountControl({ profilePath, placement = 'bottom' }: AccountCon
                   )}
                 </span>
                 <div className="min-w-0">
-                  <p className="flex items-baseline text-sm font-semibold text-text-primary">
-                    <span className="truncate">{state.user.displayName}</span>
+                  <p className="flex items-center font-semibold text-text-primary">
+                    <span className="truncate" data-hint={state.user.displayName}>
+                      {state.user.displayName}
+                    </span>
                     <AdminHeart isAdmin={profileQuery.data?.isAdmin} />
+                    {profileQuery.data?.isSponsor && (
+                      <span className="ml-1 inline-flex shrink-0 [&_svg]:size-5">
+                        <SponsorBadge />
+                      </span>
+                    )}
                   </p>
+                  {profileQuery.data?.handle && (
+                    <p className="truncate text-sm text-text-secondary">
+                      @{profileQuery.data.handle}
+                    </p>
+                  )}
                 </div>
               </div>
 
-              <div className="my-2 h-px bg-border" />
-
-              <Link
-                to={profilePath}
-                className="flex min-h-10 items-center gap-3 rounded-control px-3 text-sm font-semibold text-text-primary transition-colors hover:bg-interactive-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/30"
-                onClick={closePopover}
-              >
-                <ProfileIcon aria-hidden="true" className="size-5 shrink-0 text-text-secondary" />
-                Личный профиль
-              </Link>
+              <div className="mt-2">
+                {[
+                  { to: profilePath, label: 'Личный профиль', Icon: ProfileIcon },
+                  { to: routePaths.friends, label: 'Друзья', Icon: GroupIcon },
+                ].map(({ to, label, Icon }) => (
+                  <Link
+                    key={to}
+                    to={to}
+                    onClick={closePopover}
+                    className="flex min-h-11 items-center gap-3 rounded-control px-3 text-sm font-semibold transition-colors hover:bg-watermark/10 hover:text-accent-text focus-visible:outline-action"
+                  >
+                    <Icon aria-hidden="true" className="size-5" />
+                    {label}
+                    <RightIcon aria-hidden="true" className="ml-auto size-5 text-text-secondary" />
+                  </Link>
+                ))}
+              </div>
+              <div className="my-1 h-px bg-border mx-2" />
 
               <Button
                 variant="bare"
                 size="custom"
-                className="min-h-10 w-full justify-start gap-3 px-3 text-sm text-text-secondary hover:bg-interactive-hover hover:text-text-primary focus-visible:ring-action/30"
+                className="min-h-11 w-full justify-start! gap-3 px-3 text-sm text-text-secondary hover:bg-error/10 hover:text-error focus-visible:ring-action/30"
                 disabled={isLoggingOut}
                 onClick={handleLogout}
               >

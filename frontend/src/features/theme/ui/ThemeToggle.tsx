@@ -74,7 +74,7 @@ export function ThemeToggle() {
             type="button"
             aria-label={option.label}
             aria-pressed={isActive}
-            title={option.label}
+            data-hint={option.label}
             className={[
               'relative z-10 flex items-center justify-center rounded-lg',
               'transition-[color,transform] duration-200 ease-out',

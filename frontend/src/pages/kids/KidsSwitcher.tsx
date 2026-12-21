@@ -73,7 +73,7 @@ export function KidsSwitcher() {
           className="kids-lock-toggle"
           aria-label={lockLabel}
           aria-pressed={Boolean(email)}
-          title={lockLabel}
+          data-hint={lockLabel}
           disabled={pending || state.status === 'loading'}
           onClick={() => void handleLock()}
         >

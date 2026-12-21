@@ -76,7 +76,7 @@ export function MobileHeader({
           <NavLink
             to={searchPath}
             aria-label="Поиск"
-            title="Поиск"
+            data-hint="Поиск"
             className={({ isActive }) => getHeaderControlClassName(isActive)}
           >
             {({ isActive }) => {
@@ -108,7 +108,7 @@ export function MobileHeader({
                       size="custom"
                       className="h-11 w-full rounded-lg border border-border bg-background text-text-primary hover:bg-interactive-hover focus-visible:ring-watermark/60"
                       aria-label="Локальный помощник"
-                      title="Локальный помощник"
+                      data-hint="Локальный помощник"
                       aria-haspopup="dialog"
                       onClick={() => {
                         closePopover();
@@ -121,7 +121,7 @@ export function MobileHeader({
                   <NavLink
                     to={favoritesPath}
                     aria-label="Открыть избранное"
-                    title="Избранное"
+                    data-hint="Избранное"
                     className={({ isActive }) =>
                       [
                         'flex h-11 items-center justify-center rounded-lg border',
@@ -144,7 +144,7 @@ export function MobileHeader({
                   <NavLink
                     to={historyPath}
                     aria-label="Открыть историю"
-                    title="История"
+                    data-hint="История"
                     className={({ isActive }) =>
                       [
                         'flex h-11 items-center justify-center rounded-lg border',

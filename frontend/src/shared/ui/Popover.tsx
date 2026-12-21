@@ -253,6 +253,7 @@ export function Popover({
       <IconButton
         ref={triggerRef}
         aria-label={triggerLabel}
+        data-hint={triggerLabel}
         aria-controls={panelId}
         aria-expanded={isOpen}
         size={triggerSize}

@@ -1,3 +1,4 @@
+import { createMediaPath } from '@/app/router/routes';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import AddIcon from '@mingcute/react/core-regular/add';
@@ -115,7 +116,7 @@ export function WatchlistSearch({ refs, pending, failed, onAdd, onClose }: Searc
                   >
                     <Link
                       className="group flex min-w-0 flex-1 items-center gap-3 rounded-control focus-visible:outline-action"
-                      to={'/media/' + media.mediaRef}
+                      to={createMediaPath(media.slug || media.mediaRef)}
                     >
                       <div className="relative aspect-2/3 w-12 shrink-0 overflow-hidden rounded-lg bg-surface sm:w-14">
                         <ResponsiveMediaPoster media={media} sizes="4rem" />
@@ -143,7 +144,7 @@ export function WatchlistSearch({ refs, pending, failed, onAdd, onClose }: Searc
                           ? 'bg-success/10 text-success'
                           : 'hover:bg-action hover:text-action-text')
                       }
-                      title={label}
+                      data-hint={label}
                       aria-label={label + ' «' + media.title + '»'}
                       disabled={!!pending || added}
                       onClick={() => onAdd(media.mediaRef)}

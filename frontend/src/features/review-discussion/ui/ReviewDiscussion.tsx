@@ -281,7 +281,7 @@ function CommentItem({
       <p className="mt-3 text-caption text-text-secondary">
         <time dateTime={comment.createdAt}>{formatCommentDate(comment.createdAt)}</time>
         {wasCommentEdited(comment) && (
-          <span title={`Изменено ${formatCommentDate(comment.updatedAt)}`}> · изменено</span>
+          <span data-hint={`Изменено ${formatCommentDate(comment.updatedAt)}`}> · изменено</span>
         )}
       </p>
 

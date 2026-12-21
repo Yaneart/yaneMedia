@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, type ComponentType } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams, useMatch } from 'react-router';
 
 import { createPublicProfilePath, routePaths } from '@/app/router/routes';
 import { loadPublicProfilePage } from '@/app/router/socialRouteLoaders';
@@ -149,6 +149,9 @@ function PrivateProfileView({
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   const [search, setSearch] = useSearchParams();
+  const navigate = useNavigate();
+  const friendsRoute = useMatch(routePaths.friends);
+  const watchlistRoute = useMatch(routePaths.watchlist);
   const editTarget = search.get('edit');
   const editing = editTarget === 'profile';
   const editButtonRef = useRef<HTMLButtonElement>(null);
@@ -171,7 +174,10 @@ function PrivateProfileView({
     next.delete('list');
     next.delete('with');
     next.set('edit', 'profile');
-    setSearch(next, { replace: true, preventScrollReset: true });
+    void navigate(
+      { pathname: routePaths.profile, search: next.toString() },
+      { replace: true, preventScrollReset: true },
+    );
   }
 
   function clearEditTarget() {
@@ -181,7 +187,8 @@ function PrivateProfileView({
   }
   useRestoreSocialAction('profile', () => headingRef.current?.focus());
   const incoming = useFriends().data?.filter((p) => p.status === 'incoming').length ?? 0;
-  const friendsOpen = !editing && search.get('tab') === 'friends';
+  const friendsOpen =
+    !editing && !!(friendsRoute || watchlistRoute || search.get('tab') === 'friends');
 
   const tabs = (
     <nav
@@ -190,7 +197,7 @@ function PrivateProfileView({
     >
       {[
         { label: 'Профиль', to: routePaths.profile, active: !friendsOpen },
-        { label: 'Друзья', to: '?tab=friends', active: friendsOpen },
+        { label: 'Друзья', to: routePaths.friends, active: friendsOpen },
       ].map(({ label, to, active }) => (
         <Link
           key={label}

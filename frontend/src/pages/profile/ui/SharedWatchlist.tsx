@@ -1,3 +1,4 @@
+import { routePaths, createMediaPath } from '@/app/router/routes';
 import AddIcon from '@mingcute/react/core-regular/add';
 import BookmarksIcon from '@mingcute/react/core-regular/bookmarks';
 import { ArrowRightIcon } from '@/shared/ui/Icons';
@@ -76,9 +77,9 @@ export function SharedWatchlist({ peer, profile }: { peer: Person; profile: Priv
       <header className="flex flex-wrap items-center gap-3 @2xl:gap-5">
         <Link
           aria-label="Все друзья"
-          title="Все друзья"
+          data-hint="Все друзья"
           className={actionLink.subtle + ' size-11 shrink-0 px-0!'}
-          to="/profile?tab=friends"
+          to={routePaths.friends}
         >
           <ArrowRightIcon aria-hidden className="size-5 rotate-180" />
         </Link>
@@ -100,7 +101,7 @@ export function SharedWatchlist({ peer, profile }: { peer: Person; profile: Priv
           <h2 className="text-base font-semibold @xs:text-xl @xl:text-2xl">Посмотреть вместе</h2>
           <p
             className="truncate text-caption text-text-secondary"
-            title={peer.displayName + ' · @' + peer.handle}
+            data-hint={peer.displayName + ' · @' + peer.handle}
           >
             Вы и {peer.displayName} · @{peer.handle}
           </p>
@@ -129,7 +130,7 @@ export function SharedWatchlist({ peer, profile }: { peer: Person; profile: Priv
               {visibleRefs.length}
             </span>
           </h3>
-          <WatchGrid refs={visibleRefs} peerId={peer.userId} onRemove={setRemoving} />
+          <WatchGrid refs={visibleRefs} peerHandle={peer.handle} onRemove={setRemoving} />
         </>
       ) : (
         <div className="mt-5 grid justify-items-center gap-3 rounded-card bg-surface-elevated/80 px-4 py-10 text-center @xl:py-16">
@@ -183,11 +184,11 @@ export function SharedWatchlist({ peer, profile }: { peer: Person; profile: Priv
 
 const WatchGrid = memo(function WatchGrid({
   refs,
-  peerId,
+  peerHandle,
   onRemove,
 }: {
   refs: string[];
-  peerId: string;
+  peerHandle: string;
   onRemove: (item: { ref: string; title: string }) => void;
 }) {
   const library = useLibraryMedia(refs);
@@ -208,7 +209,7 @@ const WatchGrid = memo(function WatchGrid({
               media={media}
               title={title}
               mediaRef={ref}
-              peerId={peerId}
+              peerHandle={peerHandle}
               onRemove={() => onRemove({ ref, title })}
             />
           </div>
@@ -222,17 +223,17 @@ function WatchCard({
   media,
   title,
   mediaRef,
-  peerId,
+  peerHandle,
   onRemove,
 }: {
   media?: MediaSummary;
   title: string;
   mediaRef: string;
-  peerId: string;
+  peerHandle: string;
   onRemove: () => void;
 }) {
   const artwork = media?.backdrop ?? media?.poster;
-  const path = '/media/' + mediaRef;
+  const path = createMediaPath(media?.slug || mediaRef);
   return (
     <article className="group relative isolate grid h-full grid-cols-[30%_1fr] gap-3 overflow-hidden rounded-overlay border border-context-border bg-surface-elevated p-3 transition-colors hover:border-text-primary/25 @sm:grid-cols-[7rem_1fr] @sm:gap-5 @sm:p-4 @3xl:grid-cols-[9rem_1fr] @3xl:p-5 motion-reduce:transition-none">
       {artwork && (
@@ -290,7 +291,7 @@ function WatchCard({
             actionLink.primary +
             ' flex-1 scroll-mb-24 px-2! hover:bg-[#315fbd] hover:text-white hover:opacity-100! @sm:px-5!'
           }
-          to={path + '?invite=' + peerId}
+          to={path + '?invite=' + encodeURIComponent(peerHandle)}
         >
           <PlayIcon aria-hidden className="size-4" />
           Пригласить
@@ -299,7 +300,7 @@ function WatchCard({
           iconOnly
           variant="subtle"
           className="scroll-mb-24 hover:border-error/40 hover:bg-error/10 hover:text-error"
-          title="Убрать из списка"
+          data-hint="Убрать из списка"
           aria-label={'Убрать из списка «' + title + '»'}
           onClick={onRemove}
         >

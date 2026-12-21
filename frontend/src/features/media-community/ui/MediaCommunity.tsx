@@ -1,3 +1,4 @@
+import { commentFromHash } from '@/app/router/linkIds';
 import { useLocation } from 'react-router';
 import { useEffect, useState } from 'react';
 
@@ -14,7 +15,7 @@ export function MediaCommunity({ media }: { media: MediaSummary }) {
   const [reviewsVisited, setReviewsVisited] = useState(false);
   const location = useLocation();
   useEffect(() => {
-    if (location.hash.startsWith('#media_comment_')) setTab('comments');
+    if (commentFromHash(location.hash)) setTab('comments');
   }, [location]);
   const selectTab = (next: CommunityTab) => {
     if (next === 'reviews') setReviewsVisited(true);

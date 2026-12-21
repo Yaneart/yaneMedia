@@ -1,3 +1,4 @@
+import { shortId } from '@/app/router/linkIds';
 import { NoticeSender } from '@/shared/ui/Notification';
 import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import { RoomNotice, WatchNotice } from '@/features/rooms/RoomInvites';
@@ -121,7 +122,7 @@ function NoticeTime({ date, read }: { date: string; read: boolean }) {
       {!read && (
         <span className="size-1.5 rounded-full bg-action" role="img" aria-label="Непрочитанное" />
       )}
-      <time dateTime={date} title={`${fullDate.format(received)}, ${time.format(received)}`}>
+      <time dateTime={date} data-hint={`${fullDate.format(received)}, ${time.format(received)}`}>
         {time.format(received)}
       </time>
     </span>
@@ -384,7 +385,7 @@ export function ReleaseNotificationsPanel({
               iconOnly
               variant="ghost"
               aria-label="Отметить все прочитанными"
-              title="Отметить все прочитанными"
+              data-hint="Отметить все прочитанными"
               disabled={(!replyCount && !releasesUnread && !ids.length) || busy}
               onClick={() =>
                 runAction(() => {
@@ -400,7 +401,7 @@ export function ReleaseNotificationsPanel({
               iconOnly
               variant="ghost"
               aria-label="Очистить уведомления о релизах"
-              title="Очистить уведомления о релизах"
+              data-hint="Очистить уведомления о релизах"
               disabled={!groups.length || busy || Boolean(undoToken)}
               onClick={() => runAction(() => clear.mutate())}
             >
@@ -482,7 +483,11 @@ export function ReleaseNotificationsPanel({
               </h3>
               <ul className="space-y-2">
                 {replies.inbox.data?.items.map((item) => {
-                  const path = '/media/' + encodeURIComponent(item.slug) + '#' + item.commentId;
+                  const path =
+                    '/media/' +
+                    encodeURIComponent(item.slug) +
+                    '#comment-' +
+                    shortId(item.commentId, 'media_comment_');
                   return (
                     <li key={item.commentId}>
                       <Link

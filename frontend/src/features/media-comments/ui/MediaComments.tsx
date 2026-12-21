@@ -1,3 +1,4 @@
+import { commentFromHash } from '@/app/router/linkIds';
 import { hasVerifiedAccount } from '@/entities/profile';
 import {
   useInfiniteQuery,
@@ -285,15 +286,10 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
   const refreshed = useRef<string | null>(null);
   const focused = useRef<string | null>(null);
   useEffect(() => {
-    if (
-      !active ||
-      !/^#media_comment_[a-f0-9-]{36}$/.test(location.hash) ||
-      focused.current === location.key ||
-      !pages ||
-      query.isFetching
-    )
+    const targetId = commentFromHash(location.hash);
+    if (!active || !targetId || focused.current === location.key || !pages || query.isFetching)
       return;
-    const target = document.getElementById(location.hash.slice(1));
+    const target = document.getElementById(targetId);
     if (!target && query.hasNextPage && !query.isError) {
       void query.fetchNextPage();
       return;

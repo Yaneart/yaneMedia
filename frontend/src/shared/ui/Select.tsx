@@ -25,7 +25,7 @@ export type SelectProps = Omit<ComponentPropsWithoutRef<'div'>, 'onChange'> & {
   onChange: (value: string | null) => void;
   matchMenuWidth?: boolean;
   allowEmpty?: boolean;
-  menuPlacement?: 'top' | 'bottom';
+  menuPlacement?: 'top' | 'bottom' | 'inline';
   menuAlign?: 'start' | 'end';
   virtualized?: boolean;
 };
@@ -45,6 +45,7 @@ export function Select({
   ...props
 }: SelectProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const inline = menuPlacement === 'inline';
   const useVirtualMenu = virtualized && options.length > 40;
 
   const listboxId = useId();
@@ -57,7 +58,7 @@ export function Select({
   const selectedOption = options.find((option) => option.value === value);
 
   useLayoutEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || inline) return;
 
     const updatePosition = () => {
       const trigger = triggerRef.current;
@@ -114,7 +115,7 @@ export function Select({
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', handleScroll, true);
     };
-  }, [isOpen, matchMenuWidth, menuAlign, menuPlacement, options.length, allowEmpty]);
+  }, [isOpen, inline, matchMenuWidth, menuAlign, menuPlacement, options.length, allowEmpty]);
 
   const focusOption = (option: HTMLButtonElement | null | undefined) => {
     if (!option) return;
@@ -275,8 +276,10 @@ export function Select({
       {isOpen && (
         <div
           ref={menuRef}
-          style={menuStyle}
-          className="absolute z-50 w-max max-w-[calc(100vw-2rem)]"
+          style={inline ? undefined : menuStyle}
+          className={
+            inline ? 'mt-2 max-h-52 w-full' : 'absolute z-50 w-max max-w-[calc(100vw-2rem)]'
+          }
         >
           {useVirtualMenu ? (
             <VirtualSelectMenu
@@ -304,8 +307,9 @@ export function Select({
               onKeyDown={handleListboxKeyDown}
               className={[
                 'max-h-[inherit] w-full overflow-x-hidden overflow-y-auto overscroll-contain',
-                '[scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
-                'rounded-overlay border border-border bg-popover p-1 shadow-overlay',
+                inline
+                  ? 'rounded-control border border-context-border bg-background/50 p-1 [scrollbar-width:thin]'
+                  : 'rounded-overlay border border-border bg-popover p-1 shadow-overlay [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
               ].join(' ')}
             >
               {allowEmpty && (
@@ -356,10 +360,12 @@ export function Select({
                       isSelected ? 'text-text-primary' : 'text-text-secondary',
                     ].join(' ')}
                   >
-                    <span className="truncate">{option.label}</span>
+                    <span className={inline ? 'whitespace-normal wrap-anywhere py-2' : 'truncate'}>
+                      {option.label}
+                    </span>
                     <CheckIcon
                       aria-hidden="true"
-                      className={['size-4', isSelected ? '' : 'invisible'].join(' ')}
+                      className={['size-4 shrink-0', isSelected ? '' : 'invisible'].join(' ')}
                     />
                   </button>
                 );

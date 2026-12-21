@@ -1,3 +1,4 @@
+import { shortId } from '@/app/router/linkIds';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { getAdminProfileChangeRequests } from '@/entities/moderation/api/moderationWorkspaceApi';
@@ -66,7 +67,7 @@ export function AdminProfileChangeRequests({ accountKey }: { accountKey: string 
                 {request.reason}
               </p>
               <Link
-                to={`?tab=users&${new URLSearchParams({ user: request.userId, request: request.id })}`}
+                to={`?tab=users&${new URLSearchParams({ user: shortId(request.userId), request: shortId(request.id) })}`}
                 className={actionLink.subtle}
               >
                 Рассмотреть в профиле <ArrowRightIcon aria-hidden="true" className="size-4" />

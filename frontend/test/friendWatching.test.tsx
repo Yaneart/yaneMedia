@@ -51,7 +51,7 @@ test('watching is independent of online visibility, with a single request per su
 test('a title without a watch ID keeps the shared list available', () => {
   mount({ ...friend, watchId: undefined, online: true });
   expect(screen.getByText('В сети')).toBeTruthy();
-  expect(screen.getByText('Общий список').getAttribute('href')).toBe('/profile?tab=friends&with=u');
+  expect(screen.getByText('Общий список').getAttribute('href')).toBe('/profile/watchlist/luna');
   expect(screen.queryByText('Запросить вход')).toBeNull();
 });
 

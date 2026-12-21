@@ -135,7 +135,7 @@ export function MediaInfo({
             {media.originalTitle && (
               <p
                 className="mt-1 truncate text-caption text-text-secondary"
-                title={media.originalTitle}
+                data-hint={media.originalTitle}
               >
                 {media.originalTitle}
               </p>

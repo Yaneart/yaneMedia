@@ -1,3 +1,4 @@
+import { parseRoomInvite } from '@/app/router/linkIds';
 import { useEffect, useState, type ReactNode } from 'react';
 import ClockIcon from '@mingcute/react/core-regular/clock';
 import { createPublicProfilePath } from '@/app/router/routes';
@@ -27,7 +28,7 @@ export function RequestWatch({ userId, watchId }: { userId: string; watchId: str
       <Button
         size="custom"
         className="min-h-11 w-full px-2 text-sm"
-        title="Запросить совместный просмотр"
+        data-hint="Запросить совместный просмотр"
         disabled={action.isPending || sent}
         onClick={() => action.mutate(() => postRoom('/requests', { userId, watchId }))}
       >
@@ -64,7 +65,7 @@ function Countdown({ expiresAt, seconds }: { expiresAt: number; seconds: number 
     <time
       role="timer"
       dateTime={new Date(expiresAt).toISOString()}
-      title={'До ' + new Date(expiresAt).toLocaleTimeString('ru')}
+      data-hint={'До ' + new Date(expiresAt).toLocaleTimeString('ru')}
       className={`flex shrink-0 items-center gap-1 tabular-nums motion-safe:transition-colors ${seconds <= 60 ? 'text-error' : 'text-text-secondary'}`}
     >
       <ClockIcon className="size-4" aria-hidden />
@@ -131,7 +132,7 @@ function WatchCard({
         <div className="min-w-0 flex-1">
           <h3
             className="line-clamp-3 text-lg leading-tight font-bold text-balance"
-            title={item.title}
+            data-hint={item.title}
           >
             <bdi>{item.title}</bdi>
           </h3>
@@ -161,7 +162,7 @@ function WatchCard({
               )}
             </span>
             <div className="min-w-0 leading-snug">
-              <p className="truncate font-semibold" title={sender.displayName}>
+              <p className="truncate font-semibold" data-hint={sender.displayName}>
                 {sender.displayName}
               </p>
               <p className="truncate text-caption text-text-secondary">@{sender.handle}</p>
@@ -281,10 +282,10 @@ function useAnswer(id: string, invitationId: string, onClose: () => void) {
 export function RoomLink({ authenticated }: { authenticated: boolean }) {
   const { hash } = useLocation();
   const navigate = useNavigate();
-  const match = /^#join=([a-f0-9-]{36})\.([a-f0-9-]{36})$/.exec(hash);
+  const match = parseRoomInvite(hash);
   const { answer, pending, error, warning, loading } = useAnswer(
-    match?.[1] ?? '',
-    match?.[2] ?? '',
+    match?.room ?? '',
+    match?.invitation ?? '',
     () => {},
   );
   if (!match) return null;
@@ -364,7 +365,10 @@ export function InviteButton({ room, userId }: { room: Room; userId: string }) {
     <div className="min-w-0 text-sm">
       <Button
         size="small"
-        variant={sent || member ? 'ghost' : 'subtle'}
+        variant={sent || member ? 'ghost' : 'bare'}
+        className={
+          sent || member ? undefined : 'bg-watermark/10 text-accent-text hover:bg-watermark/20'
+        }
         disabled={member || sent || action.isPending}
         onClick={() => action.mutate(() => postRoom('/' + room.id + '/invite', { userId }))}
       >

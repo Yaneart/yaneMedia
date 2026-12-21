@@ -143,7 +143,7 @@ export function TelegramBotSettings({
                 variant="ghost"
                 iconOnly
                 aria-label="Создать новую ссылку"
-                title="Создать новую ссылку"
+                data-hint="Создать новую ссылку"
                 disabled={change.isPending}
                 onClick={() => change.mutate('link')}
               >

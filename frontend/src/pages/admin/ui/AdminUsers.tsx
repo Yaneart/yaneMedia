@@ -1,3 +1,4 @@
+import { shortId, fullId } from '@/app/router/linkIds';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -262,8 +263,8 @@ export function AdminUsers({ accountKey }: { accountKey: string }) {
     setParams({ tab: 'users', ...(query ? { q: query } : {}) }, { replace: true });
   });
   const { term: q, valid, isSearchDraftPending } = search;
-  const userId = params.get('user') ?? '';
-  const requestId = params.get('request');
+  const userId = fullId(params.get('user') ?? '');
+  const requestId = fullId(params.get('request') ?? '');
   const field = params.get('field');
   const initialField =
     field && Object.hasOwn(profileFieldLabels, field)
@@ -317,7 +318,7 @@ export function AdminUsers({ accountKey }: { accountKey: string }) {
                   {results.data.map((item) => (
                     <li key={item.id} className="min-w-0">
                       <Link
-                        to={`?tab=users&${new URLSearchParams({ q, user: item.id })}`}
+                        to={`?tab=users&${new URLSearchParams({ q, user: shortId(item.id) })}`}
                         aria-current={userId === item.id ? 'true' : undefined}
                         onClick={(event) => {
                           if (

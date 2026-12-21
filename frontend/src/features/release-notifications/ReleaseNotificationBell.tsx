@@ -31,7 +31,7 @@ export function ReleaseNotificationBell({
       aria-label={count ? `Уведомления, непрочитанных: ${count}` : 'Уведомления'}
       aria-haspopup="dialog"
       aria-expanded={expanded}
-      title="Уведомления"
+      data-hint="Уведомления"
       onClick={onClick}
       className={
         desktop

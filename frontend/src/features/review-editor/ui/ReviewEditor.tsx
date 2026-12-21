@@ -1,3 +1,4 @@
+import { createReviewPath } from '@/app/router/routes';
 import { hasVerifiedAccount } from '@/entities/profile';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type SubmitEvent } from 'react';
@@ -209,7 +210,7 @@ function ReviewForm({
           </span>
           <Link
             className="font-semibold text-action hover:underline"
-            to={`/reviews/${encodeURIComponent(review.reviewId)}`}
+            to={createReviewPath(review.reviewId)}
           >
             Открыть рецензию
           </Link>

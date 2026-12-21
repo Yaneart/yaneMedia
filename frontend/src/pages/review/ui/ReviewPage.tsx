@@ -1,3 +1,4 @@
+import { fullId } from '@/app/router/linkIds';
 import { hasVerifiedAccount } from '@/entities/profile';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
@@ -398,7 +399,7 @@ function ReviewContent({ review }: { review: DisplayReview }) {
 }
 
 export function ReviewPage() {
-  const reviewId = useParams().reviewId ?? '';
+  const reviewId = fullId(useParams().reviewId ?? '', 'review_');
   const hasValidReviewId = isReviewId(reviewId);
   const { state } = useAuth();
   const viewer: SocialViewer =

@@ -1,3 +1,4 @@
+import { shortId } from './linkIds';
 export const routePaths = {
   home: '/',
   kids: '/kids',
@@ -14,6 +15,8 @@ export const routePaths = {
   favorites: '/favorites',
   history: '/history',
   profile: '/profile',
+  friends: '/profile/friends',
+  watchlist: '/profile/watchlist/:peerHandle',
   admin: '/admin',
   publicProfile: '/u/:handle',
   review: '/reviews/:reviewId',
@@ -38,5 +41,9 @@ export function createPublicProfilePath(handle: string): string {
 }
 
 export function createReviewPath(reviewId: string): string {
-  return `/reviews/${encodeURIComponent(reviewId)}`;
+  return `/reviews/${encodeURIComponent(shortId(reviewId, 'review_'))}`;
+}
+
+export function createWatchlistPath(handle: string) {
+  return '/profile/watchlist/' + encodeURIComponent(handle);
 }

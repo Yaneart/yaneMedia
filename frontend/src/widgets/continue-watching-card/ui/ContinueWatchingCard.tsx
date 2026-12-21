@@ -145,7 +145,7 @@ export function ContinueWatchingCard({
           variant="bare"
           className="size-9 rounded-full border border-white/20 bg-black/65 text-white transition-colors hover:bg-black/85 focus-visible:ring-white/70 motion-reduce:transition-none"
           aria-label={`Убрать «${media.title}» из продолжения просмотра`}
-          title="Убрать из списка"
+          data-hint="Убрать из списка"
           onClick={onRemove}
         >
           <CloseIcon aria-hidden="true" className="size-5" />

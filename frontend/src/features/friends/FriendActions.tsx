@@ -2,7 +2,7 @@ import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import { RequestWatch, ProfileInvite } from '@/features/rooms/RoomInvites';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { createPublicProfilePath } from '@/app/router/routes';
+import { createPublicProfilePath, createWatchlistPath } from '@/app/router/routes';
 import { Button, Feedback, MoreIcon, Popover, PlayIcon, MoonIcon, actionLink } from '@/shared';
 import BookmarksIcon from '@mingcute/react/core-regular/bookmarks';
 import { CheckIcon, DownIcon } from '@/shared/ui/Icons';
@@ -63,7 +63,7 @@ export function FriendActions({
   const isFriend = status === 'friends';
   const requestId =
     !SERVER_TORRENT_ENABLED && isFriend && !inProfile && person.watching && person.watchId;
-  const listPath = '/profile?tab=friends&with=' + userId;
+  const listPath = createWatchlistPath(handle);
   return (
     <div className="min-w-0 max-w-full space-y-3">
       <fieldset
