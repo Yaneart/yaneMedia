@@ -21,25 +21,24 @@ const onStart = mock(() => {});
 const local: any = { start, pending: false, snapshot: null };
 let query: InstanceType<typeof QueryClient>;
 function fixture(mediaRef = 'film', auth: any = { status: 'guest' }) {
+  query.setQueryData(
+    ['local-torrent-candidates', auth.user?.email ?? 'guest', mediaRef, undefined, undefined],
+    { candidates: [] },
+  );
   return (
     <QueryClientProvider client={query}>
       <AuthContext.Provider value={{ state: auth } as any}>
-        <LocalTorrentLaunch
-          mediaRef={mediaRef}
-          local={local}
-          onStart={onStart}
-          onSelect={() => {}}
-          onStop={() => {}}
-        />
+        <LocalTorrentLaunch mediaRef={mediaRef} local={local} onStart={onStart} open />
       </AuthContext.Provider>
     </QueryClientProvider>
   );
 }
 function selectMagnet() {
-  fireEvent.change(screen.getByLabelText('Magnet-ссылка'), {
+  fireEvent.click(screen.getByText('Добавить вручную'));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Magnet-ссылка' }), {
     target: { value: 'magnet:?xt=urn:btih:abc' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Загрузить локально' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Запустить' }));
 }
 beforeEach(() => {
   state = { status: 'idle', hasPairing: false };

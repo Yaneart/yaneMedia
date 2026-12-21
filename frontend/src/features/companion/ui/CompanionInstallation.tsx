@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Button, YaneMark } from '@/shared';
+import { Button } from '@/shared';
 import { CheckIcon } from '@/shared/ui/Icons';
 import DownloadIcon from '@mingcute/react/core-regular/download';
 import LinuxIcon from '@mingcute/react/core-regular/linux';
@@ -89,27 +89,25 @@ export function CompanionInstallation() {
   return (
     <section
       aria-labelledby={heading}
-      className="relative isolate grid gap-3 overflow-hidden rounded-overlay border border-context-border bg-linear-to-br from-watermark/18 via-watermark/5 to-transparent p-3 sm:p-4"
+      className="grid min-w-0 gap-3 border-t border-context-border pt-4 max-[479px]:gap-2 max-[479px]:pt-3 sm:pt-5"
     >
-      <YaneMark
-        aria-hidden="true"
-        className="pointer-events-none absolute -top-8 -right-11 -z-10 size-44 rotate-12 text-watermark/14"
-      />
-      <div className="flex items-baseline justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={heading} className="font-semibold">
           Установка
         </h3>
-        <span className="text-xs text-text-secondary">64-битные системы</span>
+        <span className="rounded-full bg-watermark/10 px-2.5 py-1 text-xs font-medium text-text-secondary">
+          64-битные системы
+        </span>
       </div>
       <div
         role="radiogroup"
         aria-label="Операционная система"
-        className="grid grid-cols-3 gap-1.5 sm:gap-2"
+        className="grid gap-2 min-[480px]:grid-cols-3"
       >
         {platforms.map(({ value, label, extension, icon: Icon }) => (
           <label
             key={value}
-            className="relative flex min-w-0 cursor-pointer flex-col gap-1 rounded-control border border-border bg-control px-2 py-2.5 transition-colors hover:border-watermark/55 hover:bg-control-hover has-checked:border-watermark/85 has-checked:bg-watermark/18 has-focus-visible:ring-2 has-focus-visible:ring-watermark motion-reduce:transition-none sm:p-3"
+            className="relative flex min-h-11 min-w-0 cursor-pointer items-center gap-2.5 rounded-overlay border border-border bg-background/40 px-3 py-2 transition-colors hover:border-watermark/55 hover:bg-watermark/5 has-checked:border-watermark has-checked:bg-watermark/10 has-focus-visible:ring-2 has-focus-visible:ring-watermark motion-reduce:transition-none min-[480px]:flex-col min-[480px]:items-start min-[480px]:gap-1 min-[480px]:p-3"
           >
             <input
               className="sr-only"
@@ -119,12 +117,17 @@ export function CompanionInstallation() {
               checked={platform === value}
               onChange={() => setPlatform(value)}
             />
-            <span className="mb-1 flex items-center justify-between gap-1 text-accent-text">
-              <Icon aria-hidden="true" className="size-5 shrink-0" />
-              {platform === value && <CheckIcon aria-hidden="true" className="size-4 shrink-0" />}
+            <span className="flex shrink-0 items-center justify-between gap-1 text-accent-text min-[480px]:mb-1.5 min-[480px]:w-full">
+              <Icon aria-hidden="true" className="size-5 shrink-0 min-[480px]:size-6" />
+              {platform === value && (
+                <CheckIcon
+                  aria-hidden="true"
+                  className="size-4 shrink-0 max-[479px]:absolute max-[479px]:right-3"
+                />
+              )}
             </span>
-            <span className="grow text-xs leading-tight font-semibold sm:text-sm">{label}</span>
-            <span aria-hidden="true" className="text-xs text-text-secondary">
+            <span className="grow text-sm leading-tight font-semibold">{label}</span>
+            <span aria-hidden="true" className="text-xs text-text-secondary max-[479px]:mr-6">
               {extension}
             </span>
           </label>
@@ -133,6 +136,11 @@ export function CompanionInstallation() {
       {selected && (
         <div className="grid gap-2">
           <p className="text-xs text-text-secondary">{selected.detail}</p>
+          {!download && (
+            <p className="text-xs text-text-secondary">
+              Скачивание установщика на этом сайте недоступно.
+            </p>
+          )}
           {download && (
             <a
               className="inline-flex min-h-10 items-center justify-center gap-2 rounded-control border border-watermark/50 bg-watermark/14 px-3 text-sm font-semibold text-accent-text transition-colors hover:bg-watermark/24 focus-visible:outline-2 focus-visible:outline-watermark motion-reduce:transition-none"
