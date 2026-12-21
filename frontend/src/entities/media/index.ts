@@ -41,6 +41,7 @@ export type { MediaDetailsDto, MediaDetailsResponseDto } from './api/mediaDetail
 
 export type { MediaDetailsResult } from './api/getMediaDetails';
 export { mediaDetailsQueryOptions } from './model/mediaDetailsQuery';
+export { cachedMediaSummaries } from './model/mediaSummaryCache';
 
 export { MediaCard } from './ui/MediaCard';
 export type { MediaCardProps } from './ui/MediaCard';

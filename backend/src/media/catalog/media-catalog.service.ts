@@ -214,7 +214,7 @@ export class MediaCatalogService {
     ];
     const routes =
       matchedRows.length > 0
-        ? await this.registerPublishedRows(matchedRows)
+        ? await this.registerPublishedRows(matchedRows, requestedIdentities)
         : new Map<string, MediaRoute>();
     const publishedByRef = new Map(
       mediaRefs.flatMap((mediaRef) => {
@@ -283,7 +283,9 @@ export class MediaCatalogService {
     }
 
     try {
-      const { details, meta } = await this.mediaService.getDetailsByRef(mediaRef);
+      const { details, meta } = await this.mediaService.getDetailsByRef(mediaRef, 0, {
+        includeSeasonChain: false,
+      });
       if (!details) return this.useStale(cached, now, false);
 
       const summary = this.toFallbackSummary(details);
@@ -319,7 +321,13 @@ export class MediaCatalogService {
 
   private async registerPublishedRows(
     rows: readonly PublishedItemRow[],
+    knownIdentities: readonly (CanonicalMediaIdentity | undefined)[] = [],
   ): Promise<Map<string, MediaRoute>> {
+    const knownByAlias = new Map(
+      knownIdentities.flatMap((identity) =>
+        identity ? identity.aliases.map((alias) => [alias, identity] as const) : [],
+      ),
+    );
     const uniqueRows = [...new Map(rows.map((row) => [row.mediaRef, row])).values()];
     const identities = this.repository.findPublishedIdentities
       ? await this.repository.findPublishedIdentities(uniqueRows.map(({ mediaRef }) => mediaRef))
@@ -331,6 +339,12 @@ export class MediaCatalogService {
       uniqueRows.map(async (row) => {
         const ids = idsByMediaRef.get(row.mediaRef) ?? resolveMediaRef(row.mediaRef);
         if (!ids) throw new NotFoundException('Media identity is unavailable');
+        // New or conflicting aliases still need the registry's verified merge.
+        const aliases = Object.entries(ids).map(([namespace, value]) => `${namespace}:${value}`);
+        const known = knownByAlias.get(aliases[0]);
+        if (known && aliases.every((alias) => known.aliases.includes(alias))) {
+          return [row.mediaRef, this.toPublicRoute(known)] as const;
+        }
         const identity = await this.mediaRegistry.resolveOrMergeVerified({
           type: row.type,
           ids,

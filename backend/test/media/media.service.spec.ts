@@ -592,6 +592,9 @@ describe('MediaService', () => {
       createMediaRegistryStub(),
     );
 
+    const card = await service.getDetailsByRef('shikimori:59978', 0, { includeSeasonChain: false });
+    expect(card.details?.title).toBe(details.title);
+    expect(getRelatedMedia).not.toHaveBeenCalled();
     const first = await service.getDetailsByRef('shikimori:59978');
     const second = await service.getDetailsByRef('shikimori:59978');
 

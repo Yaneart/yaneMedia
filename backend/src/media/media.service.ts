@@ -204,6 +204,7 @@ export class MediaService {
   async getDetailsByRef(
     mediaRef: string,
     queueWaitMs = 0,
+    { includeSeasonChain = true } = {},
   ): Promise<{
     details: MediaDetailsDto | null;
     meta: DetailsResponse['meta'];
@@ -236,11 +237,9 @@ export class MediaService {
     }
 
     const route = await this.registerIdentity(trustedDetails, engineIds);
-    const animeSeasonChain = await this.getAnimeSeasonChain(
-      route.mediaRef,
-      trustedDetails,
-      engineIds,
-    );
+    const animeSeasonChain = includeSeasonChain
+      ? await this.getAnimeSeasonChain(route.mediaRef, trustedDetails, engineIds)
+      : [];
 
     return {
       details: this.toMediaDetails(route, trustedDetails),

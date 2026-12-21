@@ -282,7 +282,9 @@ describe('MediaCatalogService', () => {
       unknownCanonicalRef,
     ]);
     expect(getDetailsByRef).toHaveBeenCalledTimes(1);
-    expect(getDetailsByRef).toHaveBeenCalledWith('imdb:tt9999999');
+    expect(getDetailsByRef).toHaveBeenCalledWith('imdb:tt9999999', 0, {
+      includeSeasonChain: false,
+    });
   });
 
   it('resolves a stored alias to the canonical catalog item', async () => {
@@ -300,6 +302,33 @@ describe('MediaCatalogService', () => {
       }),
     );
     expect(getDetailsByRef).not.toHaveBeenCalled();
+  });
+
+  it('reuses a known route only when all published aliases already belong to it', async () => {
+    const row = createRow('imdb:tt9999999', 'movie');
+    const { service, mediaRegistry, repository } = createService({ publishedItems: [row] });
+    const mediaRef = canonicalMediaRef(row.mediaRef);
+    jest.spyOn(mediaRegistry, 'resolve').mockResolvedValue({
+      mediaRef,
+      slug: 'known',
+      type: 'movie',
+      ids: { imdb: 'tt9999999' },
+      aliases: [row.mediaRef],
+    });
+    const merge = jest.spyOn(mediaRegistry, 'resolveOrMergeVerified');
+    const result = await service.resolveMediaRefs([mediaRef]);
+    expect(result.items[0].slug).toBe('known');
+    expect(merge).not.toHaveBeenCalled();
+
+    jest.spyOn(repository, 'findPublishedIdentities').mockResolvedValue([
+      {
+        mediaRef: row.mediaRef,
+        externalIds: { imdb: 'tt9999999', kinopoisk: '123' },
+        provenance: ['test'],
+      },
+    ]);
+    await service.resolveMediaRefs([mediaRef]);
+    expect(merge).toHaveBeenCalledTimes(1);
   });
 
   it('maps multiple legacy aliases to one canonical summary without duplicating the item', async () => {
