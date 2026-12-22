@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { Client, Pool, type PoolClient } from 'pg';
+import { Pool, type PoolClient } from 'pg';
 import { ContinueWatchingRepository } from '../../src/continue-watching/continue-watching.repository';
 import { continueWatchingItems } from '../../src/continue-watching/entities/continue-watching-item.entity';
 import type { DatabaseService } from '../../src/database/database.service';
 import { users } from '../../src/users/entities/user.entity';
 import { mediaWorks } from '../../src/media/registry/media-registry.schema';
+import { itWithRollback } from '../postgres-transaction';
 
 const describePostgres =
   process.env.CONTINUE_WATCHING_POSTGRES_TEST === '1' ? describe : describe.skip;
@@ -40,39 +41,22 @@ async function waitForBlockedConnections(
 }
 
 describePostgres('continue watching with PostgreSQL', () => {
-  let client: Client;
-  let repository: ContinueWatchingRepository;
-
-  beforeAll(async () => {
-    if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required');
-    client = new Client({ connectionString: process.env.DATABASE_URL });
-    await client.connect();
-    await client.query('BEGIN');
-    repository = new ContinueWatchingRepository({
-      db: drizzle(client),
+  itWithRollback('upserts, caps and isolates progress by user', async (database) => {
+    const repository = new ContinueWatchingRepository({
+      db: database,
     } as unknown as DatabaseService);
-  });
-
-  afterAll(async () => {
-    try {
-      await client?.query('ROLLBACK');
-    } finally {
-      await client?.end();
-    }
-  });
-
-  it('upserts, caps and isolates progress by user', async () => {
-    const database = drizzle(client);
     const [firstUser, secondUser] = await database
       .insert(users)
       .values([
         {
           displayName: 'First progress probe',
+          handle: `progress_first_${randomUUID().slice(0, 8)}`,
           email: `progress-first-${randomUUID()}@example.com`,
           passwordHash: 'unused',
         },
         {
           displayName: 'Second progress probe',
+          handle: `progress_second_${randomUUID().slice(0, 8)}`,
           email: `progress-second-${randomUUID()}@example.com`,
           passwordHash: 'unused',
         },
@@ -161,11 +145,13 @@ describePostgres('continue watching with PostgreSQL', () => {
         .values([
           {
             displayName: 'Concurrent progress probe',
+            handle: `progress_concurrent_${randomUUID().slice(0, 8)}`,
             email: `progress-concurrent-${randomUUID()}@example.com`,
             passwordHash: 'unused',
           },
           {
             displayName: 'Independent progress probe',
+            handle: `progress_independent_${randomUUID().slice(0, 8)}`,
             email: `progress-independent-${randomUUID()}@example.com`,
             passwordHash: 'unused',
           },

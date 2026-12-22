@@ -1,47 +1,29 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/node-postgres';
-import { Client } from 'pg';
 import type { DatabaseService } from '../../src/database/database.service';
 import { historyItems } from '../../src/history/entities/history-item.entity';
 import { HistoryRepository } from '../../src/history/history.repository';
 import { users } from '../../src/users/entities/user.entity';
 import { mediaWorks } from '../../src/media/registry/media-registry.schema';
+import { itWithRollback } from '../postgres-transaction';
 
 const describePostgres = process.env.HISTORY_POSTGRES_TEST === '1' ? describe : describe.skip;
 
 describePostgres('history with PostgreSQL', () => {
-  let client: Client;
-  let repository: HistoryRepository;
-
-  beforeAll(async () => {
-    if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required');
-    client = new Client({ connectionString: process.env.DATABASE_URL });
-    await client.connect();
-    await client.query('BEGIN');
-    repository = new HistoryRepository({ db: drizzle(client) } as unknown as DatabaseService);
-  });
-
-  afterAll(async () => {
-    try {
-      await client?.query('ROLLBACK');
-    } finally {
-      await client?.end();
-    }
-  });
-
-  it('inserts and refreshes one user item without changing another user history', async () => {
-    const database = drizzle(client);
+  itWithRollback('refreshes and clears history for one user only', async (database) => {
+    const repository = new HistoryRepository({ db: database } as unknown as DatabaseService);
     const [firstUser, secondUser] = await database
       .insert(users)
       .values([
         {
           displayName: 'First history probe',
+          handle: `history_first_${randomUUID().slice(0, 8)}`,
           email: `history-first-${randomUUID()}@example.com`,
           passwordHash: 'unused',
         },
         {
           displayName: 'Second history probe',
+          handle: `history_second_${randomUUID().slice(0, 8)}`,
           email: `history-second-${randomUUID()}@example.com`,
           passwordHash: 'unused',
         },
