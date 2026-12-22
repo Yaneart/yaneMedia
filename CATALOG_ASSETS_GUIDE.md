@@ -22,19 +22,33 @@
 
 `backend/src/media/catalog/editorial-catalog.manifest.json`
 
-Затем:
+Выберите команды для текущего режима локальной установки. Убедитесь, что его
+зависимости уже запущены. Флаг `--no-deps` обновляет только backend.
+
+**Home**
 
 ```powershell
-# Папка: yaneMedia/ (корень проекта)
-docker compose up --build -d backend
-docker compose exec -T backend npm run catalog:sync
+docker compose -f compose.yaml up --build -d --no-deps backend
+docker compose -f compose.yaml exec -T backend npm run catalog:sync
+```
+
+**Public** (без профиля `home-torrent`)
+
+```powershell
+docker compose -f compose.yaml -f compose.public.yaml up --build -d --no-deps backend
+docker compose -f compose.yaml -f compose.public.yaml exec -T backend npm run catalog:sync
 ```
 
 ## Полная пересборка каталога
 
 ```powershell
-# Папка: yaneMedia/ (корень проекта)
-docker compose exec -T backend npm run catalog:rebuild
+# Home
+docker compose -f compose.yaml exec -T backend npm run catalog:rebuild
+```
+
+```powershell
+# Public
+docker compose -f compose.yaml -f compose.public.yaml exec -T backend npm run catalog:rebuild
 ```
 
 Команда готовит новую ревизию и переключает каталог после загрузки всех изображений. Во время

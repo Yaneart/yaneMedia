@@ -97,6 +97,7 @@ services:
     env_file:
       - ./backend/.env
     environment:
+      PORT: "3000"
       DATABASE_URL: postgresql://yanemedia:yanemedia@postgres:5432/yanemedia
       MEDIA_ASSETS_ROOT: /app/storage/media-assets
       PROFILE_ASSETS_ROOT: /app/storage/profile-assets

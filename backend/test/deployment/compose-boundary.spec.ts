@@ -78,6 +78,36 @@ describeCompose('Home/Public deployment configuration (Docker Compose CLI requir
         ]
       : []),
   ];
+  const laptopServices = (profiles: string) =>
+    spawnSync(
+      process.platform === 'win32' ? 'sh' : 'bash',
+      ['deploy/laptop/compose.sh', 'config', '--services'],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        env: { ...process.env, COMPOSE_PROFILES: profiles },
+      },
+    );
+
+  it('keeps only the five Laptop services active', () => {
+    const result = laptopServices('');
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim().split(/\r?\n/).sort()).toEqual([
+      'backend',
+      'frontend',
+      'happ',
+      'media-direct',
+      'postgres',
+    ]);
+  });
+
+  it('rejects an inherited Home profile before running the Laptop command', () => {
+    const result = laptopServices('home-torrent');
+    expect(result.status).toBe(2);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toMatch(/torrserver.*COMPOSE_PROFILES/);
+  });
+
   it.each(launchers)(
     '%s validates Public with search enabled without starting services',
     (command, args) => {

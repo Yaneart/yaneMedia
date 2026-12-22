@@ -92,7 +92,7 @@ describeDocker('LC-012 Docker Home -> Public -> Home', () => {
       throw new Error('Fixture backend did not become ready');
     };
     try {
-      await Promise.all([mkdir(mediaDir), mkdir(profileDir), writeFile(envFile, '')]);
+      await Promise.all([mkdir(mediaDir), mkdir(profileDir), writeFile(envFile, 'PORT=3100\n')]);
       await writeFile(join(mediaDir, 'keep.txt'), 'media survives mode switch');
       await writeFile(join(profileDir, 'keep.txt'), 'profile survives mode switch');
       const secretPaths = Object.fromEntries(

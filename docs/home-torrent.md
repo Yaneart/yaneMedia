@@ -31,6 +31,11 @@ sh scripts/start.sh Public --build
 действует только для этого процесса PowerShell, системная политика не меняется.
 Без стартового скрипта `docker compose up` сохраняет прежнее поведение Home.
 
+В Compose backend слушает порт `3000` во всех режимах. На Laptop Caddy обращается
+к `backend:3000`. Значение `PORT` из `backend/.env` применяется при запуске без Docker.
+Если в окружении или корневом `.env` включён профиль `home-torrent`, обёртка
+`deploy/laptop/compose.sh` завершится до запуска сервисов. Уберите этот профиль для Laptop.
+
 | Режим  | Сервисы                                        | Торрент-просмотр                                                          |
 | ------ | ---------------------------------------------- | ------------------------------------------------------------------------- |
 | Home   | frontend, backend:home, PostgreSQL, TorrServer | Серверный просмотр, поиск через JacRed + Knaben API                       |
@@ -128,7 +133,8 @@ npm.cmd test -- --runInBand --runTestsByPath test/deployment/mode-switch.integra
 ```
 
 В Linux/macOS последняя команда: `LC012_DOCKER_TEST=1 npm test -- --runInBand --runTestsByPath test/deployment/mode-switch.integration.spec.ts`.
-Стенд заменяет `backend/.env` пустым временным файлом и сам задаёт
+
+Стенд заменяет `backend/.env` временным файлом с `PORT=3100` для проверки порта Compose и сам задаёт
 `FRONTEND_ORIGIN=http://localhost:5173` для обоих режимов. Это значение совпадает с
 заголовком `Origin` тестовых запросов. Запускать frontend или менять рабочий `.env` не нужно.
 Прогон использует отдельный случайно названный Compose project, динамический loopback-port,
