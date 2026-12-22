@@ -113,18 +113,24 @@ Invoke-RestMethod http://localhost:3000/api/v1/health/ready/torrent
 Production frontend при появлении static build должен получить согласованный
 `VITE_SERVER_TORRENT_ENABLED` при сборке; сейчас Vite читает runtime environment процесса.
 
-Для воспроизводимого Docker-прогона сначала соберите два backend-образа из корня проекта:
+Для LC012 нужны Docker с поддержкой Linux-контейнеров, Compose с `!override` и `!reset`,
+установленные зависимости backend и доступный образ `postgres:18.6-alpine`.
+Тест запускается с `--no-build`. Если локальные образы `yanemedia-backend:home`,
+`yanemedia-backend:public` или `yanemedia-torrserver` отсутствуют или устарели,
+сначала соберите их из корня проекта.
 
 ```powershell
-docker compose build backend
+docker compose -p yanemedia -f compose.yaml build backend torrserver
 docker compose -f compose.yaml -f compose.public.yaml build backend
-cd backend
+Set-Location backend
 $env:LC012_DOCKER_TEST = '1'
-npm test -- --runInBand --runTestsByPath test/deployment/mode-switch.integration.spec.ts
+npm.cmd test -- --runInBand --runTestsByPath test/deployment/mode-switch.integration.spec.ts
 ```
 
 В Linux/macOS последняя команда: `LC012_DOCKER_TEST=1 npm test -- --runInBand --runTestsByPath test/deployment/mode-switch.integration.spec.ts`.
-Нужны Docker и локальный Home engine image `yanemedia-torrserver` (из обычной сборки Home).
+Стенд заменяет `backend/.env` пустым временным файлом и сам задаёт
+`FRONTEND_ORIGIN=http://localhost:5173` для обоих режимов. Это значение совпадает с
+заголовком `Origin` тестовых запросов. Запускать frontend или менять рабочий `.env` не нужно.
 Прогон использует отдельный случайно названный Compose project, динамический loopback-port,
 свою БД, assets и секреты. Проверяет fresh Public без credentials, затем Home→Public→Home:
 оба readiness contracts, account cookie, history/favorites/progress, assets, engine volumes,

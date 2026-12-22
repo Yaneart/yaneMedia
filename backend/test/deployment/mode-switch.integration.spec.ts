@@ -107,6 +107,7 @@ describeDocker('LC-012 Docker Home -> Public -> Home', () => {
     env_file: !override [${JSON.stringify(envFile)}]
     environment:
       NODE_ENV: test
+      FRONTEND_ORIGIN: ${JSON.stringify(origin)}
       JACRED_BASE_URL: ""
       JACRED_FALLBACK_URLS: ""
       KNABEN_BASE_URL: ""
