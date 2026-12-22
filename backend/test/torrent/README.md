@@ -12,13 +12,17 @@ From `yaneMedia/backend`, run `cd ../frontend`, then:
 
 ```powershell
 # Папка: yaneMedia/frontend
-bun run test:torrent
+bun run test:torrent  # Home
+bun run test:public   # Public
 ```
 
 Default tests use loopback HTTP fakes, temporary HLS files, repository doubles and a DOM.
 They do not use PostgreSQL, a running TorrServer, public trackers or peers. The frontend
-command runs API/model contracts and DOM components in separate Bun processes; each DOM
-test unmounts React, clears queries/storage and resets the account cancellation scope.
+scripts set `VITE_SERVER_TORRENT_ENABLED` before imports (Home `true`, Public `false`)
+and use `--isolate` to keep module mocks and DOM globals local to each file.
+Use `bun run` even when your shell already selects the desired mode.
+The Public test mocks the flag and checks playback behavior. See the
+[frontend commands](../../../frontend/README.md#основные-команды) for focused runs.
 
 | Contract                                                                                                         | Coverage                                                                                                     |
 | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |

@@ -42,11 +42,27 @@ bun run dev
 
 Все команды таблицы запускайте из `yaneMedia/frontend`.
 
-| Команда                                     | Действие                                      |
-| ------------------------------------------- | --------------------------------------------- |
-| `bun run dev`                               | Запуск Vite с обновлением при изменении кода. |
-| `bun run build`                             | Проверка TypeScript и сборка приложения.      |
-| `bun run preview`                           | Просмотр готовой сборки.                      |
-| `bun test ./test/playerPreferences.test.ts` | Пример запуска одного набора тестов.          |
+| Команда                                         | Действие                                             |
+| ----------------------------------------------- | ---------------------------------------------------- |
+| `bun run dev`                                   | Запуск Vite с обновлением при изменении кода.        |
+| `bun run build`                                 | Проверка TypeScript и сборка приложения.             |
+| `bun run preview`                               | Просмотр готовой сборки.                             |
+| `bun run test ./test/playerPreferences.test.ts` | Один файл в режиме Home.                             |
+| `bun run test:torrent`                          | Серверное воспроизведение в Home.                    |
+| `bun run test:public`                           | Переход с Home на Public и восстановление прогресса. |
+| `bun run test:companion`                        | Подключение Companion в Public.                      |
+| `bun run test:local-playback`                   | Локальное воспроизведение в Public.                  |
+
+Используйте `bun run`, чтобы применить настройки из `package.json`. Скрипты запускают
+`bun test --isolate` с отдельным глобальным окружением для каждого файла. До импорта
+модулей они задают `VITE_SERVER_TORRENT_ENABLED=true` для Home и `false` для Public
+независимо от терминала и `.env`. Прямой вызов `bun test` обходит эти настройки.
+
+Для проверки изоляции передайте оба файла одной команде. В этом запуске
+`publicTorrentMode` подменяет модуль конфигурации только внутри своего файла.
+
+```sh
+bun run test ./test/publicTorrentMode.test.tsx ./test/torrentLifecycle.test.tsx
+```
 
 Скриншоты интерфейса и возможности приложения — в [общем README](../README.md).
