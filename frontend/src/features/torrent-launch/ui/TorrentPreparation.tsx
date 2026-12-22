@@ -20,6 +20,8 @@ export function TorrentPreparation({ state = 'created' }: { state?: TorrentSessi
   useEffect(() => {
     if (state === 'failed' || state === 'ready') return;
     const startedAt = Date.now();
+    // A stage may change again before the first timer tick.
+    setProgress((previous) => Math.max(previous, stage.start));
     // Preparation has no byte-based total. Estimate within each confirmed stage;
     // even a slow or stalled torrent cannot reach 100 before the stream is ready.
     const timer = setInterval(() => {
