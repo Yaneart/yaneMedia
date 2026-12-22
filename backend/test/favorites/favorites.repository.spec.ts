@@ -42,13 +42,20 @@ describe('FavoritesRepository', () => {
     const onConflictDoNothing = jest.fn().mockResolvedValue(undefined);
     const values = jest.fn().mockReturnValue({ onConflictDoNothing });
     const insert = jest.fn().mockReturnValue({ values });
-    const repository = new FavoritesRepository({ db: { insert } } as unknown as DatabaseService);
+    const repository = new FavoritesRepository({
+      db: {
+        transaction: (run: (tx: unknown) => Promise<void>) =>
+          run({ execute: jest.fn().mockResolvedValue({ rows: [] }), insert }),
+      },
+    } as unknown as DatabaseService);
     const userId = '93ea2794-e805-4f60-b14f-2005d2c61804';
     const mediaRefs = ['imdb:tt15239678', 'anilist:154587'];
 
     await expect(repository.addMediaRefs(userId, mediaRefs)).resolves.toBeUndefined();
     expect(insert).toHaveBeenCalledWith(favorites);
-    expect(values).toHaveBeenCalledWith(mediaRefs.map((mediaRef) => ({ userId, mediaRef })));
+    expect(values).toHaveBeenCalledWith(
+      [...mediaRefs].sort().map((mediaRef) => ({ userId, mediaRef })),
+    );
     expect(onConflictDoNothing).toHaveBeenCalledWith({
       target: [favorites.userId, favorites.mediaRef],
     });
@@ -62,7 +69,10 @@ describe('FavoritesRepository', () => {
     });
     const deleteFrom = jest.fn().mockReturnValue({ where });
     const repository = new FavoritesRepository({
-      db: { delete: deleteFrom },
+      db: {
+        transaction: (run: (tx: unknown) => Promise<void>) =>
+          run({ execute: jest.fn().mockResolvedValue({ rows: [] }), delete: deleteFrom }),
+      },
     } as unknown as DatabaseService);
     const userId = '93ea2794-e805-4f60-b14f-2005d2c61804';
     const mediaRef = 'imdb:tt15239678';

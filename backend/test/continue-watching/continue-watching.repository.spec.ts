@@ -53,7 +53,7 @@ describe('ContinueWatchingRepository', () => {
     const insert = jest.fn().mockReturnValue({ values });
     const execute = jest.fn((query: SQL) => {
       lockQuery = query;
-      return Promise.resolve();
+      return Promise.resolve({ rows: [] });
     });
     const offset = jest
       .fn()
@@ -84,7 +84,7 @@ describe('ContinueWatchingRepository', () => {
     await repository.upsertAndTrim(item);
 
     expect(values).toHaveBeenCalledWith(item);
-    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledTimes(3);
     expect(offset).toHaveBeenCalledWith(CONTINUE_WATCHING_LIMIT);
     expect(deleteRows).toHaveBeenCalledWith(continueWatchingItems);
     if (!conflict || !lockQuery || !deleteCondition) {
@@ -112,7 +112,10 @@ describe('ContinueWatchingRepository', () => {
     });
     const deleteRows = jest.fn().mockReturnValue({ where });
     const repository = new ContinueWatchingRepository({
-      db: { delete: deleteRows },
+      db: {
+        transaction: (run: (tx: unknown) => Promise<void>) =>
+          run({ execute: jest.fn().mockResolvedValue({ rows: [] }), delete: deleteRows }),
+      },
     } as unknown as DatabaseService);
 
     await repository.remove(userId, 'imdb:tt15239678');

@@ -1,3 +1,4 @@
+import { writeUserMedia } from '../user-media/user-media-write';
 import { Injectable } from '@nestjs/common';
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
@@ -18,15 +19,19 @@ export class FavoritesRepository {
   }
 
   async addMediaRefs(userId: string, mediaRefs: readonly string[]): Promise<void> {
-    await this.databaseService.db
-      .insert(favorites)
-      .values(mediaRefs.map((mediaRef) => ({ userId, mediaRef })))
-      .onConflictDoNothing({ target: [favorites.userId, favorites.mediaRef] });
+    await writeUserMedia(this.databaseService.db, mediaRefs, async (tx, resolved) => {
+      await tx
+        .insert(favorites)
+        .values([...new Set(resolved)].sort().map((mediaRef) => ({ userId, mediaRef })))
+        .onConflictDoNothing({ target: [favorites.userId, favorites.mediaRef] });
+    });
   }
 
   async removeMediaRef(userId: string, mediaRef: string): Promise<void> {
-    await this.databaseService.db
-      .delete(favorites)
-      .where(and(eq(favorites.userId, userId), eq(favorites.mediaRef, mediaRef)));
+    await writeUserMedia(this.databaseService.db, [mediaRef], async (tx, [ref]) => {
+      await tx
+        .delete(favorites)
+        .where(and(eq(favorites.userId, userId), eq(favorites.mediaRef, ref)));
+    });
   }
 }

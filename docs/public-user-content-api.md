@@ -1,0 +1,706 @@
+# Публичные профили и пользовательский контент: API-контракт v1
+
+Этот документ фиксирует принятый wire-контракт социальной части yaneMedia. Все маршруты имеют
+префикс `/api/v1`. Ответы используют app-owned DTO и не раскрывают устройство базы данных или
+ответы внешних провайдеров.
+
+## Возможности
+
+- Личная страница frontend: `/profile`; публичный профиль: `/u/:handle`; постоянная страница
+  рецензии: `/reviews/:reviewId`.
+- Оценка — целое число от 1 до 10. У пользователя может быть одна актуальная оценка произведения и
+  одна активная рецензия на него.
+- Рецензия показывается и в профиле автора, и на странице произведения. Обсуждение рецензии и
+  комментарии к произведению — независимые ресурсы. Комментарии к произведению поддерживают
+  одноуровневые ветки ответов.
+- Видимость оценок и избранного настраивается независимо. История, прогресс, сессии и настройки
+  безопасности всегда личные.
+- Публичность профиля не даёт доступа к списку друзей или к их текущему просмотру.
+
+## Друзья и общие списки
+
+Пути ниже указаны относительно `/api/v1`. Нужна сессия пользователя, для изменений
+действует CSRF-защита. Контроллеры находятся в `backend/src/friends` и `backend/src/rooms`.
+
+| Метод и путь | Назначение |
+| --- | --- |
+| `GET /friends` | `relationships` с полями `userId` и `status` для каждой связи |
+| `GET /friends/directory` | Карточки связанных пользователей. Параметр `handles` задаёт до 20 точных имён через запятую |
+| `GET /friends/inbox` | Уведомления `items` и собственные настройки `visible`, `shareWatching` |
+| `POST /friends/read` | Пометить свои уведомления прочитанными по массиву `ids` |
+| `POST /friends/visibility` | Тело `{ visible: boolean }` управляет показом онлайна |
+| `POST /friends/watching` | Такое же тело управляет показом текущего просмотра |
+| `POST /friends/:userId/:action` | UUID другого пользователя и действие. Необязательный параметр запроса `notificationId` связывает ответ с уведомлением |
+| `GET /rooms/watchlist/:peer` | Только Public. Массив `mediaRef` для пары друзей, в пути UUID друга |
+| `POST /rooms/watchlist/:peer` | Только Public. Тело `{ action, mediaRef }`, в ответе обновлённый массив |
+
+Заявка `request` видна отправителю как `outgoing`, получателю как `incoming`.
+Отправитель может её отменить (`cancel`), получатель принять (`accept`) или
+отклонить (`decline`). После принятия статус у обоих `friends`. Действие
+`remove` удаляет дружбу. Блокировка `block` видна инициатору как `blocked`,
+снятие через `unblock` не восстанавливает прежнюю дружбу.
+
+По умолчанию онлайн виден друзьям, передача просмотра выключена. Поле `online`
+отсутствует при скрытом статусе. Отдельное согласие на показ просмотра позволяет
+другу получить `watching` и `watchId` для [запроса в комнату](./watch-party.md).
+Отсутствие поля и значение `false` имеют разный смысл.
+
+Список доступен обоим участникам подтверждённой дружбы. При отсутствии связи
+API возвращает 404. Действие `add` добавляет новое произведение в начало без
+дубликатов, `remove` убирает его. Изменение массива выполняется в PostgreSQL.
+Удаление дружбы удаляет и список пары. Личное избранное хранится отдельно.
+
+## Общие правила
+
+### Идентификаторы и даты
+
+- `handle` нормализуется в нижний регистр и соответствует `^[a-z0-9_]{3,30}$`. Начальный список
+  запрещённых имён: `admin`, `api`, `login`, `register`, `profile`, `profiles`, `settings`,
+  `reviews`, `comments`, `reports`, `media`, `auth`, `health`. К нему автоматически добавляются
+  занятые верхнеуровневые маршруты приложения; одно правило используется при проверке доступности и
+  сохранении.
+- Read-route принимает `handle` без учёта регистра, возвращает нормализованный `handle` и
+  `Content-Location` канонического API URL. Frontend сравнивает его с route-param и заменяет URL на
+  `/u/<нормализованный-handle>`. Синтаксически неверный или неизвестный handle даёт одинаковый
+  `PROFILE_NOT_FOUND`.
+- `mediaRef` — существующий канонический app-owned идентификатор вида `work_*`. Legacy locator и
+  provider ID не принимаются социальными write-маршрутами и не возвращаются публично.
+- `reviewId`, `commentId` и `reportId` — непрозрачные стабильные публичные идентификаторы с
+  префиксами `review_`, `comment_`, `media_comment_` и `report_` и случайной UUIDv4-частью. По ним
+  нельзя восстановить внутренний ключ или порядок создания записей.
+- Все даты — UTC в ISO 8601 с суффиксом `Z`.
+
+### Аутентификация и защита записи
+
+- `guest` — запрос без действующей сессии; `user` — пользователь с действующей сессией;
+  `verified user` — пользователь с подтверждённым email; `admin` — пользователь с отдельно
+  проверенной сервером ролью администратора.
+- Публичные GET-маршруты разрешены гостю. Если они возвращают `viewerActions`, сессия читается
+  опционально, а ответ имеет `Cache-Control: private, no-store`.
+- Все личные маршруты и mutations требуют сессионную cookie. Все небезопасные методы дополнительно
+  требуют существующую CSRF-проверку (`X-yaneMedia-CSRF: 1` и допустимый Origin).
+- Публиковать рецензии, комментарии и жалобы может только `verified user`. Оценку можно поставить
+  после входа; подтверждение email для неё не требуется.
+- Отсутствующая или недействительная сессия даёт `401`; недостаточные права — `403`. Публичное
+  чтение скрытого, удалённого или несуществующего чужого контента одинаково даёт `404`.
+
+### Конверты ответа
+
+Успех с body сохраняет действующее правило backend:
+
+```ts
+type ApiSuccess<T> = { data: T };
+```
+
+Ответы `204 No Content`, `304 Not Modified` и SSE не оборачиваются и не содержат JSON body.
+
+Ошибка имеет единый контракт:
+
+```ts
+type ApiError = {
+  error: {
+    code: string;
+    message: string;
+    details?: {
+      fields?: Array<{
+        path: string;
+        code: string;
+        message: string;
+      }>;
+    };
+  };
+};
+```
+
+`message` пригоден для показа пользователю, но клиентская логика опирается только на `code`.
+`details.fields` допустим для ошибок валидации и исправимых пользователем конфликтов конкретного
+поля, например `HANDLE_TAKEN`. Он не содержит переданные секреты или полный пользовательский текст.
+
+Стабильные доменные коды являются единым контрактом всего `/api/v1`, а не только social-маршрутов;
+старые HTTP-enum коды вроде `BAD_REQUEST` не возвращаются. Social DTO используют route-scoped
+strict validation с отклонением неизвестных полей. Глобальная валидация удаляет лишние поля для
+старых endpoint, а строгие social-границы дополнительно отклоняют их с `VALIDATION_FAILED`.
+
+Обязательные стабильные коды:
+
+| HTTP | `code`                        | Значение                                          |
+| ---- | ----------------------------- | ------------------------------------------------- |
+| 400  | `VALIDATION_FAILED`           | Неверные поля body, query или path                |
+| 400  | `CURSOR_INVALID`              | Cursor повреждён или относится к другой выдаче    |
+| 400  | `MEDIA_REF_INVALID`           | Идентификатор не является каноническим `work_*`   |
+| 401  | `AUTH_REQUIRED`               | Нужна действующая сессия                          |
+| 403  | `EMAIL_VERIFICATION_REQUIRED` | Для публикации нужен подтверждённый email         |
+| 403  | `ACTION_FORBIDDEN`            | Роль или владение не разрешает действие           |
+| 404  | `PROFILE_NOT_FOUND`           | Публичный профиль не найден                       |
+| 404  | `MEDIA_NOT_FOUND`             | Каноническое произведение не найдено              |
+| 404  | `REVIEW_NOT_FOUND`            | Рецензия недоступна читателю                      |
+| 404  | `COMMENT_NOT_FOUND`           | Комментарий недоступен читателю                   |
+| 409  | `HANDLE_TAKEN`                | Нормализованный handle уже занят                  |
+| 409  | `REVIEW_ALREADY_EXISTS`       | У автора уже есть активная рецензия произведения  |
+| 409  | `REPORT_ALREADY_EXISTS`       | Пользователь уже отправил активную жалобу на цель |
+| 409  | `EDIT_CONFLICT`               | Ресурс изменился после версии клиента             |
+| 413  | `PAYLOAD_TOO_LARGE`           | Превышен лимит запроса или файла                  |
+| 415  | `AVATAR_TYPE_UNSUPPORTED`     | Формат аватара не разрешён                        |
+| 429  | `RATE_LIMITED`                | Превышен лимит; сервер возвращает `Retry-After`   |
+
+### Cursor-пагинация
+
+Все списки социальной части используют одинаковый контракт:
+
+```ts
+type CursorPage<T> = {
+  items: T[];
+  nextCursor: string | null;
+  newerCursor?: string;
+};
+```
+
+- Query-параметры: `cursor` — непрозрачная строка; `limit` — целое число `1..50`, по умолчанию
+  `20`. Только для комментариев доступен `after=<newerCursor>`; он взаимоисключающий с `cursor` и
+  возвращает добавленные позже элементы в возрастающем порядке. Offset-пагинация не поддерживается.
+- Cursor подписан сервером или иначе защищён от подмены, хранит граничный tuple keyset-пагинации и
+  привязан к маршруту, владельцу выдачи, сортировке и фильтрам. Для сортировок по изменяемым полям
+  (`updated`, `rating_*`) первая страница создаёт краткоживущий неизменяемый snapshot упорядоченных
+  публичных ID, а cursor ссылается на него. Клиент cursor не разбирает.
+- При изменении сортировки, фильтра или владельца cursor становится недействительным и даёт
+  `CURSOR_INVALID`. Истёкший cursor также даёт эту ошибку, а не молча начинает выдачу заново.
+- Равные timestamps всегда разрешаются стабильным tie-break key. `nextCursor: null` означает конец.
+  `total` не возвращается, чтобы не давать ложной точности и не раскрывать скрытые записи.
+- Новые элементы, появившиеся до уже пройденной границы, не дублируют и не сдвигают оставшиеся
+  страницы. Удалённые или скрытые элементы пропускаются без пустых искусственных страниц.
+
+Порядок по умолчанию:
+
+- оценки и избранное профиля — `createdAt DESC, mediaRef DESC`; рецензии профиля —
+  `createdAt DESC, reviewId DESC`;
+- рецензии произведения: `new` — `createdAt DESC, reviewId DESC`, `updated` —
+  `updatedAt DESC, reviewId DESC`, `rating-high`/`rating-low` — `rating`, затем `createdAt DESC`,
+  затем `reviewId DESC`; рецензии без актуальной оценки идут после оценённых;
+- комментарии — `createdAt ASC, commentId ASC`. Обычный cursor фиксирует верхнюю границу первой
+  страницы. Каждая страница комментариев, включая пустую и финальную, возвращает `newerCursor` после
+  последнего уже увиденного элемента. Запрос с `after` получает добавленные позднее элементы в том
+  же порядке и возвращает обновлённый `newerCursor`.
+
+## DTO
+
+```ts
+type PublicUser = {
+  handle: string;
+  displayName: string;
+  avatarUrl: string | null;
+};
+
+type AuthorProjection =
+  | { state: "active"; user: PublicUser }
+  | { state: "deleted"; label: "Удалённый пользователь" };
+
+type PublicProfile = PublicUser & {
+  bio: string;
+  joinedAt: string;
+  visibility: {
+    ratings: boolean;
+    favorites: boolean;
+  };
+  counts: {
+    reviews: number;
+    comments: number;
+    ratings: number | null;
+    favorites: number | null;
+  };
+};
+
+type PrivateProfile = PublicProfile & {
+  email: string;
+  emailVerified: boolean;
+};
+
+type ProfileSettings = {
+  ratingsVisibility: "public" | "private";
+  favoritesVisibility: "public" | "private";
+};
+
+type Rating = {
+  media: MediaSummaryDto;
+  value: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type RatingSummary = {
+  average: number | null;
+  count: number;
+  distribution: Record<
+    "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "10",
+    number
+  >;
+};
+
+type ViewerActions = {
+  canEdit: boolean;
+  canDelete: boolean;
+  canComment: boolean;
+  canReport: boolean;
+  canModerate: boolean;
+};
+
+type ReviewSummary = {
+  reviewId: string;
+  media: MediaSummaryDto;
+  author: AuthorProjection;
+  title: string;
+  excerpt: string | null;
+  bodyState: "excerpt" | "spoiler-hidden";
+  isSpoiler: boolean;
+  rating: number | null;
+  commentCount: number;
+  createdAt: string;
+  updatedAt: string;
+  viewerActions: ViewerActions;
+};
+
+type ReviewDetail = Omit<ReviewSummary, "excerpt" | "bodyState"> & {
+  body: string | null;
+  bodyState: "visible" | "spoiler-hidden";
+};
+
+type OwnReviewSummary = ReviewSummary & {
+  publicationState: "published" | "moderation-hidden";
+};
+
+type OwnReviewDetail = Omit<ReviewDetail, "body" | "bodyState"> & {
+  body: string;
+  bodyState: "visible";
+  publicationState: "published" | "moderation-hidden";
+};
+
+type ReviewComment = {
+  commentId: string;
+  author: AuthorProjection;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+  viewerActions: Pick<
+    ViewerActions,
+    "canEdit" | "canDelete" | "canReport" | "canModerate"
+  >;
+};
+
+type MediaComment = {
+  commentId: string;
+  parentCommentId: string | null;
+  deleted: boolean;
+  author: AuthorProjection;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+  viewerActions: {
+    canEdit: boolean;
+    canDelete: boolean;
+    canReply: boolean;
+    canReport: boolean;
+    canModerate: boolean;
+  };
+};
+
+type ReportReceipt = {
+  reportId: string;
+  status: "received";
+  createdAt: string;
+};
+```
+
+`AuthorProjection` — discriminated union: у живого автора имя берётся только из `user.displayName`,
+у удалённого доступен только фиксированный label. Внешний DTO не содержит прежние `handle`, имя или
+avatar удалённого аккаунта. `bio` всегда строка и равен `""`, если описание не заполнено. Публичные
+DTO никогда не содержат email, внутренний
+`userId`, токены, session ID, provider payload, историю, прогресс, IP, moderation reason, report
+author или служебные timestamps.
+
+`AuthUserDto` и frontend `AuthUser` содержат только `displayName`, приватный `email` и `createdAt`.
+Маршруты `/auth/register`, `/auth/login` и `/auth/me` не возвращают внутренний ID; он остаётся только
+в request context backend. Frontend разделяет account query-cache по приватному email текущей сессии.
+
+`MediaSummaryDto` — существующая публичная проекция из `media/dto/media-summary.dto.ts`; социальная
+часть не создаёт второй несовместимый media summary. Его поле `rating` остаётся внешним рейтингом
+произведения, а пользовательская оценка yaneMedia находится только в `Rating.value` или
+`ReviewSummary.rating`.
+
+Публичные `counts.reviews` и `counts.comments` учитывают только контент, доступный обычному
+публичному читателю. Авторское удаление, moderation hide/restore и скрытие родительской рецензии
+атомарно меняют счётчики и инвалидируют их cache. Личные полные счётчики при необходимости входят
+только в private DTO.
+
+## Маршруты
+
+### Личный профиль и настройки
+
+| Метод и путь                               | Доступ | Body / результат                                          |
+| ------------------------------------------ | ------ | --------------------------------------------------------- |
+| `GET /profile`                             | user   | `PrivateProfile`                                          |
+| `PATCH /profile`                           | user   | `{ displayName?, handle?, bio? }` → `PrivateProfile`      |
+| `GET /profile/settings`                    | user   | `ProfileSettings`                                         |
+| `PATCH /profile/settings`                  | user   | частичный `ProfileSettings` → полный `ProfileSettings`    |
+| `GET /profile/handle-availability?handle=` | user   | `{ handle, available }`; отдельный строгий rate limit     |
+| `PUT /profile/avatar`                      | user   | `multipart/form-data` с одним `avatar` → `PrivateProfile` |
+| `DELETE /profile/avatar`                   | user   | `PrivateProfile`                                          |
+| `GET /profile/ratings`                     | user   | `CursorPage<Rating>` независимо от публичности            |
+| `GET /profile/reviews`                     | user   | `CursorPage<OwnReviewSummary>` включая moderation-hidden  |
+| `GET /profile/reviews/:reviewId`           | author | `OwnReviewDetail` собственной рецензии                    |
+| `GET /profile-assets/:objectKey`           | guest  | bytes опубликованного app-owned avatar                    |
+
+`PATCH` принимает хотя бы одно поле. `displayName` после trim имеет длину `2..50`, `handle` —
+`3..30`, `bio` — `0..300`. Неизвестные поля отклоняются. Смена email, пароля и сессий не входит в
+эти маршруты. Избранное владельца продолжает обслуживать существующий личный `/favorites`, история —
+`/history`, прогресс — `/continue-watching`; публичных аналогов истории и прогресса нет.
+
+Аватар принимает только фактически проверенные JPEG, PNG или WebP в пределах лимита, заданного
+реализацией B-004. SVG, внешние URL и filesystem path запрещены. Ответ содержит только app-owned
+`avatarUrl` вида `/api/v1/profile-assets/<objectKey>`; публичный immutable GET этого asset не
+возвращает профильные данные. Замена атомарна.
+
+### Публичный профиль
+
+| Метод и путь                      | Доступ | Результат                                                       |
+| --------------------------------- | ------ | --------------------------------------------------------------- |
+| `GET /profiles/:handle`           | guest  | `PublicProfile`                                                 |
+| `GET /profiles/:handle/ratings`   | guest  | `CursorPage<Rating>` либо `404`, если список приватный          |
+| `GET /profiles/:handle/favorites` | guest  | `CursorPage<MediaSummaryDto>` либо `404`, если список приватный |
+| `GET /profiles/:handle/reviews`   | guest  | `CursorPage<ReviewSummary>`                                     |
+
+Признак публичности намеренно виден в `PublicProfile.visibility`. Для приватной коллекции её элементы
+и count не раскрываются: count равен `null`, а endpoint отвечает `404` без ETag и shared cache.
+Владелец читает личные данные через личные endpoints, а не получает исключение на публичном
+маршруте.
+
+### Оценки
+
+| Метод и путь                           | Доступ | Body / результат                                          |
+| -------------------------------------- | ------ | --------------------------------------------------------- |
+| `GET /media/:mediaRef/rating`          | user   | `{ rating: Rating или null }` — только собственная оценка |
+| `PUT /media/:mediaRef/rating`          | user   | `{ value: 1..10 }` → `Rating`; идемпотентный upsert       |
+| `DELETE /media/:mediaRef/rating`       | user   | `204 No Content`; повторное удаление также `204`          |
+| `GET /media/:mediaRef/ratings/summary` | guest  | `RatingSummary` только по публичным оценкам               |
+
+Агрегат yaneMedia не подменяет рейтинги TMDB, IMDb, Кинопоиска или иных источников. Изменение
+приватности немедленно исключает или добавляет оценки пользователя в публичный агрегат.
+
+### Рецензии
+
+| Метод и путь                            | Доступ        | Body / результат                                                    |
+| --------------------------------------- | ------------- | ------------------------------------------------------------------- |
+| `GET /media/:mediaRef/reviews?sort=new` | guest         | `CursorPage<ReviewSummary>`                                         |
+| `POST /media/:mediaRef/reviews`         | verified user | `{ title, body, isSpoiler }` → `ReviewDetail`, статус `201`         |
+| `GET /reviews/:reviewId`                | guest         | `ReviewDetail`; hidden доступна автору только через личный API      |
+| `GET /reviews/:reviewId/content`        | guest         | `{ body }`; явное раскрытие spoiler body                            |
+| `PATCH /reviews/:reviewId`              | author        | `{ title?, body?, isSpoiler?, expectedUpdatedAt }` → `ReviewDetail` |
+| `DELETE /reviews/:reviewId`             | author        | `204 No Content`; повтор владельцем также `204`                     |
+
+`title` после trim имеет длину `1..120`; `body` после нормализации переводов строк и внешних
+пробелов — `20..10 000`. Оба поля — plain text; HTML не интерпретируется. `PATCH` требует хотя бы
+одно изменяемое поле и `expectedUpdatedAt`; несовпадение версии даёт `EDIT_CONFLICT`.
+
+Оценка и рецензия — независимые ресурсы. Создание, изменение или удаление рецензии не создаёт, не
+меняет и не удаляет оценку. Поле `rating` в review DTO показывает актуальную оценку автора на момент
+чтения и может быть `null`.
+
+List endpoints никогда не возвращают полный body: для обычной рецензии они дают безопасный
+plain-text `excerpt` до 280 символов, для spoiler — `excerpt: null`. Detail обычной рецензии
+возвращает body сразу; detail spoiler-рецензии возвращает `body: null` и
+`bodyState: "spoiler-hidden"`. Body spoiler выдаёт только `/content`, вызванный после явного действия
+пользователя. `/content` всегда использует `Cache-Control: private, no-store` и заново проверяет
+видимость; после hide/delete он отвечает тем же `404`, что отсутствующий ресурс.
+Личный `/profile/reviews/:reviewId` всегда возвращает автору полный собственный body, включая
+spoiler и moderation-hidden состояние, с `Cache-Control: private, no-store`, но без внутренней
+причины модерации.
+
+Выдача произведения принимает `sort=new|updated|rating-high|rating-low`; значение по умолчанию —
+`new`. Рецензии без оценки идут после оценённых в обеих сортировках по оценке.
+
+### Комментарии
+
+| Метод и путь                       | Доступ        | Body / результат                                |
+| ---------------------------------- | ------------- | ----------------------------------------------- |
+| `GET /reviews/:reviewId/comments`  | guest         | `CursorPage<ReviewComment>`                     |
+| `POST /reviews/:reviewId/comments` | verified user | `{ body }` → `ReviewComment`, статус `201`      |
+| `PATCH /comments/:commentId`       | author        | `{ body, expectedUpdatedAt }` → `ReviewComment` |
+| `DELETE /comments/:commentId`      | author        | `204 No Content`; повтор владельцем также `204` |
+
+Комментарий после trim должен быть непустым и не длиннее `2 000` символов. Это plain text.
+`parentId`, reply tree и произвольная глубина не принимаются. Нельзя добавлять комментарии к
+удалённой или скрытой рецензии. При гонке с удалением рецензии транзакция не оставляет orphan.
+
+### Комментарии к произведению
+
+| Метод и путь                            | Доступ        | Body / результат                               |
+| --------------------------------------- | ------------- | ---------------------------------------------- |
+| `GET /media/:mediaRef/comments`         | guest         | `CursorPage<MediaComment>`                     |
+| `POST /media/:mediaRef/comments`        | verified user | `{ body, parentCommentId? }` → `MediaComment`  |
+| `PATCH /media-comments/:commentId`      | author        | `{ body, expectedUpdatedAt }` → `MediaComment` |
+| `DELETE /media-comments/:commentId`     | author        | `204 No Content`                               |
+
+`parentCommentId` может ссылаться на корневой комментарий или его ответ. Backend всегда сохраняет
+ссылку на корень, поэтому глубина отображения ограничена двумя уровнями. Лента пагинируется в
+возрастающем порядке `createdAt, commentId`; frontend собирает загруженные элементы в ветки.
+Удалённый корень с публичными ответами остаётся безопасной заглушкой без текста и автора. Поток
+хранится и загружается отдельно от комментариев к рецензиям, metadata и playback API.
+
+### Жалобы и модерация
+
+```ts
+type CreateReport = {
+  target:
+    | { type: "review"; reviewId: string }
+    | { type: "comment"; commentId: string };
+} & (
+  | {
+      reason:
+        "spam" | "abuse" | "hate" | "sexual_content" | "violence" | "spoiler";
+      note?: string; // после trim 1..1000 символов
+    }
+  | { reason: "other"; note: string } // после trim 1..1000 символов
+);
+
+type ModerationDecision = {
+  decision: string; // plain text после trim, 1..1000 символов
+};
+
+type AdminReport = {
+  reportId: string;
+  reporterUserId: string | null;
+  target:
+    | { type: "review"; reviewId: string }
+    | { type: "comment"; commentId: string };
+  reason: CreateReport["reason"];
+  note: string | null;
+  status: "open" | "resolved" | "rejected";
+  decision: string | null;
+  decidedByUserId: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+```
+
+| Метод и путь                              | Доступ        | Body / результат                               |
+| ----------------------------------------- | ------------- | ---------------------------------------------- |
+| `POST /reports`                           | verified user | `CreateReport` → `ReportReceipt`, статус `201` |
+| `GET /admin/reports`                      | admin         | `CursorPage<AdminReport>`                       |
+| `POST /admin/reviews/:reviewId/hide`      | admin         | `ModerationDecision` → `204`                    |
+| `POST /admin/reviews/:reviewId/restore`   | admin         | `ModerationDecision` → `204`                    |
+| `POST /admin/comments/:commentId/hide`    | admin         | `ModerationDecision` → `204`                    |
+| `POST /admin/comments/:commentId/restore` | admin         | `ModerationDecision` → `204`                    |
+| `POST /admin/reports/:reportId/resolve`   | admin         | `ModerationDecision` → `204`                    |
+| `POST /admin/reports/:reportId/reject`    | admin         | `ModerationDecision` → `204`                    |
+
+Нельзя жаловаться на собственный контент или повторно создавать активную жалобу на ту же цель.
+Для `reason: "other"` пояснение обязательно; для остальных причин оно необязательно.
+`GET /admin/reports` принимает `status=open|resolved|rejected|all`, `cursor` и `limit`; по умолчанию
+возвращается очередь `open`. Автор контента не видит наличие жалобы, личность заявителя, решение или
+администратора. `AdminReport` остаётся закрытым административным DTO и не становится публичным
+контрактом frontend.
+
+## Матрица прав
+
+Права аддитивны: admin остаётся обычным пользователем и может владеть профилем или быть автором.
+`owner` означает владельца профиля или собственной оценки, `author` — автора рецензии или
+комментария. Admin не изменяет чужой текст от имени автора: дополнительная роль разрешает только
+отдельные moderation actions с аудитом.
+
+| Действие                                      | Guest | Authenticated user                       | Owner / author               | Дополнительное право admin                                |
+| --------------------------------------------- | ----- | ---------------------------------------- | ---------------------------- | --------------------------------------------------------- |
+| Читать публичный профиль и открытые коллекции | да    | да                                       | да                           | нет дополнительного права                                 |
+| Читать приватные оценки/избранное             | нет   | нет                                      | своё через личный API        | только отдельным аудитируемым инструментом вне public API |
+| Читать историю, прогресс, email и настройки   | нет   | нет                                      | только своё через личный API | не через public API                                       |
+| Изменять профиль, приватность и avatar        | нет   | нет                                      | только своё                  | нет                                                       |
+| Читать и менять собственную оценку            | нет   | да, для своего аккаунта                  | да                           | нет                                                       |
+| Читать доступную рецензию и комментарии       | да    | да                                       | да                           | нет                                                       |
+| Публиковать рецензию или комментарий          | нет   | только после подтверждения email         | да                           | не позволяет писать от чужого имени                       |
+| Изменять или удалять текст                    | нет   | нет                                      | только свой                  | нет                                                       |
+| Отправлять жалобу                             | нет   | verified user, кроме собственного текста | то же ограничение            | решение выполняется отдельным admin action                |
+| Видеть заявителя и служебное решение          | нет   | нет                                      | нет                          | да, через admin API                                       |
+| Скрывать/восстанавливать контент              | нет   | нет                                      | нет                          | да, с причиной и аудитом                                  |
+
+## Жизненный цикл и видимость
+
+- Удаление автором — soft delete с немедленным исключением body из публичных ответов и cache.
+  Стабильный URL чужому читателю отвечает `404`; повторное удаление тем же автором идемпотентно.
+- Модерационное скрытие не меняет авторский текст. Автор видит `publicationState` через
+  `/profile/reviews` без служебной причины; посторонний получает тот же `404`, что для отсутствующего
+  ресурса.
+- Восстановление доступно только admin и возвращает исходный текст, если автор не удалил ресурс.
+  Авторское удаление приоритетнее модерационного восстановления.
+- Удаление аккаунта анонимизирует сохранённые публичные рецензии и комментарии:
+  `author: { state: "deleted", label: "Удалённый пользователь" }`. Email, прежний handle, имя и
+  avatar не сохраняются в публичной проекции. Политика полного удаления контента оформляется отдельным пользовательским
+  действием, а не побочным эффектом удаления аккаунта.
+- `updatedAt` меняется только при содержательном изменении публичных полей. Идемпотентный повтор того
+  же значения не переставляет запись в выдаче.
+
+## Примеры
+
+Публичный профиль:
+
+```http
+GET /api/v1/profiles/yaneart
+```
+
+```json
+{
+  "data": {
+    "handle": "yaneart",
+    "displayName": "Артём",
+    "avatarUrl": "/api/v1/profile-assets/avatar_a1b2.webp",
+    "bio": "Смотрю кино и аниме.",
+    "joinedAt": "2026-10-11T12:00:00.000Z",
+    "visibility": { "ratings": true, "favorites": false },
+    "counts": { "reviews": 4, "comments": 18, "ratings": 27, "favorites": null }
+  }
+}
+```
+
+Создание оценки:
+
+```http
+PUT /api/v1/media/work_123e4567-e89b-42d3-a456-426614174000/rating
+Content-Type: application/json
+X-yaneMedia-CSRF: 1
+
+{ "value": 9 }
+```
+
+```json
+{
+  "data": {
+    "media": {
+      "mediaRef": "work_123e4567-e89b-42d3-a456-426614174000",
+      "slug": "dune-part-two-2024",
+      "type": "movie",
+      "title": "Дюна: Часть вторая",
+      "year": 2024,
+      "poster": { "url": "/api/v1/media/assets/poster/example.webp" },
+      "genres": ["Фантастика", "Драма"]
+    },
+    "value": 9,
+    "createdAt": "2026-10-11T12:10:00.000Z",
+    "updatedAt": "2026-10-11T12:10:00.000Z"
+  }
+}
+```
+
+Создание рецензии:
+
+```http
+POST /api/v1/media/work_123e4567-e89b-42d3-a456-426614174000/reviews
+Content-Type: application/json
+X-yaneMedia-CSRF: 1
+
+{ "title": "Масштабное продолжение", "body": "Текст рецензии длиной не менее двадцати символов.", "isSpoiler": true }
+```
+
+```json
+{
+  "data": {
+    "reviewId": "review_9e8f40fd-1b6f-4da5-bb6d-948b34d03e85",
+    "media": {
+      "mediaRef": "work_123e4567-e89b-42d3-a456-426614174000",
+      "slug": "dune-part-two-2024",
+      "type": "movie",
+      "title": "Дюна: Часть вторая",
+      "year": 2024,
+      "poster": { "url": "/api/v1/media/assets/poster/example.webp" },
+      "genres": ["Фантастика", "Драма"]
+    },
+    "author": {
+      "state": "active",
+      "user": {
+        "handle": "yaneart",
+        "displayName": "Артём",
+        "avatarUrl": "/api/v1/profile-assets/avatar_a1b2.webp"
+      }
+    },
+    "title": "Масштабное продолжение",
+    "body": null,
+    "bodyState": "spoiler-hidden",
+    "isSpoiler": true,
+    "rating": 9,
+    "commentCount": 0,
+    "createdAt": "2026-10-11T12:15:00.000Z",
+    "updatedAt": "2026-10-11T12:15:00.000Z",
+    "viewerActions": {
+      "canEdit": true,
+      "canDelete": true,
+      "canComment": true,
+      "canReport": false,
+      "canModerate": false
+    }
+  }
+}
+```
+
+Страница комментариев:
+
+```json
+{
+  "data": {
+    "items": [
+      {
+        "commentId": "comment_e7cb1f81-c84b-4e27-a5df-fd476225a32d",
+        "author": {
+          "state": "active",
+          "user": {
+            "handle": "reader_1",
+            "displayName": "Читатель",
+            "avatarUrl": null
+          }
+        },
+        "body": "Согласен с выводом автора.",
+        "createdAt": "2026-10-11T12:20:00.000Z",
+        "updatedAt": "2026-10-11T12:20:00.000Z",
+        "viewerActions": {
+          "canEdit": false,
+          "canDelete": false,
+          "canReport": true,
+          "canModerate": false
+        }
+      }
+    ],
+    "nextCursor": null,
+    "newerCursor": "opaque-comment-tail-cursor"
+  }
+}
+```
+
+Ошибка занятого handle:
+
+```json
+{
+  "error": {
+    "code": "HANDLE_TAKEN",
+    "message": "Этот адрес профиля уже занят",
+    "details": {
+      "fields": [
+        {
+          "path": "handle",
+          "code": "not_available",
+          "message": "Выберите другой адрес"
+        }
+      ]
+    }
+  }
+}
+```
+
+## Зафиксированные решения контракта
+
+- Личные и публичные DTO не переиспользуют текущий auth DTO. Внутренний `userId` остаётся только в
+  backend request context и persistence.
+- Публичный URL рецензии зависит только от `reviewId`, поэтому смена handle не ломает ссылку.
+- Все public author projections строятся сервером; клиент не соединяет их с личными данными.
+- Социальные записи ссылаются только на существующий канонический `mediaWorks.mediaRef` внешним
+  ключом. Orphan и non-canonical refs запрещены.
+- Rating и review независимы; удаление одного не изменяет другое.
+- Скрытые коллекции отвечают неразличимым `404` и не попадают в shared cache.
+- Spoiler body не входит в обычный ответ и загружается отдельным явным запросом.
+- Удалённый аккаунт анонимизируется в публичном DTO без утечки прежней идентичности.
+- Admin модерирует состоянием и аудитом, но не редактирует чужой текст и не действует от имени
+  автора.

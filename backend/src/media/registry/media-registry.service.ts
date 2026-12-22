@@ -1,3 +1,4 @@
+import { lockUserMedia } from '../../user-media/user-media-write';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { IdentityIds, IdentityNamespace, MediaType } from '@media-engine/core';
 import { randomUUID } from 'node:crypto';
@@ -142,16 +143,22 @@ export class MediaRegistryService {
         await transaction.execute(sql`select pg_advisory_xact_lock(hashtext(${alias}))`);
       }
 
-      const matchedAliases = await transaction
-        .select()
-        .from(mediaWorkAliases)
-        .where(
-          or(
-            ...aliases.map(({ namespace, value }) =>
-              and(eq(mediaWorkAliases.namespace, namespace), eq(mediaWorkAliases.value, value)),
+      const findMatches = () =>
+        transaction
+          .select()
+          .from(mediaWorkAliases)
+          .where(
+            or(
+              ...aliases.map(({ namespace, value }) =>
+                and(eq(mediaWorkAliases.namespace, namespace), eq(mediaWorkAliases.value, value)),
+              ),
             ),
-          ),
-        );
+          );
+      const matches = await findMatches();
+      const mayMerge = new Set(matches.map((row) => row.mediaRef)).size > 1;
+      // Other aliases of the same works may be merging under different alias locks.
+      if (matches.length) await lockUserMedia(transaction, mayMerge ? 'merge' : 'write');
+      const matchedAliases = matches.length ? await findMatches() : matches;
       const matchedRefs = [...new Set(matchedAliases.map(({ mediaRef }) => mediaRef))];
       if (matchedRefs.length > 1 && !mergeVerifiedAliases) {
         throw new ConflictException('Conflicting media aliases');
@@ -162,6 +169,8 @@ export class MediaRegistryService {
             .select()
             .from(mediaWorks)
             .where(inArray(mediaWorks.mediaRef, matchedRefs))
+            .orderBy(asc(mediaWorks.mediaRef))
+            .for('no key update')
         : [];
       let work = matchedWorks[0];
 
@@ -191,12 +200,6 @@ export class MediaRegistryService {
             first.mediaRef.localeCompare(second.mediaRef),
         )[0];
         const redirectedRefs = matchedRefs.filter((mediaRef) => mediaRef !== work.mediaRef);
-        await transaction
-          .select({ mediaRef: mediaWorks.mediaRef })
-          .from(mediaWorks)
-          .where(inArray(mediaWorks.mediaRef, matchedRefs))
-          .orderBy(asc(mediaWorks.mediaRef))
-          .for('no key update');
         await canonicalizeUserMediaInTransaction(
           transaction,
           redirectedRefs.map((sourceMediaRef) => ({

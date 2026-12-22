@@ -51,7 +51,12 @@ describe('HistoryRepository', () => {
     });
     const values = jest.fn().mockReturnValue({ onConflictDoUpdate });
     const insert = jest.fn().mockReturnValue({ values });
-    const repository = new HistoryRepository({ db: { insert } } as unknown as DatabaseService);
+    const repository = new HistoryRepository({
+      db: {
+        transaction: (run: (tx: unknown) => Promise<void>) =>
+          run({ execute: jest.fn().mockResolvedValue({ rows: [] }), insert }),
+      },
+    } as unknown as DatabaseService);
     const userId = '93ea2794-e805-4f60-b14f-2005d2c61804';
     const mediaRef = 'imdb:tt15239678';
 
@@ -61,7 +66,9 @@ describe('HistoryRepository', () => {
     expect(onConflictDoUpdate).toHaveBeenCalledTimes(1);
     if (!conflict) throw new Error('Expected conflict update options');
     expect(conflict.target).toEqual([historyItems.userId, historyItems.mediaRef]);
-    expect(new PgDialect().sqlToQuery(conflict.set.openedAt).sql).toBe('now()');
+    expect(new PgDialect().sqlToQuery(conflict.set.openedAt).sql).toBe(
+      'greatest(history_items.opened_at, clock_timestamp())',
+    );
   });
 
   it('removes an item only for the specified user', async () => {
@@ -72,7 +79,10 @@ describe('HistoryRepository', () => {
     });
     const deleteRows = jest.fn().mockReturnValue({ where });
     const repository = new HistoryRepository({
-      db: { delete: deleteRows },
+      db: {
+        transaction: (run: (tx: unknown) => Promise<void>) =>
+          run({ execute: jest.fn().mockResolvedValue({ rows: [] }), delete: deleteRows }),
+      },
     } as unknown as DatabaseService);
     const userId = '93ea2794-e805-4f60-b14f-2005d2c61804';
     const mediaRef = 'imdb:tt15239678';
@@ -94,7 +104,10 @@ describe('HistoryRepository', () => {
     });
     const deleteRows = jest.fn().mockReturnValue({ where });
     const repository = new HistoryRepository({
-      db: { delete: deleteRows },
+      db: {
+        transaction: (run: (tx: unknown) => Promise<void>) =>
+          run({ execute: jest.fn().mockResolvedValue({ rows: [] }), delete: deleteRows }),
+      },
     } as unknown as DatabaseService);
     const userId = '93ea2794-e805-4f60-b14f-2005d2c61804';
 

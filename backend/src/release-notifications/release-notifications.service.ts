@@ -1,3 +1,4 @@
+import { writeUserMedia } from '../user-media/user-media-write';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { and, count, desc, eq, isNull, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
@@ -84,39 +85,45 @@ export class ReleaseNotificationsService {
   }
 
   async markRead(userId: string, id?: string) {
-    await this.database.db
-      .update(inbox)
-      .set({ readAt: sql`now()` })
-      .where(
-        and(
-          eq(inbox.userId, userId),
-          isNull(inbox.clearedAt),
-          isNull(inbox.readAt),
-          id ? eq(inbox.id, id) : undefined,
+    await writeUserMedia(this.database.db, [], async (tx) =>
+      tx
+        .update(inbox)
+        .set({ readAt: sql`now()` })
+        .where(
+          and(
+            eq(inbox.userId, userId),
+            isNull(inbox.clearedAt),
+            isNull(inbox.readAt),
+            id ? eq(inbox.id, id) : undefined,
+          ),
         ),
-      );
+    );
   }
 
   async clear(userId: string) {
     const token = randomUUID();
-    await this.database.db
-      .update(inbox)
-      .set({ clearedAt: sql`now()`, clearBatch: token })
-      .where(and(eq(inbox.userId, userId), isNull(inbox.clearedAt)));
+    await writeUserMedia(this.database.db, [], async (tx) =>
+      tx
+        .update(inbox)
+        .set({ clearedAt: sql`now()`, clearBatch: token })
+        .where(and(eq(inbox.userId, userId), isNull(inbox.clearedAt))),
+    );
     return { token };
   }
 
   async undoClear(userId: string, token: string) {
-    const result = await this.database.db
-      .update(inbox)
-      .set({ clearedAt: null, clearBatch: null })
-      .where(
-        and(
-          eq(inbox.userId, userId),
-          eq(inbox.clearBatch, token),
-          sql`${inbox.clearedAt} >= now() - interval '30 seconds'`,
+    const result = await writeUserMedia(this.database.db, [], async (tx) =>
+      tx
+        .update(inbox)
+        .set({ clearedAt: null, clearBatch: null })
+        .where(
+          and(
+            eq(inbox.userId, userId),
+            eq(inbox.clearBatch, token),
+            sql`${inbox.clearedAt} >= now() - interval '30 seconds'`,
+          ),
         ),
-      );
+    );
     if (result.rowCount === 0) throw new NotFoundException();
   }
 }

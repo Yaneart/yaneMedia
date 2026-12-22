@@ -1,3 +1,4 @@
+import { writeUserMedia } from '../user-media/user-media-write';
 import { Injectable } from '@nestjs/common';
 import { and, count, eq, ne } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
@@ -22,38 +23,46 @@ export class RatingsRepository {
     return rating;
   }
 
-  async upsert(userId: string, mediaRef: string, value: number): Promise<Rating> {
-    return this.databaseService.db.transaction(async (transaction) => {
-      const [created] = await transaction
-        .insert(ratings)
-        .values({ userId, mediaRef, value })
-        .onConflictDoNothing({ target: [ratings.userId, ratings.mediaRef] })
-        .returning();
-      if (created) return created;
+  async upsert(userId: string, requestedRef: string, value: number): Promise<Rating> {
+    return writeUserMedia(
+      this.databaseService.db,
+      [requestedRef],
+      async (transaction, [mediaRef]) => {
+        const [created] = await transaction
+          .insert(ratings)
+          .values({ userId, mediaRef, value })
+          .onConflictDoNothing({ target: [ratings.userId, ratings.mediaRef] })
+          .returning();
+        if (created) return created;
 
-      const [updated] = await transaction
-        .update(ratings)
-        .set({ value, updatedAt: new Date() })
-        .where(
-          and(eq(ratings.userId, userId), eq(ratings.mediaRef, mediaRef), ne(ratings.value, value)),
-        )
-        .returning();
-      if (updated) return updated;
+        const [updated] = await transaction
+          .update(ratings)
+          .set({ value, updatedAt: new Date() })
+          .where(
+            and(
+              eq(ratings.userId, userId),
+              eq(ratings.mediaRef, mediaRef),
+              ne(ratings.value, value),
+            ),
+          )
+          .returning();
+        if (updated) return updated;
 
-      const [unchanged] = await transaction
-        .select()
-        .from(ratings)
-        .where(and(eq(ratings.userId, userId), eq(ratings.mediaRef, mediaRef)))
-        .limit(1);
-      if (!unchanged) throw new Error('Rating disappeared during upsert');
-      return unchanged;
-    });
+        const [unchanged] = await transaction
+          .select()
+          .from(ratings)
+          .where(and(eq(ratings.userId, userId), eq(ratings.mediaRef, mediaRef)))
+          .limit(1);
+        if (!unchanged) throw new Error('Rating disappeared during upsert');
+        return unchanged;
+      },
+    );
   }
 
   async delete(userId: string, mediaRef: string): Promise<void> {
-    await this.databaseService.db
-      .delete(ratings)
-      .where(and(eq(ratings.userId, userId), eq(ratings.mediaRef, mediaRef)));
+    await writeUserMedia(this.databaseService.db, [mediaRef], async (tx, [ref]) => {
+      await tx.delete(ratings).where(and(eq(ratings.userId, userId), eq(ratings.mediaRef, ref)));
+    });
   }
 
   findPublicDistribution(mediaRef: string): Promise<RatingDistributionRow[]> {

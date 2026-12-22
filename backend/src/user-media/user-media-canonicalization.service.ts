@@ -22,9 +22,9 @@ export class UserMediaCanonicalizationService {
       return canonicalMediaRef ? [{ sourceMediaRef, canonicalMediaRef }] : [];
     });
 
-    await canonicalizeUserMedia(this.databaseService.db, mappings, userId);
+    const current = await canonicalizeUserMedia(this.databaseService.db, mappings, userId);
     return new Map(
-      mappings.map(({ sourceMediaRef, canonicalMediaRef }) => [sourceMediaRef, canonicalMediaRef]),
+      current.map(({ sourceMediaRef, canonicalMediaRef }) => [sourceMediaRef, canonicalMediaRef]),
     );
   }
 

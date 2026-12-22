@@ -1,3 +1,4 @@
+import { writeUserMedia } from '../user-media/user-media-write';
 import { Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
@@ -16,22 +17,28 @@ export class HistoryRepository {
   }
 
   async upsert(userId: string, mediaRef: string): Promise<void> {
-    await this.databaseService.db
-      .insert(historyItems)
-      .values({ userId, mediaRef })
-      .onConflictDoUpdate({
-        target: [historyItems.userId, historyItems.mediaRef],
-        set: { openedAt: sql`now()` },
-      });
+    await writeUserMedia(this.databaseService.db, [mediaRef], async (tx, [ref]) => {
+      await tx
+        .insert(historyItems)
+        .values({ userId, mediaRef: ref })
+        .onConflictDoUpdate({
+          target: [historyItems.userId, historyItems.mediaRef],
+          set: { openedAt: sql`greatest(history_items.opened_at, clock_timestamp())` },
+        });
+    });
   }
 
   async remove(userId: string, mediaRef: string): Promise<void> {
-    await this.databaseService.db
-      .delete(historyItems)
-      .where(and(eq(historyItems.userId, userId), eq(historyItems.mediaRef, mediaRef)));
+    await writeUserMedia(this.databaseService.db, [mediaRef], async (tx, [ref]) => {
+      await tx
+        .delete(historyItems)
+        .where(and(eq(historyItems.userId, userId), eq(historyItems.mediaRef, ref)));
+    });
   }
 
   async clear(userId: string): Promise<void> {
-    await this.databaseService.db.delete(historyItems).where(eq(historyItems.userId, userId));
+    await writeUserMedia(this.databaseService.db, [], async (tx) => {
+      await tx.delete(historyItems).where(eq(historyItems.userId, userId));
+    });
   }
 }

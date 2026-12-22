@@ -1,3 +1,4 @@
+import { writeUserMedia } from '../user-media/user-media-write';
 import { Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, gte, isNull, lt, or, sql } from 'drizzle-orm';
 import { requirePostingAllowed } from '../users/posting-restriction';
@@ -57,15 +58,19 @@ export class ReviewsRepository {
   }
 
   async create(data: Pick<NewReview, 'body' | 'isSpoiler' | 'mediaRef' | 'title' | 'userId'>) {
-    return this.databaseService.db.transaction(async (transaction) => {
-      if (data.userId) await requirePostingAllowed(transaction, data.userId);
-      const now = new Date();
-      const [review] = await transaction
-        .insert(reviews)
-        .values({ ...data, createdAt: now, updatedAt: now })
-        .returning();
-      return review;
-    });
+    return writeUserMedia(
+      this.databaseService.db,
+      [data.mediaRef],
+      async (transaction, [mediaRef]) => {
+        if (data.userId) await requirePostingAllowed(transaction, data.userId);
+        const now = new Date();
+        const [review] = await transaction
+          .insert(reviews)
+          .values({ ...data, mediaRef, createdAt: now, updatedAt: now })
+          .returning();
+        return review;
+      },
+    );
   }
 
   async findById(reviewId: string): Promise<Review | undefined> {
@@ -312,7 +317,7 @@ export class ReviewsRepository {
     expectedUpdatedAt: Date,
     changes: ReviewChanges,
   ): Promise<Review | undefined> {
-    return this.databaseService.db.transaction(async (transaction) => {
+    return writeUserMedia(this.databaseService.db, [], async (transaction) => {
       await requirePostingAllowed(transaction, userId);
       const [review] = await transaction
         .update(reviews)
@@ -337,12 +342,18 @@ export class ReviewsRepository {
   }
 
   async softDelete(reviewId: string, userId: string): Promise<void> {
-    await this.databaseService.db
-      .update(reviews)
-      .set({ deletedAt: new Date() })
-      .where(
-        and(eq(reviews.reviewId, reviewId), eq(reviews.userId, userId), isNull(reviews.deletedAt)),
-      );
+    await writeUserMedia(this.databaseService.db, [], async (tx) => {
+      await tx
+        .update(reviews)
+        .set({ deletedAt: new Date() })
+        .where(
+          and(
+            eq(reviews.reviewId, reviewId),
+            eq(reviews.userId, userId),
+            isNull(reviews.deletedAt),
+          ),
+        );
+    });
   }
 
   private publicReviewQuery() {

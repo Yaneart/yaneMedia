@@ -1,3 +1,4 @@
+import { lockUserMedia } from '../user-media/user-media-write';
 import {
   Injectable,
   Logger,
@@ -135,6 +136,7 @@ export class ReleaseNotificationsScheduler implements OnApplicationBootstrap, On
     const db = this.database.db;
     if (reminder) {
       await db.transaction(async (tx) => {
+        await lockUserMedia(tx, 'write');
         const { rowCount } = await tx.execute(sql`
           select 1 from media_works where media_ref = ${mediaRef} and redirect_media_ref is null for share
         `);
