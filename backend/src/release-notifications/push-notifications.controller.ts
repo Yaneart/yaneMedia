@@ -1,5 +1,6 @@
 import {
   Body,
+  ConflictException,
   Controller,
   Get,
   Header,
@@ -19,12 +20,17 @@ import { SESSION_COOKIE_NAME } from '../auth/session-cookie';
 import { hashToken, isToken } from '../auth/token';
 import { PushNotificationsService } from './push-notifications.service';
 
-class PushSettingsDto {
+class PushSessionDto {
+  @Matches(/^[a-f0-9]{64}$/)
+  sessionKey!: string;
+}
+
+class PushSettingsDto extends PushSessionDto {
   @IsBoolean()
   enabled!: boolean;
 }
 
-class PushSubscriptionDto {
+class PushSubscriptionDto extends PushSessionDto {
   @IsString()
   @MaxLength(2048)
   endpoint!: string;
@@ -36,10 +42,16 @@ class PushSubscriptionDto {
   p256dh!: string;
 }
 
-function sessionHash(request: AuthRequest) {
+function pushSession(request: AuthRequest) {
   const token = request.cookies?.[SESSION_COOKIE_NAME];
   if (!isToken(token)) throw new UnauthorizedException();
-  return hashToken(token);
+  return { hash: hashToken(token), key: hashToken(`push:${token}`) };
+}
+
+function requirePushSession(request: AuthRequest, expected: string) {
+  const session = pushSession(request);
+  if (session.key !== expected) throw new ConflictException();
+  return session.hash;
 }
 
 @Controller('push-notifications')
@@ -49,18 +61,26 @@ export class PushNotificationsController {
 
   @Get('settings')
   @Header('Cache-Control', 'private, no-store')
-  settings(@CurrentUser() user: AuthenticatedUser, @Req() request: AuthRequest) {
-    return this.pushes.settings(user.id, sessionHash(request));
+  async settings(@CurrentUser() user: AuthenticatedUser, @Req() request: AuthRequest) {
+    const session = pushSession(request);
+    return {
+      ...(await this.pushes.settings(user.id, session.hash)),
+      accountKey: user.accountKey ?? user.email,
+      sessionKey: session.key,
+    };
   }
 
   @Patch('settings')
-  updateSettings(@CurrentUser() user: AuthenticatedUser, @Body() { enabled }: PushSettingsDto) {
-    return this.pushes.setEnabled(user.id, enabled);
+  updateSettings(@Req() request: AuthRequest, @Body() { enabled, sessionKey }: PushSettingsDto) {
+    return this.pushes.setEnabled(requirePushSession(request, sessionKey), enabled);
   }
 
   @Put('subscription')
   @HttpCode(204)
   subscribe(@Req() request: AuthRequest, @Body() subscription: PushSubscriptionDto) {
-    return this.pushes.subscribe(sessionHash(request), subscription);
+    return this.pushes.subscribe(
+      requirePushSession(request, subscription.sessionKey),
+      subscription,
+    );
   }
 }

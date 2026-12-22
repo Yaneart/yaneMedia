@@ -85,10 +85,15 @@ export class PushNotificationsService implements OnApplicationBootstrap, OnModul
     return { ...rows[0], publicKey: this.publicKey };
   }
 
-  async setEnabled(userId: string, enabled: boolean) {
-    await this.database.db.execute(sql`
-      update users set push_notifications_enabled = ${enabled} where id = ${userId}
+  async setEnabled(sessionHash: string, enabled: boolean) {
+    const { rowCount } = await this.database.db.execute(sql`
+      update users set push_notifications_enabled = ${enabled}
+      where id = (
+        select user_id from sessions
+        where token_hash = ${sessionHash} and expires_at > now() for update
+      )
     `);
+    if (!rowCount) throw new ConflictException();
     return { enabled };
   }
 

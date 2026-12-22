@@ -77,7 +77,7 @@ export function ReleaseNotificationSettings({ accountKey }: { accountKey: string
               Не удалось сохранить настройку. Попробуйте ещё раз.
             </Feedback>
           )}
-          <PushNotificationSettings accountKey={accountKey} />
+          <PushNotificationSettings key={accountKey} accountKey={accountKey} />
         </div>
         <TelegramBotSettings
           accountKey={accountKey}

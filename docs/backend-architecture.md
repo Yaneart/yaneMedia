@@ -174,6 +174,12 @@ probe/audio/timeline и переводит сессию в probing с новым
 
 Общие механизмы размещаются в `platform` только после появления доказанной общей ответственности. Универсальные `common`, `shared` или `utils` без владельца не создаются.
 
+### Сессия Web Push
+
+`GET /push-notifications/settings` возвращает ключ аккаунта по правилу `accountKey ?? email` и отдельный `sessionKey` для push. Клиент сверяет аккаунт перед кешированием и передаёт исходный `sessionKey` в теле PUT подписки и PATCH настройки. После каждого ожидания [хук](../frontend/src/features/release-notifications/usePushNotifications.ts) проверяет, что операция ещё активна и в кеше осталась та же сессия.
+
+[Контроллер](../backend/src/release-notifications/push-notifications.controller.ts) вычисляет ключ из текущей cookie с префиксом `push:`. При смене cookie между запросами запись получает 409, при отсутствии ключа — 400. Для входа по-прежнему нужна действующая cookie. [Сервис](../backend/src/release-notifications/push-notifications.service.ts) блокирует строку действующей сессии на время записи. Подписка принадлежит сессии, флаг уведомлений — её пользователю.
+
 ### Курсоры избранного и оценок профиля
 
 [Репозиторий профиля](../backend/src/profile/profile.repository.ts) сортирует по убыванию времени и `media_ref`. Для избранного используется `added_at`, для публичных и собственных оценок — `created_at`. Границу страницы PostgreSQL возвращает строкой UTC с шестью знаками дробной секунды. [Подписанный курсор v2](../backend/src/profile/profile-collection-cursor.service.ts) сохраняет её до сравнения пары `(время, media_ref)` в следующем запросе. Даты в ответе API по-прежнему имеют миллисекундную точность.

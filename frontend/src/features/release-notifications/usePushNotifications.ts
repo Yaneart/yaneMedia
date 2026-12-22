@@ -1,9 +1,15 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { accountQueryKey } from '@/entities/auth';
 import { apiRequest } from '@/shared/api';
 
-type PushSettings = { enabled: boolean; subscribed: boolean; publicKey: string | null };
+type PushSettings = {
+  accountKey: string;
+  sessionKey: string;
+  enabled: boolean;
+  subscribed: boolean;
+  publicKey: string | null;
+};
 type PushDevice = {
   registration: ServiceWorkerRegistration;
   subscription: PushSubscription | null;
@@ -24,9 +30,10 @@ function getPushSupport() {
     : 'unsupported';
 }
 
-function write<T>(path: string, method: 'PATCH' | 'PUT', data: unknown) {
+function write<T>(path: string, method: 'PATCH' | 'PUT', data: object, signal: AbortSignal) {
   return apiRequest<T>(path, {
     method,
+    signal,
     credentials: 'include',
     headers: { 'Content-Type': 'application/json', 'X-YaneMedia-CSRF': '1' },
     body: JSON.stringify(data),
@@ -48,18 +55,29 @@ export function usePushNotifications(accountKey: string) {
   const deviceKey = [...queryKey, 'device'];
   const support = getPushSupport();
   const permission = support === 'supported' ? Notification.permission : null;
-  const changing = useRef(false);
-  const [pending, setPending] = useState(false);
+  const changing = useRef<AbortController | null>(null);
+  const [pendingSession, setPendingSession] = useState<string>();
   const [error, setError] = useState<string>();
   const settings = useQuery({
     queryKey,
-    queryFn: ({ signal }) =>
-      apiRequest<PushSettings>(settingsPath, { credentials: 'include', signal }),
+    queryFn: async ({ signal }) => {
+      const data = await apiRequest<PushSettings>(settingsPath, { credentials: 'include', signal });
+      if (data.accountKey !== accountKey || !data.sessionKey)
+        throw new Error('Push session changed');
+      return data;
+    },
     enabled: Boolean(accountKey),
     staleTime: 30_000,
     retry: false,
   });
   const publicKey = settings.data?.publicKey;
+  useLayoutEffect(
+    () => () => {
+      changing.current?.abort();
+      changing.current = null;
+    },
+    [accountKey, settings.data?.sessionKey],
+  );
   const device = useQuery({
     queryKey: deviceKey,
     enabled: Boolean(publicKey) && support === 'supported',
@@ -101,14 +119,22 @@ export function usePushNotifications(accountKey: string) {
       return;
     }
 
-    changing.current = true;
-    setPending(true);
+    const { sessionKey } = settings.data;
+    const operation = new AbortController();
+    const { signal } = operation;
+    const current = () =>
+      !signal.aborted &&
+      queryClient.getQueryData<PushSettings>(queryKey)?.sessionKey === sessionKey;
+    if (!current()) return;
+    changing.current = operation;
+    setPendingSession(sessionKey);
     try {
       if (enabled && !subscribed && device.data) {
         const { registration } = device.data;
         let { subscription } = device.data;
         if (subscription && !matchesKey(subscription, publicKey)) {
           await subscription.unsubscribe();
+          if (!current()) return;
           subscription = null;
         }
         // Invoke the browser's subscription prompt within the checkbox gesture.
@@ -116,26 +142,41 @@ export function usePushNotifications(accountKey: string) {
           userVisibleOnly: true,
           applicationServerKey: publicKey,
         });
-        queryClient.setQueryData<PushDevice>(deviceKey, { registration, subscription });
+        if (!current()) return;
         const { endpoint, keys } = subscription.toJSON();
-        await write<void>('/push-notifications/subscription', 'PUT', {
-          endpoint,
-          auth: keys?.auth,
-          p256dh: keys?.p256dh,
-        });
+        await write<void>(
+          '/push-notifications/subscription',
+          'PUT',
+          {
+            sessionKey,
+            endpoint,
+            auth: keys?.auth,
+            p256dh: keys?.p256dh,
+          },
+          signal,
+        );
+        if (!current()) return;
+        queryClient.setQueryData<PushDevice>(deviceKey, { registration, subscription });
         queryClient.setQueryData<PushSettings>(
           queryKey,
           (previous) => previous && { ...previous, subscribed: true },
         );
       }
       if (settings.data.enabled !== enabled) {
-        const saved = await write<{ enabled: boolean }>(settingsPath, 'PATCH', { enabled });
+        const saved = await write<{ enabled: boolean }>(
+          settingsPath,
+          'PATCH',
+          { enabled, sessionKey },
+          signal,
+        );
+        if (!current()) return;
         queryClient.setQueryData<PushSettings>(
           queryKey,
           (previous) => previous && { ...previous, ...saved },
         );
       }
     } catch (failure) {
+      if (!current()) return;
       if (enabled && Notification.permission === 'denied') setError(blocked);
       else if (!(
         failure instanceof DOMException &&
@@ -145,8 +186,10 @@ export function usePushNotifications(accountKey: string) {
         setError('Не удалось сохранить настройку. Попробуйте ещё раз.');
       }
     } finally {
-      changing.current = false;
-      setPending(false);
+      if (changing.current === operation) {
+        changing.current = null;
+        if (current()) setPendingSession(undefined);
+      }
     }
   }
 
@@ -154,7 +197,9 @@ export function usePushNotifications(accountKey: string) {
     settings,
     checked,
     change,
-    pending: pending || (support === 'supported' && device.isFetching && !device.data),
+    pending:
+      (pendingSession !== undefined && pendingSession === settings.data?.sessionKey) ||
+      (support === 'supported' && device.isFetching && !device.data),
     error:
       error ??
       (device.isError && !device.data
