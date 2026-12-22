@@ -1,7 +1,7 @@
-import { parseRoomInvite } from '@/app/router/linkIds';
+import { parseRoomInvite } from '@/shared/routing/linkIds';
 import { useEffect, useState, type ReactNode } from 'react';
 import ClockIcon from '@mingcute/react/core-regular/clock';
-import { createPublicProfilePath } from '@/app/router/routes';
+import { createPublicProfilePath } from '@/shared/routing/routes';
 import { getWatchPosterSrcSet, type MediaSummary } from '@/entities/media';
 import { CheckIcon, MoviesIcon, PlayIcon } from '@/shared/ui/Icons';
 import { useLocation, useNavigate, Link } from 'react-router';

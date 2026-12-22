@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { QueryClient } from '@tanstack/react-query';
 
 import { getDocumentTitle } from '../src/app/router/routeTitles';
-import { createPublicProfilePath, createReviewPath, routePaths } from '../src/app/router/routes';
+import { createPublicProfilePath, createReviewPath, routePaths } from '../src/shared/routing/routes';
 import { invalidateAfterSocialMutation } from '../src/features/social-data/model/socialInvalidation';
 import { removeReviewFromSocialCache } from '../src/features/social-data/model/socialContentCache';
 import { socialQueryKeys } from '../src/features/social-data/model/socialQueryKeys';

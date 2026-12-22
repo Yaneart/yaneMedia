@@ -1,4 +1,4 @@
-import { commentFromHash } from '@/app/router/linkIds';
+import { commentFromHash } from '@/shared/routing/linkIds';
 import { useLocation } from 'react-router';
 import { useEffect, useState } from 'react';
 

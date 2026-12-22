@@ -1,4 +1,4 @@
-import { createReviewPath } from '@/app/router/routes';
+import { createReviewPath } from '@/shared/routing/routes';
 import { hasVerifiedAccount } from '@/entities/profile';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type SubmitEvent } from 'react';

@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 
-import { createPublicProfilePath, routePaths } from '@/app/router/routes';
+import { createPublicProfilePath, routePaths } from '@/shared/routing/routes';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import type { PublicProfile } from '@/entities/profile';
 import {

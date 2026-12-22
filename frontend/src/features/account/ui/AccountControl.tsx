@@ -1,6 +1,6 @@
 import { RightIcon } from '@/shared/ui/Icons';
 import GroupIcon from '@mingcute/react/core-regular/group';
-import { routePaths } from '@/app/router/routes';
+import { routePaths } from '@/shared/routing/routes';
 import { SponsorBadge } from '@/entities/profile/ui/SponsorBadge';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';

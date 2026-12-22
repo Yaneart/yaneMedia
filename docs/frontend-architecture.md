@@ -86,13 +86,18 @@ localStorage/history/account API; live controller остаётся только 
 
 ## Профиль, друзья и комнаты
 
-Маршруты задаёт `app/router/routes.ts`. Страница `/profile/friends` объединяет
+Шаблоны маршрутов и функции построения URL находятся в `shared/routing/routes.ts`.
+Модули `shared/routing` не зависят от React и страниц. Загрузкой страниц
+управляет `app/router`. Он передаёт в `ProfilePage` функцию `preloadPublicProfile`,
+которую ссылка «Как видят другие» вызывает при фокусе и наведении указателя.
+
+Страница `/profile/friends` объединяет
 друзей, заявки и заблокированных пользователей. Список пары открывается по
 `/profile/watchlist/:peerHandle`. Страница разрешает имя в UUID для API и
 перенаправляет старые ссылки с UUID. В `SharedWatchlist` поиск открывается
 в диалоге, удаление требует подтверждения, длинный список использует `VirtualGrid`.
 
-`app/router/linkIds.ts` отвечает за компактные идентификаторы в ссылках.
+`shared/routing/linkIds.ts` отвечает за компактные идентификаторы в ссылках.
 Маршрут `/media/:mediaRef/room/:roomCode` открывает ту же страницу произведения.
 `MediaView` связывает выбор источника с `features/rooms`. В этом срезе
 `useRooms` получает состояние, `RoomInvites` показывает приглашения и запросы,

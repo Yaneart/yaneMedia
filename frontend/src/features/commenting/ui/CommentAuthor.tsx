@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { createPublicProfilePath } from '@/app/router/routes';
+import { createPublicProfilePath } from '@/shared/routing/routes';
 import { AdminHeart } from '@/entities/profile';
 import type { ReviewAuthor } from '@/entities/review';
 import { ProfileIcon } from '@/shared';

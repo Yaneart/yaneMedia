@@ -2,7 +2,7 @@ import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import { RequestWatch, ProfileInvite } from '@/features/rooms/RoomInvites';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { createPublicProfilePath, createWatchlistPath } from '@/app/router/routes';
+import { createPublicProfilePath, createWatchlistPath } from '@/shared/routing/routes';
 import { Button, Feedback, MoreIcon, Popover, PlayIcon, MoonIcon, actionLink } from '@/shared';
 import BookmarksIcon from '@mingcute/react/core-regular/bookmarks';
 import { CheckIcon, DownIcon } from '@/shared/ui/Icons';

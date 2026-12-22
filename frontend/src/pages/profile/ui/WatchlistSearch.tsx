@@ -1,4 +1,4 @@
-import { createMediaPath } from '@/app/router/routes';
+import { createMediaPath } from '@/shared/routing/routes';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import AddIcon from '@mingcute/react/core-regular/add';

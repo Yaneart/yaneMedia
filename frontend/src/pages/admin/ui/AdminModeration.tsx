@@ -1,8 +1,8 @@
-import { shortId } from '@/app/router/linkIds';
+import { shortId } from '@/shared/routing/linkIds';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { createPublicProfilePath, createReviewPath, routePaths } from '@/app/router/routes';
+import { createPublicProfilePath, createReviewPath, routePaths } from '@/shared/routing/routes';
 import { moderateContent } from '@/entities/moderation';
 import {
   decideAdminReport,

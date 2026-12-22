@@ -22,7 +22,8 @@ import {
   SeriesPage,
   VerifyEmailPage,
 } from './lazyPages';
-import { routePaths } from './routes';
+import { loadPublicProfilePage } from './socialRouteLoaders';
+import { routePaths } from '@/shared/routing/routes';
 import { RouteAccessibility } from './RouteAccessibility';
 import {
   EditorialCollectionPageSkeleton,
@@ -161,7 +162,10 @@ export const router = createBrowserRouter([
           },
           ...[routePaths.profile, routePaths.friends, routePaths.watchlist].map((path) => ({
             path,
-            element: lazyRoute(<ProfilePage />, <SocialPageSkeleton variant="private-profile" />),
+            element: lazyRoute(
+              <ProfilePage preloadPublicProfile={loadPublicProfilePage} />,
+              <SocialPageSkeleton variant="private-profile" />,
+            ),
             errorElement: <SocialRouteErrorBoundary />,
           })),
           {

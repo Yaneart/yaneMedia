@@ -2,7 +2,7 @@ import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import { RoomLink } from '@/features/rooms/RoomInvites';
 import { useRooms, postRoom } from '@/features/rooms/useRooms';
 import { Outlet, useLocation } from 'react-router';
-import { routePaths } from '../router/routes';
+import { routePaths } from '@/shared/routing/routes';
 import {
   mobileNavigationItems,
   primaryNavigationItems,

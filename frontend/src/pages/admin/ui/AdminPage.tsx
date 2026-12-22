@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from 'react-router';
-import { routePaths } from '@/app/router/routes';
+import { routePaths } from '@/shared/routing/routes';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import { createSocialLoginSearch } from '@/features/social-access';
 import {

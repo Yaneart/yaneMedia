@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Navigate, Outlet, useLocation, useNavigationType } from 'react-router';
 
 import { getDocumentTitle } from './routeTitles';
-import { routePaths } from './routes';
+import { routePaths } from '@/shared/routing/routes';
 import { mainContentId } from '@/shared';
 import {
   campaignFrom,

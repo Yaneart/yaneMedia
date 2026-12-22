@@ -1,4 +1,4 @@
-import { commentFromHash } from '@/app/router/linkIds';
+import { commentFromHash } from '@/shared/routing/linkIds';
 import { hasVerifiedAccount } from '@/entities/profile';
 import {
   useInfiniteQuery,

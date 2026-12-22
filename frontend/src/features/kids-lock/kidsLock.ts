@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { matchPath } from 'react-router';
-import { routePaths } from '@/app/router/routes';
+import { routePaths } from '@/shared/routing/routes';
 
 const key = 'yanemedia:kids-lock';
 

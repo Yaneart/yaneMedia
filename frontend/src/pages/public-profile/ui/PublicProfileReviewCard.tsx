@@ -1,6 +1,6 @@
 import { Link } from 'react-router';
 
-import { createReviewPath } from '@/app/router/routes';
+import { createReviewPath } from '@/shared/routing/routes';
 import { MediaLink, ResponsiveMediaPoster } from '@/entities/media';
 import type { OwnReviewSummary, ReviewSummary } from '@/entities/review';
 import { ReviewSpoiler } from '@/features/review-spoiler';

@@ -20,7 +20,7 @@ import {
 } from '@/shared';
 import { KidsNavIcon } from '@/pages/kids/KidsNavIcon';
 import type { ComponentType } from 'react';
-import { routePaths } from './routes';
+import { routePaths } from '@/shared/routing/routes';
 
 export type NavigationItem = {
   label: string;

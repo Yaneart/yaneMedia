@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react';
 import { Link } from 'react-router';
 
-import { routePaths } from '@/app/router/routes';
+import { routePaths } from '@/shared/routing/routes';
 import type { PublicProfile } from '@/entities/profile';
 import { ProfileHeader } from '@/entities/profile/ui/ProfileHeader';
 import { FriendActions, FriendPresence, WatchingActivity } from '@/features/friends/FriendActions';

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 
-import { routePaths } from '@/app/router/routes';
+import { routePaths } from '@/shared/routing/routes';
 import { createSocialLoginSearch, type SocialActionIntent } from '../model/socialAccess';
 
 type SocialLoginLinkProps = {

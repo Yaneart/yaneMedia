@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 
-import { createPublicProfilePath, createReviewPath } from '@/app/router/routes';
+import { createPublicProfilePath, createReviewPath } from '@/shared/routing/routes';
 import { AdminHeart } from '@/entities/profile';
 import type { ReviewSummary } from '@/entities/review';
 import { ReviewSpoiler } from '@/features/review-spoiler';

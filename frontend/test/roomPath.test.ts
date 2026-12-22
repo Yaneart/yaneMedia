@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { matchPath } from 'react-router';
-import { createMediaPath, routePaths } from '../src/app/router/routes';
+import { createMediaPath, routePaths } from '../src/shared/routing/routes';
 import { roomPath } from '../src/features/rooms/useRooms';
 
 test('room links retain the case-sensitive code when the media slug resolves', () => {

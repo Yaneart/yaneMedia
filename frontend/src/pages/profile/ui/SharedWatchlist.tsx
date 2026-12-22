@@ -1,4 +1,4 @@
-import { routePaths, createMediaPath } from '@/app/router/routes';
+import { routePaths, createMediaPath } from '@/shared/routing/routes';
 import AddIcon from '@mingcute/react/core-regular/add';
 import BookmarksIcon from '@mingcute/react/core-regular/bookmarks';
 import { ArrowRightIcon } from '@/shared/ui/Icons';

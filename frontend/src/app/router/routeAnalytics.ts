@@ -1,4 +1,4 @@
-import { routePaths } from './routes';
+import { routePaths } from '@/shared/routing/routes';
 
 const publicPaths = new Set<string>([
   routePaths.home,

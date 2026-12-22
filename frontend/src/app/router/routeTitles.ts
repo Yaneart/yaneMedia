@@ -1,4 +1,4 @@
-import { routePaths } from './routes';
+import { routePaths } from '@/shared/routing/routes';
 
 const documentTitles: Record<string, string> = {
   [routePaths.home]: 'Главная',

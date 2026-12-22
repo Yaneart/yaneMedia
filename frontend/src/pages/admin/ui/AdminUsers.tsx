@@ -1,8 +1,8 @@
-import { shortId, fullId } from '@/app/router/linkIds';
+import { shortId, fullId } from '@/shared/routing/linkIds';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { createPublicProfilePath } from '@/app/router/routes';
+import { createPublicProfilePath } from '@/shared/routing/routes';
 import {
   getAdminUser,
   removeAdminProfileField,

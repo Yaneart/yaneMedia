@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { routePaths } from '@/app/router/routes';
+import { routePaths } from '@/shared/routing/routes';
 import { Button, PlayIcon } from '@/shared';
 
 type PlaybackState = 'idle' | 'loading' | 'error';

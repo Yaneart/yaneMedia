@@ -1,10 +1,10 @@
-import { fullId } from '@/app/router/linkIds';
+import { fullId } from '@/shared/routing/linkIds';
 import { hasVerifiedAccount } from '@/entities/profile';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 
-import { createPublicProfilePath } from '@/app/router/routes';
+import { createPublicProfilePath } from '@/shared/routing/routes';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import { MediaLink, ResponsiveMediaPoster } from '@/entities/media';
 import { AdminHeart } from '@/entities/profile';

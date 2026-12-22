@@ -1,4 +1,4 @@
-import { shortId } from '@/app/router/linkIds';
+import { shortId } from '@/shared/routing/linkIds';
 import { NoticeSender } from '@/shared/ui/Notification';
 import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import { RoomNotice, WatchNotice } from '@/features/rooms/RoomInvites';

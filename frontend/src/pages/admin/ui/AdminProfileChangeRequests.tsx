@@ -1,4 +1,4 @@
-import { shortId } from '@/app/router/linkIds';
+import { shortId } from '@/shared/routing/linkIds';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { getAdminProfileChangeRequests } from '@/entities/moderation/api/moderationWorkspaceApi';

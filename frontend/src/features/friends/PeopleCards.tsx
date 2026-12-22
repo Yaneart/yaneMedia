@@ -2,7 +2,7 @@ import { Link } from 'react-router';
 import UserAddIcon from '@mingcute/react/core-regular/user-add';
 import TimeIcon from '@mingcute/react/core-regular/time';
 import UserForbidIcon from '@mingcute/react/core-regular/user-forbid';
-import { createPublicProfilePath } from '@/app/router/routes';
+import { createPublicProfilePath } from '@/shared/routing/routes';
 import { AdminHeart } from '@/entities/profile';
 import type { ProfileSearchResult } from '@/entities/profile/api/profileApi';
 import { CheckIcon } from '@/shared/ui/Icons';

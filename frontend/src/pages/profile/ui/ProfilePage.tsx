@@ -2,8 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, type ComponentType } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams, useMatch } from 'react-router';
 
-import { createPublicProfilePath, routePaths } from '@/app/router/routes';
-import { loadPublicProfilePage } from '@/app/router/socialRouteLoaders';
+import { createPublicProfilePath, routePaths } from '@/shared/routing/routes';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import type { PrivateProfile } from '@/entities/profile';
 import { ProfileHeader } from '@/entities/profile/ui/ProfileHeader';
@@ -134,12 +133,15 @@ function ProfileNavigation({ canManagePlaybackAds }: { canManagePlaybackAds: boo
   );
 }
 
+type ProfilePageProps = { preloadPublicProfile: () => void };
+
 function PrivateProfileView({
+  preloadPublicProfile,
   accountKey,
   canManagePlaybackAds,
   profile,
   settings,
-}: {
+}: ProfilePageProps & {
   accountKey: string;
   canManagePlaybackAds: boolean;
   profile: PrivateProfile;
@@ -253,8 +255,8 @@ function PrivateProfileView({
             <Link
               to={createPublicProfilePath(profile.handle)}
               className={actionLink.subtle}
-              onFocus={loadPublicProfilePage}
-              onPointerEnter={loadPublicProfilePage}
+              onFocus={preloadPublicProfile}
+              onPointerEnter={preloadPublicProfile}
             >
               Как видят другие
               <ArrowRightIcon aria-hidden="true" className="size-4" />
@@ -379,7 +381,7 @@ function ProfileAccount({ profile }: { profile: PrivateProfile }) {
   );
 }
 
-export function ProfilePage() {
+export function ProfilePage({ preloadPublicProfile }: ProfilePageProps) {
   const { state, refresh } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -450,6 +452,7 @@ export function ProfilePage() {
 
   return (
     <PrivateProfileView
+      preloadPublicProfile={preloadPublicProfile}
       key={accountKey}
       accountKey={accountKey}
       canManagePlaybackAds={state.user.canManagePlaybackAds === true}

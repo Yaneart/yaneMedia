@@ -1,4 +1,4 @@
-import { createMediaPath } from '@/app/router/routes';
+import { createMediaPath } from '@/shared/routing/routes';
 import { useOpeningHistory } from '@/features/opening-history';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import { Button, EmptyState, ErrorState, Feedback, MediaPageSkeleton } from '@/shared';

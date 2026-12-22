@@ -1,4 +1,4 @@
-import { createMediaPath } from '@/app/router/routes';
+import { createMediaPath } from '@/shared/routing/routes';
 import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';

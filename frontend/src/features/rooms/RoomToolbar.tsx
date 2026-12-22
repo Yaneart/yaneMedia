@@ -1,10 +1,10 @@
-import { shortId } from '@/app/router/linkIds';
+import { shortId } from '@/shared/routing/linkIds';
 import GroupIcon from '@mingcute/react/core-regular/group';
 import InviteIcon from '@mingcute/react/core-regular/user-add';
 import LinkIcon from '@mingcute/react/core-regular/link-2';
 import { RoomVoice } from './RoomVoice';
 import { isBackdropClick } from '@/shared/ui/isBackdropClick';
-import { createMediaPath, createPublicProfilePath } from '@/app/router/routes';
+import { createMediaPath, createPublicProfilePath } from '@/shared/routing/routes';
 import { WatchTargetContext } from '../friends/WatchingContext';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';

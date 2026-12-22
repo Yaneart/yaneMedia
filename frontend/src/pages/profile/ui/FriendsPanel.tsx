@@ -4,7 +4,7 @@ import type { PrivateProfile } from '@/entities/profile';
 import { SharedWatchlist } from './SharedWatchlist';
 import { useState } from 'react';
 import { Link, useSearchParams, useParams, Navigate } from 'react-router';
-import { routePaths, createWatchlistPath } from '@/app/router/routes';
+import { routePaths, createWatchlistPath } from '@/shared/routing/routes';
 import { PeopleCards } from '@/features/friends/PeopleCards';
 import { useFriends, useFriendInbox, useFriendSettings } from '@/features/friends/useFriends';
 import {

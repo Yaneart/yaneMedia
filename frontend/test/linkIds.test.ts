@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { matchPath } from 'react-router';
-import { createWatchlistPath, createReviewPath, routePaths } from '../src/app/router/routes';
-import { commentFromHash, shortId, fullId, parseRoomInvite } from '../src/app/router/linkIds';
+import { createWatchlistPath, createReviewPath, routePaths } from '../src/shared/routing/routes';
+import { commentFromHash, shortId, fullId, parseRoomInvite } from '../src/shared/routing/linkIds';
 
 const id = '1714dbaf-afb3-438d-a59f-dfea86d37a72';
 const other = 'ffffffff-ffff-4fff-bfff-ffffffffffff';
