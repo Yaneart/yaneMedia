@@ -1,4 +1,8 @@
+import { EventEmitter } from 'node:events';
 import { WebSocket } from 'ws';
+import type { FriendsService } from '../../src/friends/friends.service';
+import { FriendsSocket } from '../../src/friends/friends.socket';
+import { RoomsService } from '../../src/rooms/rooms.service';
 import { Voice } from '../../src/rooms/voice';
 
 it('routes signals only between joined sockets and stops on removal, disconnect or room end', () => {
@@ -43,4 +47,76 @@ it('routes signals only between joined sockets and stops on removal, disconnect 
   expect(a.send).toHaveBeenLastCalledWith(expect.stringContaining('left'));
   voice.remove('r');
   expect(a.send).toHaveBeenLastCalledWith(expect.stringContaining('ended'));
+});
+
+it('ignores late leave and ICE for a previous join on the same socket', () => {
+  const voice = new Voice(() => true);
+  const send = jest.fn();
+  const socket = { send, readyState: WebSocket.OPEN } as unknown as WebSocket;
+  const peerSend = jest.fn();
+  const peer = { send: peerSend, readyState: WebSocket.OPEN } as unknown as WebSocket;
+  const message = (type: string, attempt: string) =>
+    voice.message('a', socket, JSON.stringify({ room: 'r', type, attempt }));
+  message('join', 'old');
+  message('leave', 'old');
+  expect(send).toHaveBeenCalledTimes(1);
+  message('join', 'new');
+  expect(send).toHaveBeenLastCalledWith(expect.stringContaining('"attempt":"new"'));
+  message('leave', 'old');
+  voice.message('b', peer, JSON.stringify({ room: 'r', type: 'join', attempt: 'b1' }));
+  expect(send).toHaveBeenLastCalledWith(expect.stringContaining('offerTo'));
+  expect(peerSend).toHaveBeenLastCalledWith(expect.stringContaining('"peerAttempt":"new"'));
+  send.mockClear();
+  for (const peerAttempt of ['old', 'new'])
+    voice.message(
+      'b',
+      peer,
+      JSON.stringify({
+        room: 'r',
+        type: 'ice',
+        attempt: 'b1',
+        to: 'a',
+        peerAttempt,
+        value: 'candidate',
+      }),
+    );
+  expect(send).toHaveBeenCalledTimes(1);
+  message('leave', 'new');
+  expect(peerSend).toHaveBeenLastCalledWith(expect.stringContaining('left'));
+  voice.disconnect(peer);
+  expect(voice['calls'].size).toBe(0);
+});
+
+it.each([true, false])('clears active voice calls on destroy (socket first: %s)', (socketFirst) => {
+  const transport = new FriendsSocket(
+    {} as never,
+    {} as never,
+    {} as never,
+    { loggedOut: new EventEmitter() } as never,
+    {} as never,
+  );
+  const friends = { accessRevoked: new EventEmitter(), refreshRooms: jest.fn() };
+  const rooms = new RoomsService(friends as unknown as FriendsService, transport);
+  rooms.onModuleInit();
+  const room = rooms.create('a', { control: 'owner', mediaRef: 'test', episode: null }).id;
+  const socket = {
+    send: jest.fn(),
+    readyState: Number(WebSocket.OPEN),
+    terminate: jest.fn(() => {
+      socket.readyState = WebSocket.CLOSED;
+    }),
+  };
+  const ws = socket as unknown as WebSocket;
+  transport['peers'].set('a', new Set([{ socket: ws, alive: true, hash: 'hash' }]));
+  transport.voice.emit('message', 'a', ws, JSON.stringify({ room, type: 'join' }));
+  expect(rooms['voice']['calls'].size).toBe(1);
+  if (socketFirst) transport.onModuleDestroy();
+  rooms.onModuleDestroy();
+  rooms.onModuleDestroy();
+  if (!socketFirst) transport.onModuleDestroy();
+  expect(rooms['voice']['calls'].size).toBe(0);
+  expect(rooms['rooms'].size).toBe(0);
+  expect(transport.voice.eventNames()).toEqual([]);
+  expect(socket.terminate).toHaveBeenCalledTimes(1);
+  expect(socket.send).toHaveBeenCalledTimes(socketFirst ? 1 : 2);
 });

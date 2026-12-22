@@ -35,6 +35,7 @@ function monitor(context: AudioContext, stream: MediaStream, remote: boolean) {
 }
 
 type Peer = {
+  attempt?: string;
   sender: RTCRtpSender;
   status: RTCDataChannel;
   muted: boolean;
@@ -42,7 +43,14 @@ type Peer = {
   meter?: ReturnType<typeof monitor>;
   queue: Promise<void>;
 };
-type Signal = { room: string; type: string; user: string; value: string };
+type Signal = {
+  room: string;
+  type: string;
+  user: string;
+  value: string;
+  attempt: string;
+  peerAttempt?: string;
+};
 
 export function joinVoice(
   socket: WebSocket,
@@ -52,6 +60,7 @@ export function joinVoice(
   device: string,
   sounds: boolean,
 ) {
+  const attempt = crypto.randomUUID();
   const context = new AudioContext();
   const peers = new Map<string, Peer>();
   let local: MediaStream | undefined;
@@ -116,7 +125,16 @@ export function joinVoice(
 
   function send(type: string, to?: string, value?: string) {
     if (socket.readyState === WebSocket.OPEN)
-      socket.send(JSON.stringify({ room, type, to, value }));
+      socket.send(
+        JSON.stringify({
+          room,
+          type,
+          to,
+          value,
+          attempt,
+          peerAttempt: to ? peers.get(to)?.attempt : undefined,
+        }),
+      );
   }
   function drop(id: string) {
     const peer = peers.get(id);
@@ -132,6 +150,7 @@ export function joinVoice(
     window.removeEventListener('pagehide', error);
     socket.removeEventListener('close', error);
     socket.removeEventListener('message', receive);
+    meter?.stop();
     local?.getTracks().forEach((track) => track.stop());
     for (const id of peers.keys()) drop(id);
     pending?.getTracks().forEach((t) => t.stop());
@@ -146,11 +165,18 @@ export function joinVoice(
     stop();
     fail('Голосовая связь прервана. Подключитесь снова.');
   }
-  function create(id: string) {
+  function create(id: string, peerAttempt?: string) {
     const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
     const status = pc.createDataChannel('mic', { negotiated: true, id: 0 });
     const sender = pc.addTrack(local!.getAudioTracks()[0], local!);
-    const peer: Peer = { pc, status, sender, muted: false, queue: Promise.resolve() };
+    const peer: Peer = {
+      pc,
+      status,
+      sender,
+      attempt: peerAttempt,
+      muted: false,
+      queue: Promise.resolve(),
+    };
     status.onopen = () => state(status);
     status.onmessage = ({ data }) => {
       peer.muted = data === 'off';
@@ -184,7 +210,7 @@ export function joinVoice(
   function receive({ data }: MessageEvent) {
     if (typeof data !== 'string' || !data.startsWith('{')) return;
     const signal = JSON.parse(data) as Signal;
-    if (signal.room !== room || !joined) return;
+    if (signal.room !== room || signal.attempt !== attempt || !joined) return;
     const { type, user } = signal;
     if (type === 'ended' || type === 'denied') {
       joined = false;
@@ -201,7 +227,8 @@ export function joinVoice(
     }
     if (type === 'left') return drop(user);
     const peer =
-      peers.get(user) ?? (type === 'offerTo' || type === 'wait' ? create(user) : undefined);
+      peers.get(user) ??
+      (type === 'offerTo' || type === 'wait' ? create(user, signal.peerAttempt) : undefined);
     if (peer)
       peer.queue = peer.queue
         .then(() => negotiate(signal, peer))

@@ -93,6 +93,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     clearInterval(this.timer);
     this.friends.accessRevoked.off('pair', this.revoke);
     this.requests.clear();
+    for (const id of this.rooms.keys()) this.voice.remove(id);
     this.rooms.clear();
     this.codes.clear();
   }
