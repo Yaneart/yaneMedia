@@ -1,5 +1,6 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { and, count, desc, eq, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import type { ProfileCollectionBoundary } from './profile-collection-cursor.service';
 import { DatabaseService } from '../database/database.service';
 import { reviewComments } from '../comments/entities/review-comment.entity';
 import { mediaComments } from '../media-comments/entities/media-comment.entity';
@@ -45,13 +46,33 @@ export type PublicCollectionOwner = Pick<
   'id' | 'handle' | 'favoritesPublic' | 'ratingsPublic'
 >;
 
-export interface FavoritePageRow {
-  mediaRef: string;
-  addedAt: Date;
+type CollectionTime = typeof favorites.addedAt | typeof ratings.createdAt;
+
+function cursorTime(column: CollectionTime) {
+  return sql<string>`to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 }
 
-export interface RatingPageRow {
-  mediaRef: string;
+function afterBoundary(
+  table: typeof favorites | typeof ratings,
+  userId: string,
+  boundary?: ProfileCollectionBoundary,
+) {
+  if (!boundary) return undefined;
+  const time = 'addedAt' in table ? table.addedAt : table.createdAt;
+  const { addedAt, mediaRef } = boundary;
+  const timestamp = sql`${addedAt}::timestamptz`;
+  // v1 stored milliseconds. Recover the original instant only if the row still matches.
+  const cutoff = /\.\d{3}Z$/.test(addedAt)
+    ? sql`coalesce((
+        select ${time} from ${table}
+        where ${table.userId} = ${userId} and ${table.mediaRef} = ${mediaRef}
+          and date_trunc('milliseconds', ${time}) = ${timestamp}
+      ), ${timestamp})`
+    : timestamp;
+  return sql`(${time}, ${table.mediaRef}) < (${cutoff}, ${mediaRef})`;
+}
+
+export interface RatingPageRow extends ProfileCollectionBoundary {
   value: number;
   createdAt: Date;
   updatedAt: Date;
@@ -189,57 +210,32 @@ export class ProfileRepository {
 
   async findPublicFavoritesPage(
     userId: string,
-    boundary: FavoritePageRow | undefined,
+    boundary: ProfileCollectionBoundary | undefined,
     limit: number,
-  ): Promise<FavoritePageRow[]> {
+  ): Promise<ProfileCollectionBoundary[]> {
     return this.databaseService.db
-      .select({ mediaRef: favorites.mediaRef, addedAt: favorites.addedAt })
+      .select({ mediaRef: favorites.mediaRef, addedAt: cursorTime(favorites.addedAt) })
       .from(favorites)
-      .where(
-        and(
-          eq(favorites.userId, userId),
-          boundary
-            ? or(
-                lt(favorites.addedAt, boundary.addedAt),
-                and(
-                  eq(favorites.addedAt, boundary.addedAt),
-                  lt(favorites.mediaRef, boundary.mediaRef),
-                ),
-              )
-            : undefined,
-        ),
-      )
+      .where(and(eq(favorites.userId, userId), afterBoundary(favorites, userId, boundary)))
       .orderBy(desc(favorites.addedAt), desc(favorites.mediaRef))
       .limit(limit);
   }
 
   async findRatingsPage(
     userId: string,
-    boundary: FavoritePageRow | undefined,
+    boundary: ProfileCollectionBoundary | undefined,
     limit: number,
   ): Promise<RatingPageRow[]> {
     return this.databaseService.db
       .select({
         mediaRef: ratings.mediaRef,
         value: ratings.value,
+        addedAt: cursorTime(ratings.createdAt),
         createdAt: ratings.createdAt,
         updatedAt: ratings.updatedAt,
       })
       .from(ratings)
-      .where(
-        and(
-          eq(ratings.userId, userId),
-          boundary
-            ? or(
-                lt(ratings.createdAt, boundary.addedAt),
-                and(
-                  eq(ratings.createdAt, boundary.addedAt),
-                  lt(ratings.mediaRef, boundary.mediaRef),
-                ),
-              )
-            : undefined,
-        ),
-      )
+      .where(and(eq(ratings.userId, userId), afterBoundary(ratings, userId, boundary)))
       .orderBy(desc(ratings.createdAt), desc(ratings.mediaRef))
       .limit(limit);
   }

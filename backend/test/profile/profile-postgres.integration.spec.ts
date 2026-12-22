@@ -1,5 +1,10 @@
+import { ConfigService } from '@nestjs/config';
+import { SignedCursor } from '../../src/platform/http/signed-cursor';
+import { ProfileCollectionCursorService } from '../../src/profile/profile-collection-cursor.service';
+import { ProfileService } from '../../src/profile/profile.service';
+import { ratings } from '../../src/ratings/entities/rating.entity';
 import { randomUUID } from 'node:crypto';
-import { inArray } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import type { DatabaseService } from '../../src/database/database.service';
@@ -196,54 +201,113 @@ describePostgres('profile with PostgreSQL', () => {
     ).resolves.toEqual([true, true, true]);
   });
 
-  it('paginates public favorites without duplicates across equal timestamps', async () => {
-    const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
-    const [created] = await drizzle(pool)
-      .insert(users)
-      .values({
-        handle: `favorites_${suffix}`,
-        displayName: 'Favorites profile probe',
-        email: `profile-favorites-${suffix}@example.com`,
-        passwordHash: 'unused',
-        favoritesPublic: true,
-      })
-      .returning({ id: users.id });
-    if (!created) throw new Error('Expected a favorites profile probe user');
-    userIds.push(created.id);
+  it.each(['favorites', 'ratings'] as const)(
+    'paginates %s across equal and adjacent microseconds',
+    async (collection) => {
+      const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
+      const [created] = await drizzle(pool)
+        .insert(users)
+        .values({
+          handle: `favorites_${suffix}`,
+          displayName: 'Favorites profile probe',
+          email: `profile-favorites-${suffix}@example.com`,
+          passwordHash: 'unused',
+          favoritesPublic: true,
+          ratingsPublic: true,
+        })
+        .returning({ id: users.id });
+      if (!created) throw new Error('Expected a favorites profile probe user');
+      userIds.push(created.id);
 
-    const refs = Array.from({ length: 5 }, () => `work_${randomUUID()}`).sort((left, right) =>
-      right.localeCompare(left),
-    );
-    mediaRefs.push(...refs);
-    await drizzle(pool)
-      .insert(mediaWorks)
-      .values(
-        refs.map((mediaRef, index) => ({
-          mediaRef,
-          type: 'movie' as const,
-          slug: `favorites-probe-${suffix}-${index}`,
-        })),
+      const refs = Array.from({ length: 21 }, () => `work_${randomUUID()}`).sort((left, right) =>
+        right.localeCompare(left),
       );
-    const newest = new Date('2026-10-12T12:00:00.000Z');
-    const oldest = new Date('2026-10-11T12:00:00.000Z');
-    await drizzle(pool)
-      .insert(favorites)
-      .values(
-        refs.map((mediaRef, index) => ({
-          userId: created.id,
-          mediaRef,
-          addedAt: index < 4 ? newest : oldest,
-        })),
+      mediaRefs.push(...refs);
+      await drizzle(pool)
+        .insert(mediaWorks)
+        .values(
+          refs.map((mediaRef, index) => ({
+            mediaRef,
+            type: 'movie' as const,
+            slug: `favorites-probe-${suffix}-${index}`,
+          })),
+        );
+
+      const db = drizzle(pool);
+      const rows = refs.map((mediaRef, index) => ({
+        userId: created.id,
+        mediaRef,
+        time: sql`${index === 20 ? '2026-01-01T00:00:00.123457Z' : '2026-01-01T00:00:00.123456Z'}::timestamptz`,
+      }));
+      const isFavorite = collection === 'favorites';
+      if (isFavorite) {
+        await db
+          .insert(favorites)
+          .values(rows.map(({ time, ...row }) => ({ ...row, addedAt: time })));
+      } else {
+        await db
+          .insert(ratings)
+          .values(rows.map(({ time, ...row }) => ({ ...row, createdAt: time, value: 8 })));
+      }
+      const expected = (
+        await pool.query<{ media_ref: string }>(
+          isFavorite
+            ? 'select media_ref from favorites where user_id=$1 order by added_at desc, media_ref desc'
+            : 'select media_ref from ratings where user_id=$1 order by created_at desc, media_ref desc',
+          [created.id],
+        )
+      ).rows.map((row) => row.media_ref);
+      const config = new ConfigService({ CURSOR_SECRET: randomUUID() });
+      const handle = `favorites_${suffix}`;
+      const catalog = {
+        resolveMediaRefs: (keys: string[]) =>
+          Promise.resolve({
+            matches: keys.map((mediaRef, requestIndex) => ({ requestIndex, item: { mediaRef } })),
+          }),
+      };
+      const service = new ProfileService(
+        repository,
+        {} as never,
+        {} as never,
+        catalog as never,
+        new ProfileCollectionCursorService(config),
       );
-
-    await expect(
-      repository.findPublicCollectionOwner(`favorites_${suffix}`),
-    ).resolves.toMatchObject({ id: created.id, favoritesPublic: true });
-    const first = await repository.findPublicFavoritesPage(created.id, undefined, 3);
-    const second = await repository.findPublicFavoritesPage(created.id, first.at(-1), 3);
-
-    expect(first.map(({ mediaRef }) => mediaRef)).toEqual(refs.slice(0, 3));
-    expect(second.map(({ mediaRef }) => mediaRef)).toEqual(refs.slice(3));
-    expect(new Set([...first, ...second].map(({ mediaRef }) => mediaRef)).size).toBe(5);
-  });
+      async function page(limit: number, cursor?: string) {
+        const query = { limit, cursor };
+        if (isFavorite) {
+          const { items, nextCursor } = await service.getPublicFavorites(handle, query);
+          return { keys: items.map((item) => item.mediaRef), next: nextCursor };
+        }
+        const { items, nextCursor } = await service.getPublicRatings(handle, query);
+        return { keys: items.map((item) => item.media.mediaRef), next: nextCursor };
+      }
+      expect(expected).toHaveLength(21);
+      for (const limit of [20, 1]) {
+        const first = await page(limit);
+        expect(first.next).toBeTruthy();
+        const second = await page(20, first.next!);
+        expect([...first.keys, ...second.keys]).toEqual(expected);
+        expect(second.next).toBeNull();
+        const legacy = new SignedCursor(config).encode({
+          version: 1,
+          collection,
+          handle,
+          addedAt: '2026-01-01T00:00:00.123Z',
+          mediaRef: first.keys.at(-1),
+          expiresAt: Date.now() + 60000,
+        });
+        expect(await page(20, legacy)).toEqual(second);
+        if (limit === 1) {
+          await pool.query(
+            isFavorite
+              ? 'delete from favorites where user_id=$1 and media_ref=$2'
+              : 'delete from ratings where user_id=$1 and media_ref=$2',
+            [created.id, first.keys[0]],
+          );
+          expect(await page(20, first.next!)).toEqual(second);
+          expect(await page(20, legacy)).toEqual({ keys: [], next: null });
+        }
+      }
+    },
+  );
 });

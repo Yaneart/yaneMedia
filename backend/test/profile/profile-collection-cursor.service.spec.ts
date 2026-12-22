@@ -4,7 +4,7 @@ import { ProfileCollectionCursorService } from '../../src/profile/profile-collec
 
 describe('ProfileCollectionCursorService', () => {
   const boundary = {
-    addedAt: new Date('2026-10-12T10:00:00.000Z'),
+    addedAt: '2026-10-12T10:00:00.123456Z',
     mediaRef: 'work_00000000-0000-4000-8000-000000000001',
   };
   const service = new ProfileCollectionCursorService({

@@ -133,7 +133,7 @@ describe('ProfileService', () => {
     });
     encodeCursor.mockReset().mockReturnValue('next-cursor');
     decodeCursor.mockReset().mockReturnValue({
-      addedAt: new Date('2026-09-01T00:00:00.000Z'),
+      addedAt: '2026-09-01T00:00:00.000123Z',
       mediaRef: 'work_00000000-0000-4000-8000-000000000001',
     });
     isHandleAvailable.mockReset().mockResolvedValue(true);
@@ -213,15 +213,15 @@ describe('ProfileService', () => {
   it('returns favorite summaries in database order and creates a cursor from the page boundary', async () => {
     const first = {
       mediaRef: 'work_00000000-0000-4000-8000-000000000001',
-      addedAt: new Date('2026-09-03T00:00:00.000Z'),
+      addedAt: '2026-09-03T00:00:00.000123Z',
     };
     const second = {
       mediaRef: 'work_00000000-0000-4000-8000-000000000002',
-      addedAt: new Date('2026-09-02T00:00:00.000Z'),
+      addedAt: '2026-09-02T00:00:00.000123Z',
     };
     const extra = {
       mediaRef: 'work_00000000-0000-4000-8000-000000000003',
-      addedAt: new Date('2026-09-01T00:00:00.000Z'),
+      addedAt: '2026-09-01T00:00:00.000123Z',
     };
     findPublicFavoritesPage.mockResolvedValue([first, second, extra]);
     resolveMediaRefs.mockResolvedValue({
@@ -291,19 +291,22 @@ describe('ProfileService', () => {
     const first = {
       mediaRef: 'work_00000000-0000-4000-8000-000000000001',
       value: 9,
-      createdAt: new Date('2026-09-03T00:00:00.000Z'),
+      createdAt: new Date('2026-09-03T00:00:00.123Z'),
+      addedAt: '2026-09-03T00:00:00.123456Z',
       updatedAt: new Date('2026-09-04T00:00:00.000Z'),
     };
     const second = {
       mediaRef: 'work_00000000-0000-4000-8000-000000000002',
       value: 7,
-      createdAt: new Date('2026-09-02T00:00:00.000Z'),
+      createdAt: new Date('2026-09-02T00:00:00.123Z'),
+      addedAt: '2026-09-02T00:00:00.123456Z',
       updatedAt: new Date('2026-09-02T00:00:00.000Z'),
     };
     const extra = {
       mediaRef: 'work_00000000-0000-4000-8000-000000000003',
       value: 5,
-      createdAt: new Date('2026-09-01T00:00:00.000Z'),
+      createdAt: new Date('2026-09-01T00:00:00.123Z'),
+      addedAt: '2026-09-01T00:00:00.123456Z',
       updatedAt: new Date('2026-09-01T00:00:00.000Z'),
     };
     findRatingsPage.mockResolvedValue([first, second, extra]);
@@ -339,7 +342,7 @@ describe('ProfileService', () => {
     expect(resolveMediaRefs).toHaveBeenCalledWith([first.mediaRef, second.mediaRef]);
     expect(resolveMediaRefs).toHaveBeenCalledTimes(1);
     expect(encodeCursor).toHaveBeenCalledWith('ratings', user.handle, {
-      addedAt: second.createdAt,
+      addedAt: second.addedAt,
       mediaRef: second.mediaRef,
     });
   });

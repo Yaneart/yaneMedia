@@ -256,7 +256,7 @@ export class ProfileService {
       nextCursor:
         hasNextPage && last
           ? this.cursorService.encode('ratings', cursorOwner, {
-              addedAt: last.createdAt,
+              addedAt: last.addedAt,
               mediaRef: last.mediaRef,
             })
           : null,

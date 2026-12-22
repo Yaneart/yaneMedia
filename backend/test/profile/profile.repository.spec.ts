@@ -114,7 +114,7 @@ describe('ProfileRepository', () => {
   it('paginates favorites after a deterministic descending tuple boundary', async () => {
     let condition: SQL | undefined;
     const boundary = {
-      addedAt: new Date('2026-09-04T08:00:00.000Z'),
+      addedAt: '2026-09-04T08:00:00.000123Z',
       mediaRef: 'work_00000000-0000-4000-8000-000000000001',
     };
     const limit = jest.fn().mockResolvedValue([]);
@@ -132,15 +132,10 @@ describe('ProfileRepository', () => {
     if (!condition) throw new Error('Expected a favorites page condition');
     const query = new PgDialect().sqlToQuery(condition);
     expect(query.sql).toContain('"favorites"."user_id" = $1');
-    expect(query.sql).toContain('"favorites"."added_at" < $2');
-    expect(query.sql).toContain('"favorites"."added_at" = $3');
-    expect(query.sql).toContain('"favorites"."media_ref" < $4');
-    expect(query.params).toEqual([
-      user.id,
-      boundary.addedAt.toISOString(),
-      boundary.addedAt.toISOString(),
-      boundary.mediaRef,
-    ]);
+    expect(query.sql).toContain(
+      '("favorites"."added_at", "favorites"."media_ref") < ($2::timestamptz, $3)',
+    );
+    expect(query.params).toEqual([user.id, boundary.addedAt, boundary.mediaRef]);
     expect(orderBy).toHaveBeenCalledTimes(1);
     expect(limit).toHaveBeenCalledWith(21);
   });
@@ -148,7 +143,7 @@ describe('ProfileRepository', () => {
   it('paginates ratings by creation time and media ref', async () => {
     let condition: SQL | undefined;
     const boundary = {
-      addedAt: new Date('2026-09-04T08:00:00.000Z'),
+      addedAt: '2026-09-04T08:00:00.000123Z',
       mediaRef: 'work_00000000-0000-4000-8000-000000000001',
     };
     const limit = jest.fn().mockResolvedValue([]);
@@ -166,8 +161,10 @@ describe('ProfileRepository', () => {
     if (!condition) throw new Error('Expected a ratings page condition');
     const query = new PgDialect().sqlToQuery(condition);
     expect(query.sql).toContain('"ratings"."user_id" = $1');
-    expect(query.sql).toContain('"ratings"."created_at" < $2');
-    expect(query.sql).toContain('"ratings"."media_ref" < $4');
+    expect(query.sql).toContain(
+      '("ratings"."created_at", "ratings"."media_ref") < ($2::timestamptz, $3)',
+    );
+    expect(query.params).toEqual([user.id, boundary.addedAt, boundary.mediaRef]);
     expect(limit).toHaveBeenCalledWith(21);
   });
 

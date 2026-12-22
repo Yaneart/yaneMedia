@@ -5,16 +5,14 @@ import { CURSOR_TTL_MS, SignedCursor } from '../platform/http/signed-cursor';
 export type PublicProfileCollection = 'favorites' | 'ratings';
 
 export interface ProfileCollectionBoundary {
-  addedAt: Date;
+  addedAt: string;
   mediaRef: string;
 }
 
-interface CursorPayload {
-  version: 1;
+interface CursorPayload extends ProfileCollectionBoundary {
+  version: 1 | 2;
   collection: PublicProfileCollection;
   handle: string;
-  addedAt: string;
-  mediaRef: string;
   expiresAt: number;
 }
 
@@ -32,10 +30,10 @@ export class ProfileCollectionCursorService {
     boundary: ProfileCollectionBoundary,
   ): string {
     const payload: CursorPayload = {
-      version: 1,
+      version: 2,
       collection,
       handle,
-      addedAt: boundary.addedAt.toISOString(),
+      addedAt: boundary.addedAt,
       mediaRef: boundary.mediaRef,
       expiresAt: Date.now() + CURSOR_TTL_MS,
     };
@@ -50,7 +48,7 @@ export class ProfileCollectionCursorService {
     const payload = this.cursor.decode(cursor, (value): value is CursorPayload =>
       isCursorPayload(value, collection, handle),
     );
-    return { addedAt: new Date(payload.addedAt), mediaRef: payload.mediaRef };
+    return { addedAt: payload.addedAt, mediaRef: payload.mediaRef };
   }
 }
 
@@ -60,14 +58,14 @@ function isCursorPayload(
   handle: string,
 ): value is CursorPayload {
   if (!isRecord(value)) return false;
-  const addedAt = typeof value.addedAt === 'string' ? new Date(value.addedAt) : undefined;
 
   return (
-    value.version === 1 &&
+    (value.version === 1 || value.version === 2) &&
     value.collection === collection &&
     value.handle === handle &&
-    addedAt !== undefined &&
-    !Number.isNaN(addedAt.getTime()) &&
+    typeof value.addedAt === 'string' &&
+    (value.version === 1 ? /\.\d{3}Z$/ : /\.\d{6}Z$/).test(value.addedAt) &&
+    Number.isFinite(Date.parse(value.addedAt)) &&
     typeof value.mediaRef === 'string' &&
     /^work_[0-9a-f-]{36}$/.test(value.mediaRef)
   );
