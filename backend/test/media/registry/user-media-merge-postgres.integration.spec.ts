@@ -1,3 +1,15 @@
+import { ConfigService } from '@nestjs/config';
+import { MediaCommentCursorService } from '../../../src/media-comments/media-comment-cursor.service';
+import { MediaCommentsRepository } from '../../../src/media-comments/media-comments.repository';
+import { MediaCommentsService } from '../../../src/media-comments/media-comments.service';
+import { mediaComments } from '../../../src/media-comments/entities/media-comment.entity';
+import { FriendsService } from '../../../src/friends/friends.service';
+import type { FriendsSocket } from '../../../src/friends/friends.socket';
+import { friendships } from '../../../src/friends/friendship.entity';
+import {
+  telegramBotAccounts,
+  telegramBotMutes,
+} from '../../../src/telegram-bot/telegram-bot.schema';
 import { ContinueWatchingRepository } from '../../../src/continue-watching/continue-watching.repository';
 import { FavoritesRepository } from '../../../src/favorites/favorites.repository';
 import { RatingsRepository } from '../../../src/ratings/ratings.repository';
@@ -36,7 +48,7 @@ function afterQuery(client: Client, pattern: RegExp, action: () => Promise<void>
 
 describePostgres('concurrent user media merge', () => {
   let first: Client, second: Client, registry: MediaRegistryService, history: HistoryRepository;
-  let userId: string, source: string, target: string, id: string;
+  let peerId: string, userId: string, source: string, target: string, id: string;
   let pending: Promise<unknown> | undefined;
   const refs: string[] = [];
   const merge = () =>
@@ -72,6 +84,17 @@ describePostgres('concurrent user media merge', () => {
       })
       .returning();
     userId = user.id;
+    const [peer] = await drizzle(first)
+      .insert(users)
+      .values({
+        handle: 'peer_' + id,
+        displayName: 'Peer',
+        email: randomUUID() + '@example.com',
+        passwordHash: 'unused',
+        emailVerifiedAt: new Date(),
+      })
+      .returning();
+    peerId = peer.id;
     await drizzle(first)
       .insert(historyItems)
       .values({ userId, mediaRef: source, openedAt: new Date('2025-01-01') });
@@ -81,7 +104,9 @@ describePostgres('concurrent user media merge', () => {
     try {
       await pending?.catch(() => {});
       await first.query('delete from reviews where user_id=$1', [userId]);
-      await drizzle(first).delete(users).where(eq(users.id, userId));
+      await drizzle(first)
+        .delete(users)
+        .where(inArray(users.id, [userId, peerId]));
       await drizzle(first)
         .delete(mediaWorks)
         .where(inArray(mediaWorks.mediaRef, refs.splice(0)));
@@ -152,6 +177,119 @@ describePostgres('concurrent user media merge', () => {
       method === 'remove' ? history.remove(userId, source) : history.clear(userId),
     );
     expect(await history.findByUserId(userId)).toEqual([]);
+  });
+
+  function discussion() {
+    const repo = new MediaCommentsRepository(service(second));
+    const api = new MediaCommentsService(repo, new MediaCommentCursorService(new ConfigService()));
+    return { repo, api };
+  }
+
+  it('moves a discussion with a concurrent reply, preserving moderation and notifications', async () => {
+    const { repo, api } = discussion();
+    const root = (await repo.create(source, userId, 'root'))!;
+    const hidden = (await repo.create(source, userId, 'hidden', root.commentId))!;
+    await drizzle(first)
+      .update(mediaComments)
+      .set({ publicationState: 'moderation_hidden' })
+      .where(eq(mediaComments.commentId, hidden.commentId));
+    const deleted = (await repo.create(source, userId, 'deleted', root.commentId))!;
+    await repo.softDelete(deleted.commentId, userId);
+    const existing = await api.create(peerId, target, { body: 'existing' });
+    afterQuery(second, /insert into "media_comments"/i, () => compete(second, first, merge));
+    const reply = await api.create(peerId, source, {
+      body: 'reply',
+      parentCommentId: root.commentId,
+    });
+    expect(pending).toBeDefined();
+    await pending;
+    await merge();
+    await expect(api.list(source, { limit: 10 })).rejects.toMatchObject({ status: 404 });
+    const page = await api.list(target, { limit: 10 });
+    expect(page.items.map((c) => c.commentId).sort()).toEqual(
+      [existing.commentId, root.commentId, reply.commentId].sort(),
+    );
+    expect(await repo.findById(root.commentId)).toEqual({ ...root, mediaRef: target });
+    expect(await repo.findById(reply.commentId)).toMatchObject({
+      mediaRef: target,
+      parentCommentId: root.commentId,
+    });
+    expect(await repo.findById(hidden.commentId)).toMatchObject({
+      mediaRef: target,
+      publicationState: 'moderation_hidden',
+    });
+    const movedDeleted = await repo.findById(deleted.commentId);
+    expect(movedDeleted?.mediaRef).toBe(target);
+    expect(movedDeleted?.deletedAt).toBeInstanceOf(Date);
+    expect(await api.replies(userId)).toMatchObject({
+      count: 1,
+      items: [{ commentId: reply.commentId, slug: (await registry.resolve(target))!.slug }],
+    });
+  });
+
+  it('rejects a stale publication waiting behind a merge', async () => {
+    const { api } = discussion();
+    afterQuery(first, /update "media_works" set/i, () =>
+      compete(first, second, () => api.create(peerId, source, { body: 'late' })),
+    );
+    await merge();
+    await expect(pending).rejects.toMatchObject({ status: 404 });
+    expect(
+      await drizzle(first)
+        .select()
+        .from(mediaComments)
+        .where(inArray(mediaComments.mediaRef, [source, target])),
+    ).toEqual([]);
+  });
+
+  it('keeps the discussion on the original work on rollback', async () => {
+    const { api } = discussion();
+    const root = await api.create(peerId, source, { body: 'root' });
+    afterQuery(first, /update "media_works" set/i, async () => {
+      const moved = await new MediaCommentsRepository(service(first)).findById(root.commentId);
+      expect(moved?.mediaRef).toBe(target);
+      throw new Error('rollback probe');
+    });
+    await expect(merge()).rejects.toMatchObject({ cause: { message: 'rollback probe' } });
+    expect((await api.list(source, { limit: 10 })).items).toMatchObject([
+      { commentId: root.commentId },
+    ]);
+    expect((await api.list(target, { limit: 10 })).items).toEqual([]);
+  });
+
+  it('preserves Telegram mutes and the first position in shared watchlists', async () => {
+    const db = drizzle(first);
+    await db.insert(telegramBotAccounts).values([{ userId }, { userId: peerId }]);
+    await db.insert(telegramBotMutes).values([
+      { userId, mediaRef: source },
+      { userId: peerId, mediaRef: source },
+      { userId: peerId, mediaRef: target },
+    ]);
+    const other = 'work_' + randomUUID();
+    await db.insert(friendships).values({
+      requesterId: userId,
+      recipientId: peerId,
+      acceptedAt: new Date(),
+      watchlist: [source, other, target],
+    });
+    const friends = new FriendsService(service(second), {
+      notify: jest.fn(),
+    } as unknown as FriendsSocket);
+    await merge();
+    const mutes = await db
+      .select()
+      .from(telegramBotMutes)
+      .where(inArray(telegramBotMutes.userId, [userId, peerId]));
+
+    expect(await friends.watchlist(userId, peerId)).toEqual([target, other]);
+    expect(mutes.map((m) => m.mediaRef)).toEqual([target, target]);
+    expect(await friends.watchlist(userId, peerId, { action: 'remove', mediaRef: source })).toEqual(
+      [other],
+    );
+    expect(await friends.watchlist(userId, peerId, { action: 'add', mediaRef: source })).toEqual([
+      target,
+      other,
+    ]);
   });
 
   it('rolls back the move and releases the waiting writer', async () => {

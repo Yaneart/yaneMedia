@@ -1,4 +1,7 @@
 import { lockUserMedia } from '../../user-media/user-media-write';
+import { mediaComments } from '../../media-comments/entities/media-comment.entity';
+import { friendships } from '../../friends/friendship.entity';
+import { telegramBotMutes } from '../../telegram-bot/telegram-bot.schema';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { IdentityIds, IdentityNamespace, MediaType } from '@media-engine/core';
 import { randomUUID } from 'node:crypto';
@@ -207,6 +210,30 @@ export class MediaRegistryService {
             canonicalMediaRef: work.mediaRef,
           })),
         );
+        // Only a registry merge moves whole discussions and shared lists.
+        // Comment creation locks the work row before inserting.
+        await transaction
+          .update(mediaComments)
+          .set({ mediaRef: work.mediaRef })
+          .where(inArray(mediaComments.mediaRef, redirectedRefs));
+        await transaction.execute(sql`
+          with moved as (
+            delete from ${telegramBotMutes}
+            where ${inArray(telegramBotMutes.mediaRef, redirectedRefs)}
+            returning user_id
+          )
+          insert into ${telegramBotMutes} (user_id, media_ref)
+          select user_id, ${work.mediaRef} from moved on conflict do nothing
+        `);
+        // Keep the first position when several entries now refer to the same work.
+        await transaction.execute(sql`
+          update ${friendships} set watchlist = array(
+            select case when ${inArray(sql`ref`, redirectedRefs)} then ${work.mediaRef} else ref end
+            from unnest(watchlist) with ordinality as entries(ref, pos)
+            group by 1 order by min(pos)
+          )
+          where watchlist && array[${sql.join(redirectedRefs, sql`, `)}]::text[]
+        `);
         await transaction
           .update(mediaWorkAliases)
           .set({ mediaRef: work.mediaRef })

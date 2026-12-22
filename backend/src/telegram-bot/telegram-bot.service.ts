@@ -13,6 +13,7 @@ import { MediaService } from '../media/media.service';
 import { TelegramBotAccounts } from './telegram-bot-accounts';
 import { TelegramBotApi, TelegramBotError, type BotButton } from './telegram-bot-api';
 import { telegramBotMutes } from './telegram-bot.schema';
+import { writeUserMedia } from '../user-media/user-media-write';
 
 type ChatMessage = {
   chat?: { id?: number; type?: string };
@@ -656,19 +657,24 @@ export class TelegramBotService {
       await this.favorites.addMediaRefs(userId, [mediaRef]);
       return this.bot.answer(id, 'Добавлено в избранное.');
     }
-    if (kind === 'mute') {
-      await this.database.db.execute(sql`
+    await writeUserMedia(this.database.db, [mediaRef], async (tx, [ref]) => {
+      if (kind === 'unmute') {
+        await tx
+          .delete(telegramBotMutes)
+          .where(and(eq(telegramBotMutes.userId, userId), eq(telegramBotMutes.mediaRef, ref)));
+        return;
+      }
+      await tx.execute(sql`
         insert into telegram_bot_mutes (user_id, media_ref)
         select a.user_id, f.media_ref from telegram_bot_accounts a
         join favorites f on f.user_id = a.user_id
-        where a.user_id = ${userId} and a.chat_id = ${chatId} and f.media_ref = ${mediaRef}
+        where a.user_id = ${userId} and a.chat_id = ${chatId} and f.media_ref = ${ref}
         on conflict do nothing
       `);
+    });
+    if (kind === 'mute') {
       return this.bot.answer(id, 'Уведомления об этом тайтле в Telegram отключены.');
     }
-    await this.database.db
-      .delete(telegramBotMutes)
-      .where(and(eq(telegramBotMutes.userId, userId), eq(telegramBotMutes.mediaRef, mediaRef)));
     return this.bot.answer(id, 'Уведомления об этом тайтле снова включены.');
   }
 }

@@ -7,6 +7,7 @@ import {
 import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { EventEmitter } from 'node:events';
 import { DatabaseService } from '../database/database.service';
+import { writeUserMedia } from '../user-media/user-media-write';
 import { users } from '../users/entities/user.entity';
 import { FriendsSocket } from './friends.socket';
 import {
@@ -224,18 +225,19 @@ export class FriendsService {
     }
 
     // PostgreSQL rechecks the current row after concurrent updates to the pair.
-    const ref = change.mediaRef;
-    const [row] = await this.database.db
-      .update(f)
-      .set({
-        watchlist:
-          change.action === 'remove'
-            ? sql`array_remove(${f.watchlist}, ${ref}::text)`
-            : sql`case when ${ref} = any(${f.watchlist}) then ${f.watchlist}
+    const [row] = await writeUserMedia(this.database.db, [change.mediaRef], (tx, [ref]) =>
+      tx
+        .update(f)
+        .set({
+          watchlist:
+            change.action === 'remove'
+              ? sql`array_remove(${f.watchlist}, ${ref}::text)`
+              : sql`case when ${ref} = any(${f.watchlist}) then ${f.watchlist}
             else array_prepend(${ref}::text, ${f.watchlist}) end`,
-      })
-      .where(pair)
-      .returning(fields);
+        })
+        .where(pair)
+        .returning(fields),
+    );
     if (!row) throw new NotFoundException();
     this.live.notify(id);
     this.live.notify(target);

@@ -94,6 +94,7 @@ describeDb('Telegram bot with PostgreSQL', () => {
   const secret = 'fixture_secret_for_telegram_webhook';
   const userIds: string[] = [];
   const mediaRef = 'work_' + randomUUID();
+  const oldRef = 'work_' + randomUUID();
   const movieRef = 'work_' + randomUUID();
   const slug = 'telegram-fixture-' + randomUUID();
   const chatId = '123456789';
@@ -180,6 +181,7 @@ describeDb('Telegram bot with PostgreSQL', () => {
     userIds.push(...rows.map((row) => row.id));
     await db.insert(mediaWorks).values([
       { mediaRef, slug, type: 'series' },
+      { mediaRef: oldRef, slug: slug + '-old', type: 'series', redirectMediaRef: mediaRef },
       { mediaRef: movieRef, slug: slug + '-movie', type: 'movie' },
     ]);
   });
@@ -187,7 +189,9 @@ describeDb('Telegram bot with PostgreSQL', () => {
   afterAll(async () => {
     try {
       if (userIds.length) await db.delete(users).where(inArray(users.id, userIds));
-      await db?.delete(mediaWorks).where(inArray(mediaWorks.mediaRef, [mediaRef, movieRef]));
+      await db
+        ?.delete(mediaWorks)
+        .where(inArray(mediaWorks.mediaRef, [oldRef, mediaRef, movieRef]));
     } finally {
       await pool?.end();
     }
@@ -615,7 +619,8 @@ describeDb('Telegram bot with PostgreSQL', () => {
       url: `https://example.com/media/${slug}?episode=3&season=2`,
     });
 
-    await webhook.webhook(secret, callback(api.action(owner, 'mute:' + mediaRef)));
+    // Buttons in messages sent before a merge still reference the old work.
+    await webhook.webhook(secret, callback(api.action(owner, 'mute:' + oldRef)));
     await insert(4);
     await delivery['deliver']();
     expect(send).toHaveBeenCalledTimes(1);
@@ -625,7 +630,7 @@ describeDb('Telegram bot with PostgreSQL', () => {
     expect(send.mock.lastCall?.[2]?.[1][0]).toMatchObject({
       callback_data: api.action(owner, 'unmute:' + mediaRef),
     });
-    await webhook.webhook(secret, callback(api.action(owner, 'unmute:' + mediaRef)));
+    await webhook.webhook(secret, callback(api.action(owner, 'unmute:' + oldRef)));
     await delivery['deliver']();
     expect(send.mock.lastCall?.[2]?.[0][0]).toMatchObject({
       url: `https://example.com/media/${slug}?episode=4&season=2`,
