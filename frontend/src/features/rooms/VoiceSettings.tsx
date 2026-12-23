@@ -9,7 +9,7 @@ import type { Speaker, joinVoice } from './voice';
 import type { useVoiceShortcut } from './voiceShortcut';
 
 type Settings = {
-  room: Room;
+  room: Pick<Room, 'members'>;
   speakers: Speaker[];
   call: ReturnType<typeof joinVoice> | null;
   device: string;

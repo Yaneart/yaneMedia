@@ -1,13 +1,13 @@
 import { afterAll, expect, mock, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
-import type { Room } from '../src/features/rooms/useRooms';
 GlobalRegistrator.register();
 afterAll(() => GlobalRegistrator.unregister());
 const mute = mock(() => {}),
   stop = mock(() => {});
-mock.module('../src/features/friends/useFriends', () => ({ getVoiceSocket: () => ({}) }));
+const joined: WebSocket[] = [];
 mock.module('../src/features/rooms/voice', () => ({
-  joinVoice: (_: unknown, id: string, update: (value: unknown[]) => void) => {
+  joinVoice: (socket: WebSocket, id: string, update: (value: unknown[]) => void) => {
+    joined.push(socket);
     update([{ id, connected: true, speaking: true }]);
     return { mute, stop };
   },
@@ -20,10 +20,11 @@ test('voice shortcut respects typing and repeat, mute suppresses the local ring,
     configurable: true,
     value: { getUserMedia: () => {} },
   });
+  let current: WebSocket | undefined = {} as WebSocket;
   const view = render(
     <>
       <textarea />
-      <RoomVoice room={{ id: 'test', members: [] } as Room}>
+      <RoomVoice getVoiceSocket={() => current} room={{ id: 'test', members: [] }}>
         {(speakers) => <span>{speakers[0]?.speaking ? 'speaking' : 'silent'}</span>}
       </RoomVoice>
     </>,
@@ -43,6 +44,14 @@ test('voice shortcut respects typing and repeat, mute suppresses the local ring,
   fireEvent.keyDown(window, key);
   expect(mute).toHaveBeenCalledTimes(2);
   expect(stop).toHaveBeenCalledTimes(1);
+  expect(joined[0]).toBe(current);
+  current = undefined;
+  fireEvent.click(screen.getByLabelText('Войти в голосовой чат'));
+  screen.getByText(/Нет связи с комнатой/);
+  expect(joined).toHaveLength(1);
+  current = {} as WebSocket;
+  fireEvent.click(screen.getByLabelText('Войти в голосовой чат'));
+  expect(joined[1]).toBe(current);
   view.unmount();
 });
 

@@ -5,7 +5,7 @@ import { SharedWatchlist } from './SharedWatchlist';
 import { useState } from 'react';
 import { Link, useSearchParams, useParams, Navigate } from 'react-router';
 import { routePaths, createWatchlistPath } from '@/shared/routing/routes';
-import { PeopleCards } from '@/features/friends/PeopleCards';
+import { PeopleCards } from '@/widgets/people';
 import { useFriends, useFriendInbox, useFriendSettings } from '@/features/friends/useFriends';
 import {
   ShieldIcon,

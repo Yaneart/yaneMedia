@@ -7,7 +7,6 @@ import { IconButton } from '@/shared/ui/IconButton';
 import { SettingsPopover } from '@/shared/ui/SettingsPopover';
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { getVoiceSocket } from '../friends/useFriends';
 import type { Room } from './useRooms';
 import { joinVoice, type Speaker } from './voice';
 
@@ -35,10 +34,12 @@ function Mic({ muted = false }: { muted?: boolean }) {
 
 export function RoomVoice({
   room,
+  getVoiceSocket,
   player = null,
   children,
 }: {
-  room: Room;
+  room: Pick<Room, 'id' | 'members'>;
+  getVoiceSocket: () => WebSocket | undefined;
   player?: HTMLElement | null;
   children: (speakers: Speaker[]) => ReactNode;
 }) {

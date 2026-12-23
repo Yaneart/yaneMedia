@@ -6,7 +6,7 @@ import { createPublicProfilePath, createWatchlistPath } from '@/shared/routing/r
 import { Button, Feedback, MoreIcon, Popover, PlayIcon, MoonIcon, actionLink } from '@/shared';
 import BookmarksIcon from '@mingcute/react/core-regular/bookmarks';
 import { CheckIcon, DownIcon } from '@/shared/ui/Icons';
-import { useFriendAction, type Person } from './useFriends';
+import { useFriendAction, type Person } from '@/features/friends/useFriends';
 
 export function FriendPresence({ person }: { person?: Person }) {
   if (person?.status !== 'friends' || person.online === undefined) return null;

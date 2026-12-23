@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { routePaths } from '@/shared/routing/routes';
 import type { PublicProfile } from '@/entities/profile';
 import { ProfileHeader } from '@/entities/profile/ui/ProfileHeader';
-import { FriendActions, FriendPresence, WatchingActivity } from '@/features/friends/FriendActions';
+import { FriendActions, FriendPresence, WatchingActivity } from '@/widgets/people';
 import { useFriends } from '@/features/friends/useFriends';
 import { Button } from '@/shared';
 import { CommentIcon, FavoriteIcon, ProfileIcon, StarIcon, type IconProps } from '@/shared';

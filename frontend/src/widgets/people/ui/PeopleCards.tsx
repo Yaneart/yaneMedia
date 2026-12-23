@@ -8,7 +8,7 @@ import type { ProfileSearchResult } from '@/entities/profile/api/profileApi';
 import { CheckIcon } from '@/shared/ui/Icons';
 import { ArrowRightIcon, PlayIcon } from '@/shared';
 import { FriendActions, FriendPresence } from './FriendActions';
-import type { Person } from './useFriends';
+import type { Person } from '@/features/friends/useFriends';
 
 const relationship = {
   incoming: { icon: UserAddIcon, label: 'Хочет добавить вас в друзья' },

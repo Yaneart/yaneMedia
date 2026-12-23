@@ -2,6 +2,7 @@ import { afterAll, afterEach, expect, mock, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
+import type { Room } from '../src/features/rooms/useRooms';
 import type { Person } from '../src/features/friends/useFriends';
 
 GlobalRegistrator.register();
@@ -11,10 +12,22 @@ mock.module('../src/entities/auth', () => ({
   useAuth: () => ({ state: { status: 'authenticated', user: {} } }),
   getAuthAccountKey: () => 'viewer',
 }));
-const { cleanup, render, screen } = await import('@testing-library/react');
-const { PeopleCards } = await import('../src/features/friends/PeopleCards');
-const { WatchingActivity } = await import('../src/features/friends/FriendActions');
-afterEach(cleanup);
+const api = await import('../src/shared/api');
+const apiRequest = mock(async (path: string, _options: RequestInit) =>
+  path === '/friends/directory'
+    ? [friend, member, { ...friend, userId: 'other', displayName: 'Other', status: 'incoming' }]
+    : { rooms: [room] },
+);
+mock.module('../src/shared/api', () => ({ ...api, apiRequest }));
+const { RoomToolbar } = await import('../src/pages/media/ui/RoomToolbar');
+const { WatchTargetContext } = await import('../src/features/friends/WatchingContext');
+const { cleanup, render, screen, fireEvent, within, waitFor } =
+  await import('@testing-library/react');
+const { PeopleCards, WatchingActivity, FriendActions } = await import('../src/widgets/people');
+afterEach(() => {
+  cleanup();
+  apiRequest.mockClear();
+});
 afterAll(() => GlobalRegistrator.unregister());
 
 const friend: Person = {
@@ -70,4 +83,69 @@ test.each([
   expect(screen.getByText(label)).toBeTruthy();
   expect(screen.getByRole('button', { name: action })).toBeTruthy();
   expect(screen.queryByText(/Шрек|В сети|Запросить вход/)).toBeNull();
+});
+
+const member = { ...friend, userId: 'member', handle: 'member', displayName: 'Member' };
+const room: Room = {
+  id: 'room',
+  code: 'ABCDEFGH',
+  mediaRef: 'shrek',
+  episode: null,
+  title: 'Шрек',
+  owner: true,
+  generation: 1,
+  wait: false,
+  waitingFor: [],
+  statuses: {},
+  serverTime: 0,
+  playback: { version: 1, updatedAt: 0, playing: false, positionSeconds: 0 },
+  members: [member],
+  control: 'owner',
+};
+
+test.each(['profile', 'guests'])('invites the selected friend from %s', async (surface) => {
+  const client = new QueryClient();
+  client.setQueryData(['account', 'viewer', 'rooms'], { rooms: [room] });
+  const setTarget = mock((_target?: string) => {});
+  const view = render(
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <WatchTargetContext value={setTarget}>
+          {surface === 'profile' ? (
+            <FriendActions person={friend} inProfile />
+          ) : (
+            <RoomToolbar
+              room={room}
+              content={room}
+              authenticated
+              requestedRoom={null}
+              player={null}
+            />
+          )}
+        </WatchTargetContext>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+  if (surface === 'profile') {
+    fireEvent.click(screen.getByRole('button', { name: 'В друзьях' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Пригласить' }));
+  } else {
+    expect(setTarget).toHaveBeenCalledWith('room\n');
+    expect(apiRequest).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText('Смотреть вместе'));
+    fireEvent.click(screen.getByRole('button', { name: 'Пригласить' }));
+    const group = within((await screen.findByText('Статус скрыт')).closest('section')!);
+    expect(group.getByText('Luna')).toBeTruthy();
+    expect(screen.queryByText(/Member|Other/)).toBeNull();
+    fireEvent.click(group.getByRole('button', { name: 'Пригласить' }));
+  }
+  await waitFor(() =>
+    expect(
+      apiRequest.mock.calls
+        .filter(([, o]) => o.method === 'POST')
+        .map(([path, o]) => [path, JSON.parse(String(o.body))]),
+    ).toEqual([['/rooms/room/invite', { userId: 'u' }]]),
+  );
+  view.unmount();
+  if (surface === 'guests') expect(setTarget).toHaveBeenLastCalledWith(undefined);
 });

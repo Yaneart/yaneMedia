@@ -1,5 +1,5 @@
 import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getAuthAccountKey, me, useAuth } from '@/entities/auth';
 import { mapAvatarUrl, type ProfileSearchResult } from '@/entities/profile/api/profileApi';
@@ -91,12 +91,12 @@ export function useFriendSettings() {
   });
 }
 
-let liveSocket: WebSocket | undefined;
-export function getVoiceSocket() {
-  return liveSocket?.readyState === WebSocket.OPEN ? liveSocket : undefined;
-}
-
 export function useFriendsLive(accountKey: string, title?: string, target?: string) {
+  const liveSocket = useRef<WebSocket | undefined>(undefined);
+  const getSocket = useCallback(() => {
+    const socket = liveSocket.current;
+    return socket && socket.readyState === WebSocket.OPEN ? socket : undefined;
+  }, []);
   const watching = useRef('');
   useEffect(() => {
     const next = title
@@ -104,8 +104,8 @@ export function useFriendsLive(accountKey: string, title?: string, target?: stri
       : '';
     if (next === watching.current) return;
     watching.current = next;
-    if (liveSocket?.readyState === WebSocket.OPEN) liveSocket.send('watching:' + next);
-  }, [title, target]);
+    getSocket()?.send('watching:' + next);
+  }, [title, target, getSocket]);
   const client = useQueryClient();
   const { refresh } = useAuth();
   useEffect(() => {
@@ -136,7 +136,7 @@ export function useFriendsLive(accountKey: string, title?: string, target?: stri
     }
     function connect() {
       socket = new WebSocket(url);
-      liveSocket = socket;
+      liveSocket.current = socket;
 
       socket.onopen = () => {
         if (watching.current) socket.send('watching:' + watching.current);
@@ -171,9 +171,11 @@ export function useFriendsLive(accountKey: string, title?: string, target?: stri
     return () => {
       stopped = true;
       window.clearTimeout(timer);
+      liveSocket.current = undefined;
       socket.close();
     };
   }, [accountKey, client, refresh]);
+  return getSocket;
 }
 
 export function useFriendAction(userId: string, notificationId?: string) {

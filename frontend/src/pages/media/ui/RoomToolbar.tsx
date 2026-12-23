@@ -2,17 +2,17 @@ import { shortId } from '@/shared/routing/linkIds';
 import GroupIcon from '@mingcute/react/core-regular/group';
 import InviteIcon from '@mingcute/react/core-regular/user-add';
 import LinkIcon from '@mingcute/react/core-regular/link-2';
-import { RoomVoice } from './RoomVoice';
+import { RoomVoice } from '@/features/rooms/RoomVoice';
 import { isBackdropClick } from '@/shared/ui/isBackdropClick';
 import { createMediaPath, createPublicProfilePath } from '@/shared/routing/routes';
-import { WatchTargetContext } from '../friends/WatchingContext';
+import { LiveSocketContext, WatchTargetContext } from '@/features/friends/WatchingContext';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { mapAvatarUrl } from '@/entities/profile/api/profileApi';
 import { CloseIcon, ExitIcon, SearchIcon } from '@/shared/ui/Icons';
 import { Button, Feedback, Select, YaneMark, actionLink } from '@/shared';
-import { useFriends } from '../friends/useFriends';
-import { InviteButton } from './RoomInvites';
+import { useFriends } from '@/features/friends/useFriends';
+import { InviteButton } from '@/features/rooms/RoomInvites';
 import {
   viewerLabels,
   postRoom,
@@ -21,7 +21,7 @@ import {
   useRooms,
   type Content,
   type Room,
-} from './useRooms';
+} from '@/features/rooms/useRooms';
 
 function Avatar({ member, online }: { online?: boolean; member: Room['members'][number] }) {
   const url = mapAvatarUrl(member.avatarUrl);
@@ -544,6 +544,7 @@ export function RoomToolbar({
   const list = rooms.data?.rooms ?? [];
   const active = list[0];
   const id = room?.id;
+  const getVoiceSocket = useContext(LiveSocketContext);
   const setTarget = useContext(WatchTargetContext);
   const target = id
     ? id + '\n'
@@ -627,7 +628,7 @@ export function RoomToolbar({
           />
         )}
         {room && (
-          <RoomVoice key={room.id} room={room} player={player}>
+          <RoomVoice getVoiceSocket={getVoiceSocket} key={room.id} room={room} player={player}>
             {(speakers) => (
               <div className="flex gap-1">
                 {room.members.slice(0, 5).map((p) => {

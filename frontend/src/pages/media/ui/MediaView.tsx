@@ -9,7 +9,7 @@ import {
   roomPosition,
   type RoomPlayback,
 } from '@/features/rooms/playback';
-import { RoomToolbar } from '@/features/rooms/RoomToolbar';
+import { RoomToolbar } from './RoomToolbar';
 import { RoomChat } from '@/features/rooms/RoomChat';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';

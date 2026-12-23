@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import { PeopleCards } from '@/features/friends/PeopleCards';
+import { PeopleCards } from '@/widgets/people';
 import { useFriends } from '@/features/friends/useFriends';
 import {
   ProfileSearchField,

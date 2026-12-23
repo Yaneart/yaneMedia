@@ -26,7 +26,11 @@ import { SupportDialog, type SupportSource } from './support/SupportDialog';
 import { SupportCard } from './support/SupportCard';
 import { shouldShowSupport } from './support/supportStorage';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
-import { WatchTargetContext, WatchingContext } from '@/features/friends/WatchingContext';
+import {
+  LiveSocketContext,
+  WatchTargetContext,
+  WatchingContext,
+} from '@/features/friends/WatchingContext';
 import { useFriendInbox, useFriendsLive } from '@/features/friends/useFriends';
 import { ReleaseNotificationBell } from '@/features/release-notifications/ReleaseNotificationBell';
 import { ReleaseNotificationsPanel } from '@/features/release-notifications/ReleaseNotificationsPanel';
@@ -72,7 +76,11 @@ export function AppShell() {
   const friends = useFriendInbox();
   const [watching, setWatching] = useState<string>();
   const [target, setTarget] = useState<string>();
-  useFriendsLive(accountKey, friends.data?.shareWatching ? watching : undefined, target);
+  const getSocket = useFriendsLive(
+    accountKey,
+    friends.data?.shareWatching ? watching : undefined,
+    target,
+  );
   const rooms = useRooms();
   const ownedRoom = rooms.data?.rooms.find((room) => room.owner)?.id;
   useEffect(() => {
@@ -242,7 +250,9 @@ export function AppShell() {
             >
               <WatchTargetContext value={setTarget}>
                 <WatchingContext value={setWatching}>
-                  <Outlet />
+                  <LiveSocketContext value={getSocket}>
+                    <Outlet />
+                  </LiveSocketContext>
                 </WatchingContext>
               </WatchTargetContext>
             </div>
