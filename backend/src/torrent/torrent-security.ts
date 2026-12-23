@@ -160,13 +160,12 @@ export class TorrentAdmissionInterceptor implements NestInterceptor {
         context.switchToHttp().getResponse<Response>(),
       );
       return defer(() => {
-        if (request.aborted && !request.complete) throw denied(408, 'REQUEST_TIMEOUT');
+        if (request.destroyed && !request.complete) throw denied(408, 'REQUEST_TIMEOUT');
         return next.handle();
       }).pipe(
-        // Incomplete upload: no controller work has begun. A closed response after a full
-        // request does not release the slot until the running operation settles.
+        // Node also emits close after a complete body. Keep that slot until work settles.
         takeUntil(
-          fromEvent(request, 'aborted').pipe(
+          fromEvent(request, 'close').pipe(
             filter(() => !request.complete),
             map(() => {
               throw denied(408, 'REQUEST_TIMEOUT');

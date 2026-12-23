@@ -95,12 +95,13 @@ describe('torrent HTTP security boundary', () => {
     const path = `/torrent-sessions/${sessionId}/hls/master.m3u8`;
     expect((await fetch(base + path)).status).toBe(401);
     expect((await request(path)).status).toBe(204);
-    for (const headers of [
+    const hostileHeaders: HeadersInit[] = [
       { Origin: 'https://evil.test' },
       { 'Sec-Fetch-Site': 'cross-site' },
       { Origin: origin, Referer: 'https://evil.test/' },
       { Origin: '', 'Sec-Fetch-Site': 'same-site' },
-    ]) {
+    ];
+    for (const headers of hostileHeaders) {
       const calls = auth.mock.calls.length;
       expect((await request(path, { headers })).status).toBe(403);
       expect(auth).toHaveBeenCalledTimes(calls);
@@ -279,14 +280,14 @@ describe('torrent HTTP security boundary', () => {
   });
 
   it('releases an incomplete upload slot after the client disconnects', async () => {
-    let aborted!: () => void;
+    let closed!: () => void;
     const disconnected = new Promise<void>((resolve) => {
-      aborted = resolve;
+      closed = resolve;
     });
     const server = app.getHttpServer() as Server;
     const received = new Promise<void>((resolve) => {
       server.once('request', (req: import('node:http').IncomingMessage) => {
-        req.once('aborted', aborted);
+        req.once('close', closed);
         resolve();
       });
     });
