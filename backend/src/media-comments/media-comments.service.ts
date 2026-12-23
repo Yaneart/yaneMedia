@@ -1,4 +1,4 @@
-import { isAccountVerified } from '../auth/account-verification';
+import { assertCanPublish, isAccountVerified } from '../auth/account-verification';
 import {
   ConflictException,
   ForbiddenException,
@@ -69,7 +69,8 @@ export class MediaCommentsService {
     dto: CreateMediaCommentDto,
     viewerCanModerate = false,
   ): Promise<MediaCommentDto> {
-    const author = await this.requireVerifiedAuthor(userId);
+    const author = await this.requireAuthor(userId);
+    assertCanPublish(author);
     if (!(await this.repository.mediaExists(mediaRef))) throwMediaNotFound();
     const comment = await this.repository.create(mediaRef, userId, dto.body, dto.parentCommentId);
     if (!comment) throwParentNotFound();
@@ -113,17 +114,6 @@ export class MediaCommentsService {
       });
     }
     return comment;
-  }
-
-  private async requireVerifiedAuthor(userId: string): Promise<MediaCommentAuthor> {
-    const author = await this.requireAuthor(userId);
-    if (!isAccountVerified(author)) {
-      throw new ForbiddenException({
-        code: 'EMAIL_VERIFICATION_REQUIRED',
-        message: 'Подтвердите email перед публикацией',
-      });
-    }
-    return author;
   }
 
   private async requireAuthor(userId: string): Promise<MediaCommentAuthor> {

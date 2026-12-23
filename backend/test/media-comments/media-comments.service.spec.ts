@@ -109,6 +109,14 @@ describe('MediaCommentsService', () => {
     });
   });
 
+  it('preserves the missing author error without inserting', async () => {
+    findViewer.mockResolvedValue(undefined);
+    await expect(service.create(userId, mediaRef, { body: comment.body })).rejects.toThrow(
+      'Authenticated media comment author was not found',
+    );
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('creates roots and replies only for verified authors', async () => {
     await expect(
       service.create(userId, mediaRef, { body: comment.body, parentCommentId: commentId }),
@@ -117,9 +125,14 @@ describe('MediaCommentsService', () => {
 
     findViewer.mockResolvedValue({ ...author, emailVerifiedAt: null });
     await expect(service.create(userId, mediaRef, { body: comment.body })).rejects.toMatchObject({
-      response: { code: 'EMAIL_VERIFICATION_REQUIRED' },
+      status: 403,
+      response: {
+        code: 'EMAIL_VERIFICATION_REQUIRED',
+        message: 'Подтвердите email перед публикацией',
+      },
     });
 
+    expect(create).toHaveBeenCalledTimes(1);
     findViewer.mockResolvedValue({
       ...author,
       emailVerifiedAt: null,

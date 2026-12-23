@@ -1,5 +1,9 @@
-import { BadRequestException } from '@nestjs/common';
-import type { MediaCatalogService } from '../../src/media/catalog/media-catalog.service';
+import {
+  BadRequestException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { MediaCatalogService } from '../../src/media/catalog/media-catalog.service';
 import { RatingsService } from '../../src/ratings/ratings.service';
 import type { RatingsRepository } from '../../src/ratings/ratings.repository';
 
@@ -23,10 +27,12 @@ describe('RatingsService', () => {
   const upsert = jest.fn();
   const remove = jest.fn();
   const findPublicDistribution = jest.fn();
+  const catalog = Object.create(MediaCatalogService.prototype) as MediaCatalogService;
   const resolveMediaRefs = jest.fn();
+  catalog.resolveMediaRefs = resolveMediaRefs;
   const service = new RatingsService(
     { find, upsert, delete: remove, findPublicDistribution } as unknown as RatingsRepository,
-    { resolveMediaRefs } as unknown as MediaCatalogService,
+    catalog,
   );
 
   beforeEach(() => {
@@ -59,6 +65,18 @@ describe('RatingsService', () => {
     expect(find).toHaveBeenCalledWith(stored.userId, media.mediaRef);
   });
 
+  it('ignores a summary belonging to another request index', async () => {
+    resolveMediaRefs.mockResolvedValue({
+      items: [media],
+      matches: [{ requestIndex: 1, item: media }],
+    });
+    await expect(service.getOwn(stored.userId, media.mediaRef)).rejects.toMatchObject({
+      status: 404,
+      response: { code: 'MEDIA_NOT_FOUND', message: 'Произведение не найдено' },
+    });
+    expect(find).not.toHaveBeenCalled();
+  });
+
   it('returns a stable error for an unknown work without touching ratings', async () => {
     resolveMediaRefs.mockResolvedValue({
       items: [],
@@ -68,16 +86,37 @@ describe('RatingsService', () => {
       stale: false,
     });
     await expect(service.getOwn(stored.userId, 'imdb:tt0000001')).rejects.toMatchObject({
-      response: { code: 'MEDIA_NOT_FOUND' },
+      status: 404,
+      response: { code: 'MEDIA_NOT_FOUND', message: 'Произведение не найдено' },
     });
     expect(find).not.toHaveBeenCalled();
   });
 
-  it('normalizes an unknown canonical work error from media resolution', async () => {
-    resolveMediaRefs.mockRejectedValue(new BadRequestException('Invalid media reference'));
-    await expect(service.getSummary(media.mediaRef)).rejects.toMatchObject({
-      response: { code: 'MEDIA_NOT_FOUND' },
+  it.each([new BadRequestException('invalid'), new NotFoundException('unknown')])(
+    'normalizes %p from the catalog',
+    async (error) => {
+      resolveMediaRefs.mockRejectedValue(error);
+      await expect(service.getSummary(media.mediaRef)).rejects.toMatchObject({
+        status: 404,
+        response: { code: 'MEDIA_NOT_FOUND', message: 'Произведение не найдено' },
+      });
+      expect(findPublicDistribution).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects an empty locator without a matching summary', async () => {
+    resolveMediaRefs.mockResolvedValue({ items: [], matches: [] });
+    await expect(service.getSummary('')).rejects.toMatchObject({
+      status: 404,
+      response: { code: 'MEDIA_NOT_FOUND', message: 'Произведение не найдено' },
     });
+    expect(resolveMediaRefs).toHaveBeenCalledWith(['']);
+  });
+
+  it('propagates provider failures unchanged', async () => {
+    const error = new ServiceUnavailableException('Provider unavailable');
+    resolveMediaRefs.mockRejectedValue(error);
+    await expect(service.getSummary(media.mediaRef)).rejects.toBe(error);
     expect(findPublicDistribution).not.toHaveBeenCalled();
   });
 

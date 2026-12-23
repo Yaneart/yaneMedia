@@ -1,4 +1,4 @@
-import { isAccountVerified } from '../auth/account-verification';
+import { assertCanPublish, isAccountVerified } from '../auth/account-verification';
 import {
   BadRequestException,
   ConflictException,
@@ -51,7 +51,7 @@ export class ReviewsService {
     viewerId?: string,
     viewerCanModerate = false,
   ): Promise<ReviewCursorPageDto> {
-    const media = await this.requireMedia(locator);
+    const media = await this.mediaCatalogService.requireMedia(locator);
     const now = new Date();
     let snapshot: ReviewListSnapshot;
     let position = 0;
@@ -107,7 +107,7 @@ export class ReviewsService {
   ): Promise<ReviewDetailDto> {
     const [author, media] = await Promise.all([
       this.requireVerifiedAuthor(userId),
-      this.requireMedia(locator),
+      this.mediaCatalogService.requireMedia(locator),
     ]);
 
     let review: Review;
@@ -147,7 +147,7 @@ export class ReviewsService {
     if (!review) throwReviewNotFound();
 
     const [media, viewer] = await Promise.all([
-      this.requireMedia(review.mediaRef),
+      this.mediaCatalogService.requireMedia(review.mediaRef),
       viewerId ? this.reviewsRepository.findAuthor(viewerId) : undefined,
     ]);
     return toPublicReviewDetail(
@@ -251,7 +251,7 @@ export class ReviewsService {
     const review = await this.reviewsRepository.findById(reviewId);
     if (!review || review.deletedAt || review.userId !== userId) throwReviewNotFound();
     const [media, author, rating, commentCount] = await Promise.all([
-      this.requireMedia(review.mediaRef),
+      this.mediaCatalogService.requireMedia(review.mediaRef),
       this.requireAuthor(userId),
       this.reviewsRepository.findRating(userId, review.mediaRef),
       this.reviewsRepository.countPublicComments(review.reviewId),
@@ -270,7 +270,7 @@ export class ReviewsService {
     locator: string,
     viewerCanModerate = false,
   ): Promise<OwnReviewResponseDto> {
-    const media = await this.requireMedia(locator);
+    const media = await this.mediaCatalogService.requireMedia(locator);
     const review = await this.reviewsRepository.findActiveByOwnerAndMedia(userId, media.mediaRef);
     if (!review) return { review: null };
 
@@ -308,7 +308,7 @@ export class ReviewsService {
     if (!review) throwEditConflict();
 
     const [media, author, rating, commentCount] = await Promise.all([
-      this.requireMedia(review.mediaRef),
+      this.mediaCatalogService.requireMedia(review.mediaRef),
       this.requireAuthor(userId),
       this.reviewsRepository.findRating(userId, review.mediaRef),
       this.reviewsRepository.countPublicComments(review.reviewId),
@@ -339,12 +339,7 @@ export class ReviewsService {
 
   private async requireVerifiedAuthor(userId: string): Promise<ReviewAuthor> {
     const author = await this.requireAuthor(userId);
-    if (!isAccountVerified(author)) {
-      throw new ForbiddenException({
-        code: 'EMAIL_VERIFICATION_REQUIRED',
-        message: 'Подтвердите email перед публикацией',
-      });
-    }
+    assertCanPublish(author);
     return author;
   }
 
@@ -352,21 +347,6 @@ export class ReviewsService {
     const author = await this.reviewsRepository.findAuthor(userId);
     if (!author) throw new Error('Authenticated review author was not found');
     return author;
-  }
-
-  private async requireMedia(locator: string): Promise<MediaSummaryDto> {
-    let resolution: Awaited<ReturnType<MediaCatalogService['resolveMediaRefs']>>;
-    try {
-      resolution = await this.mediaCatalogService.resolveMediaRefs([locator]);
-    } catch (error: unknown) {
-      if (error instanceof BadRequestException || error instanceof NotFoundException) {
-        throwMediaNotFound();
-      }
-      throw error;
-    }
-    const media = resolution.matches.find(({ requestIndex }) => requestIndex === 0)?.item;
-    if (!media) throwMediaNotFound();
-    return media;
   }
 }
 
@@ -502,10 +482,6 @@ function toPublicAuthor(review: PublicReviewRow): ReviewDetailDto['author'] {
         },
       }
     : { state: 'deleted', label: 'Удалённый пользователь' };
-}
-
-function throwMediaNotFound(): never {
-  throw new NotFoundException({ code: 'MEDIA_NOT_FOUND', message: 'Произведение не найдено' });
 }
 
 function throwReviewNotFound(): never {

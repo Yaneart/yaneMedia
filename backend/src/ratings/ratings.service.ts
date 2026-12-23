@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { MediaCatalogService } from '../media/catalog/media-catalog.service';
 import type { MediaSummaryDto } from '../media/dto/media-summary.dto';
 import type {
@@ -18,24 +18,24 @@ export class RatingsService {
   ) {}
 
   async getOwn(userId: string, locator: string): Promise<OwnRatingResponseDto> {
-    const media = await this.requireMedia(locator);
+    const media = await this.mediaCatalogService.requireMedia(locator);
     const rating = await this.ratingsRepository.find(userId, media.mediaRef);
     return { rating: rating ? toRatingDto(rating, media) : null };
   }
 
   async upsert(userId: string, locator: string, value: number): Promise<RatingDto> {
-    const media = await this.requireMedia(locator);
+    const media = await this.mediaCatalogService.requireMedia(locator);
     const rating = await this.ratingsRepository.upsert(userId, media.mediaRef, value);
     return toRatingDto(rating, media);
   }
 
   async delete(userId: string, locator: string): Promise<void> {
-    const media = await this.requireMedia(locator);
+    const media = await this.mediaCatalogService.requireMedia(locator);
     await this.ratingsRepository.delete(userId, media.mediaRef);
   }
 
   async getSummary(locator: string): Promise<RatingSummaryDto> {
-    const media = await this.requireMedia(locator);
+    const media = await this.mediaCatalogService.requireMedia(locator);
     const rows = await this.ratingsRepository.findPublicDistribution(media.mediaRef);
     const distribution = emptyDistribution();
     let count = 0;
@@ -49,28 +49,6 @@ export class RatingsService {
 
     return { average: count === 0 ? null : total / count, count, distribution };
   }
-
-  private async requireMedia(locator: string): Promise<MediaSummaryDto> {
-    let resolution: Awaited<ReturnType<MediaCatalogService['resolveMediaRefs']>>;
-    try {
-      resolution = await this.mediaCatalogService.resolveMediaRefs([locator]);
-    } catch (error: unknown) {
-      if (error instanceof BadRequestException || error instanceof NotFoundException) {
-        throwMediaNotFound();
-      }
-      throw error;
-    }
-    const media = resolution.matches.find(({ requestIndex }) => requestIndex === 0)?.item;
-    if (!media) throwMediaNotFound();
-    return media;
-  }
-}
-
-function throwMediaNotFound(): never {
-  throw new NotFoundException({
-    code: 'MEDIA_NOT_FOUND',
-    message: 'Произведение не найдено',
-  });
 }
 
 function toRatingDto(rating: Rating, media: MediaSummaryDto): RatingDto {

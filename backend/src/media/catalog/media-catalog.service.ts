@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import type { DetailsResponse } from '@media-engine/core';
 import { AppLogger } from '../../platform/logging/app-logger';
 import type { MediaDetailsDto } from '../dto/media-details.dto';
@@ -160,6 +165,19 @@ export class MediaCatalogService {
 
   countPublishedItems(): Promise<number> {
     return this.repository.countPublishedItems();
+  }
+
+  async requireMedia(locator: string): Promise<MediaSummaryDto> {
+    try {
+      const { matches } = await this.resolveMediaRefs([locator]);
+      const media = matches.find(({ requestIndex }) => requestIndex === 0)?.item;
+      if (media) return media;
+    } catch (error: unknown) {
+      if (!(error instanceof BadRequestException || error instanceof NotFoundException)) {
+        throw error;
+      }
+    }
+    throw new NotFoundException({ code: 'MEDIA_NOT_FOUND', message: 'Произведение не найдено' });
   }
 
   async resolveMediaRefs(mediaRefs: readonly string[]): Promise<MediaSummaryResolutionResponseDto> {

@@ -1,7 +1,11 @@
-import { BadRequestException } from '@nestjs/common';
+import {
+  BadRequestException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { DrizzleQueryError } from 'drizzle-orm';
 import { DatabaseError } from 'pg';
-import type { MediaCatalogService } from '../../src/media/catalog/media-catalog.service';
+import { MediaCatalogService } from '../../src/media/catalog/media-catalog.service';
 import type { Review } from '../../src/reviews/entities/review.entity';
 import type { ReviewListCursorService } from '../../src/reviews/review-list-cursor.service';
 import type { ProfileReviewCursorService } from '../../src/reviews/profile-review-cursor.service';
@@ -52,7 +56,9 @@ describe('ReviewsService', () => {
   const createListSnapshot = jest.fn();
   const findListSnapshot = jest.fn();
   const findPublicSnapshotPage = jest.fn();
+  const catalog = Object.create(MediaCatalogService.prototype) as MediaCatalogService;
   const resolveMediaRefs = jest.fn();
+  catalog.resolveMediaRefs = resolveMediaRefs;
   const encode = jest.fn();
   const decode = jest.fn();
   const profileEncode = jest.fn();
@@ -75,7 +81,7 @@ describe('ReviewsService', () => {
       findListSnapshot,
       findPublicSnapshotPage,
     } as unknown as ReviewsRepository,
-    { resolveMediaRefs } as unknown as MediaCatalogService,
+    catalog,
     { encode, decode } as unknown as ReviewListCursorService,
     { encode: profileEncode, decode: profileDecode } as unknown as ProfileReviewCursorService,
   );
@@ -418,6 +424,18 @@ describe('ReviewsService', () => {
     expect(resolveMediaRefs).not.toHaveBeenCalled();
   });
 
+  it('preserves the missing author error without inserting', async () => {
+    findAuthor.mockResolvedValue(undefined);
+    await expect(
+      service.create(userId, media.mediaRef, {
+        title: review.title,
+        body: review.body,
+        isSpoiler: false,
+      }),
+    ).rejects.toThrow('Authenticated review author was not found');
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('requires a verified author before inserting', async () => {
     findAuthor.mockResolvedValue({ ...author, emailVerifiedAt: null });
     await expect(
@@ -426,7 +444,13 @@ describe('ReviewsService', () => {
         body: review.body,
         isSpoiler: false,
       }),
-    ).rejects.toMatchObject({ response: { code: 'EMAIL_VERIFICATION_REQUIRED' } });
+    ).rejects.toMatchObject({
+      status: 403,
+      response: {
+        code: 'EMAIL_VERIFICATION_REQUIRED',
+        message: 'Подтвердите email перед публикацией',
+      },
+    });
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -445,15 +469,43 @@ describe('ReviewsService', () => {
     ).rejects.toMatchObject({ response: { code: 'REVIEW_ALREADY_EXISTS' } });
   });
 
-  it('returns stable media errors without inserting', async () => {
-    resolveMediaRefs.mockRejectedValue(new BadRequestException('invalid'));
+  it.each([new BadRequestException('invalid'), new NotFoundException('unknown')])(
+    'normalizes %p from the catalog',
+    async (error) => {
+      resolveMediaRefs.mockRejectedValue(error);
+      await expect(
+        service.create(userId, media.mediaRef, {
+          title: review.title,
+          body: review.body,
+          isSpoiler: false,
+        }),
+      ).rejects.toMatchObject({
+        status: 404,
+        response: { code: 'MEDIA_NOT_FOUND', message: 'Произведение не найдено' },
+      });
+      expect(create).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects an empty locator without a matching summary', async () => {
+    resolveMediaRefs.mockResolvedValue({ items: [], matches: [] });
+    await expect(service.list('', { sort: 'new', limit: 10 })).rejects.toMatchObject({
+      status: 404,
+      response: { code: 'MEDIA_NOT_FOUND', message: 'Произведение не найдено' },
+    });
+    expect(resolveMediaRefs).toHaveBeenCalledWith(['']);
+  });
+
+  it('propagates provider failures unchanged', async () => {
+    const error = new ServiceUnavailableException('Provider unavailable');
+    resolveMediaRefs.mockRejectedValue(error);
     await expect(
       service.create(userId, media.mediaRef, {
         title: review.title,
         body: review.body,
         isSpoiler: false,
       }),
-    ).rejects.toMatchObject({ response: { code: 'MEDIA_NOT_FOUND' } });
+    ).rejects.toBe(error);
     expect(create).not.toHaveBeenCalled();
   });
 

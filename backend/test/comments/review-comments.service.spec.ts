@@ -169,6 +169,14 @@ describe('ReviewCommentsService', () => {
     expect(findPublicPage).not.toHaveBeenCalled();
   });
 
+  it('preserves the missing author error without inserting', async () => {
+    findViewer.mockResolvedValue(undefined);
+    await expect(service.create(userId, reviewId, { body: first.body })).rejects.toThrow(
+      'Authenticated comment author was not found',
+    );
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('creates a comment only for a verified author and projects owner actions', async () => {
     await expect(service.create(userId, reviewId, { body: first.body })).resolves.toEqual({
       commentId: first.commentId,
@@ -195,7 +203,11 @@ describe('ReviewCommentsService', () => {
 
     findViewer.mockResolvedValue({ ...author, emailVerifiedAt: null });
     await expect(service.create(userId, reviewId, { body: first.body })).rejects.toMatchObject({
-      response: { code: 'EMAIL_VERIFICATION_REQUIRED' },
+      status: 403,
+      response: {
+        code: 'EMAIL_VERIFICATION_REQUIRED',
+        message: 'Подтвердите email перед публикацией',
+      },
     });
     expect(create).toHaveBeenCalledTimes(1);
 
