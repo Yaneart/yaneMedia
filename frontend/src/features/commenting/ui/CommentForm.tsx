@@ -60,7 +60,7 @@ export function CommentForm({
           setBody(event.target.value);
           setValidationError(null);
         }}
-        className={`${textareaClass} ${review ? 'bg-elevated' : 'mt-2 bg-surface/70 placeholder:text-text-secondary'}`}
+        className={`${textareaClass} ${review ? 'bg-control' : 'mt-2 bg-surface/70 placeholder:text-text-secondary'}`}
       />
       {message && (
         <Feedback id={`${fieldId}-error`} tone="error" className="mt-2">

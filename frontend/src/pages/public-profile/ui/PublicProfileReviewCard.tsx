@@ -19,7 +19,7 @@ export function PublicProfileReviewCard({ review }: { review: ReviewSummary | Ow
         aria-label={`Открыть ${review.media.title}`}
         className="hidden w-24 shrink-0 sm:block"
       >
-        <div className="relative aspect-2/3 overflow-hidden rounded-control border border-context-border bg-elevated">
+        <div className="relative aspect-2/3 overflow-hidden rounded-control border border-context-border bg-surface-elevated">
           <ResponsiveMediaPoster media={review.media} sizes="6rem" />
         </div>
       </MediaLink>

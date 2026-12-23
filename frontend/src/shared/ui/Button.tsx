@@ -42,7 +42,7 @@ export function Button({
       className={[
         'inline-flex items-center justify-center gap-2 rounded-control font-semibold',
         'transition-[background-color,border-color,color,opacity,transform,box-shadow]',
-        'duration-200 ease-out active:scale-[0.985] active:duration-75',
+        'duration-200 ease-out motion-safe:active:scale-[0.985] active:duration-75',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/20',
         'motion-reduce:transform-none motion-reduce:transition-none',
         'disabled:pointer-events-none disabled:opacity-50',

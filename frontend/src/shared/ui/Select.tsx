@@ -255,7 +255,7 @@ export function Select({
           'rounded-control border border-border bg-control px-3',
           'text-sm text-text-primary',
           'transition-[background-color,border-color,box-shadow,transform]',
-          'duration-200 ease-out active:scale-[0.985] active:duration-75',
+          'duration-200 ease-out motion-safe:active:scale-[0.985] active:duration-75',
           'hover:border-text-secondary hover:bg-control-hover',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/20',
           'motion-reduce:transform-none motion-reduce:transition-none',

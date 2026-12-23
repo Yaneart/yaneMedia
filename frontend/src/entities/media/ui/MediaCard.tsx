@@ -57,7 +57,7 @@ export function MediaCard({
           'motion-reduce:transform-none motion-reduce:transition-none',
         ].join(' ')}
       >
-        <div className="relative aspect-2/3 overflow-hidden rounded-card border border-context-border bg-elevated">
+        <div className="relative aspect-2/3 overflow-hidden rounded-card border border-context-border bg-surface-elevated">
           {canShowPoster ? (
             <img
               key={srcSet ? 'responsive' : 'fallback'}

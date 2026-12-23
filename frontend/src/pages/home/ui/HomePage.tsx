@@ -112,7 +112,7 @@ export function HomePage() {
   return (
     <div className="-m-page wide:[--radius-card:calc(var(--spacing)*8)]">
       {featured ? (
-        <section className="home-hero-height relative isolate overflow-hidden bg-elevated">
+        <section className="home-hero-height relative isolate overflow-hidden">
           <div className="absolute inset-0 -z-20">
             <MediaLandscapeArtwork
               key={featured.mediaRef}
@@ -135,7 +135,7 @@ export function HomePage() {
           role="status"
           title="Нет подключения к сети"
           description="Загрузим главную, когда соединение восстановится."
-          className="home-hero-height bg-elevated"
+          className="home-hero-height bg-surface-elevated [&_p.text-text-secondary]:text-text-primary/75"
         />
       ) : isFeaturedError ? (
         <ErrorState
@@ -146,7 +146,7 @@ export function HomePage() {
           visualLabel="Лента недоступна"
           retryLabel="Восстановить сигнал"
           onRetry={retryFeatured}
-          className="min-h-[500px] bg-elevated px-page md:min-h-[clamp(32rem,62vh,43rem)] wide:min-h-[clamp(32rem,62vh,52rem)]"
+          className="min-h-[500px] bg-surface-elevated [&_p.text-text-secondary]:text-text-primary/75 px-page md:min-h-[clamp(32rem,62vh,43rem)] wide:min-h-[clamp(32rem,62vh,52rem)]"
         />
       ) : (
         <HomeHeroSkeleton />

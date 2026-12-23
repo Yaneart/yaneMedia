@@ -368,7 +368,7 @@ function ReviewContent({ review }: { review: DisplayReview }) {
                 summary={review.media}
                 className="group block"
               >
-                <div className="relative mx-auto aspect-2/3 max-w-48 overflow-hidden rounded-control border border-context-border bg-elevated lg:max-w-none">
+                <div className="relative mx-auto aspect-2/3 max-w-48 overflow-hidden rounded-control border border-context-border bg-surface-elevated lg:max-w-none">
                   <ResponsiveMediaPoster
                     media={review.media}
                     sizes="auto, (min-width: 80rem) 16rem, (min-width: 64rem) calc(94vw - 2rem), 12rem"

@@ -131,7 +131,10 @@ test('degraded details refresh in the background and stop polling after primary 
 
 test('degraded metadata and refresh errors stay quiet while the mounted view recovers', async () => {
   const noop = () => {};
-  mock.module('@/entities/auth', () => ({ useAuth: () => ({ state: { status: 'guest' } }) }));
+  mock.module('@/entities/auth', () => ({
+    useAuth: () => ({ state: { status: 'guest' } }),
+    getAuthAccountKey: mock(),
+  }));
   mock.module('@/features/opening-history', () => ({
     useOpeningHistory: () => ({ recordOpening: noop }),
   }));

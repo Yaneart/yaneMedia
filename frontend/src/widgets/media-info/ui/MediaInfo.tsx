@@ -88,7 +88,7 @@ function MediaInfoPoster({
 }) {
   return (
     <div
-      className={`relative aspect-2/3 w-full overflow-hidden bg-elevated shadow-surface ${className}`}
+      className={`relative aspect-2/3 w-full overflow-hidden bg-surface-elevated shadow-surface ${className}`}
     >
       <ResponsiveMediaPoster
         media={media}
