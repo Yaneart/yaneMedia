@@ -136,6 +136,43 @@ test('a fresh launch resets preparation once, independently of session discovery
   expect(result.current.preparationId).toBe(first + 1);
 });
 
+test('100 replacements wait for cleanup without retaining earlier close results', async () => {
+  const { result } = renderHook(() => useLocalTorrent());
+  const transport = globalThis.fetch;
+  let failClose!: (error: Error) => void;
+  let deletes = 0;
+  globalThis.fetch = mock(async (input, init) => {
+    if (init?.method === 'DELETE' && ++deletes === 1)
+      return new Promise<Response>((_, reject) => {
+        failClose = reject;
+      });
+    return transport(input, init);
+  }) as typeof fetch;
+  const start = () =>
+    act(async () => {
+      void result.current.start(async () => locator);
+    });
+  await start();
+  const settled = spyOn(Promise, 'allSettled');
+  await start();
+  expect(deletes).toBe(1);
+  expect(calls.filter((call) => call.path === '/v1/controllers')).toHaveLength(1);
+  await act(async () => failClose(new TypeError('lost DELETE response')));
+  expect(deletes).toBe(2); // Retry the pending close before opening the next controller.
+  for (let i = 1; i < 100; i++) await start();
+  expect(calls.filter((call) => call.path === '/v1/controllers')).toHaveLength(101);
+  expect(result.current.snapshot?.state).toBe('awaiting_file');
+  expect(result.current.error).toBeNull();
+
+  // The first input to each allSettled is the promise stored by the previous close.
+  act(() => result.current.stop());
+  expect(settled.mock.calls).toHaveLength(101);
+  for (const [inputs] of settled.mock.calls) {
+    const [previous] = inputs;
+    expect(await previous).toBeUndefined();
+  }
+});
+
 test('replacement cancels pending resolution and its late completion cannot clear the new selection', async () => {
   const { result } = renderHook(() => useLocalTorrent());
   let resolveOld!: (value: typeof locator) => void;

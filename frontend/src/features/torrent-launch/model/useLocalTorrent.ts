@@ -87,7 +87,7 @@ export function useLocalTorrent(preferences?: PreferencesAdapter) {
   const selection = useRef(false);
   const opening = useRef<AbortController | null>(null);
   const mounted = useRef(false);
-  const closing = useRef<Promise<unknown>>(Promise.resolve());
+  const closing = useRef<Promise<void>>(Promise.resolve());
   const preparing = useRef<AbortController | null>(null);
 
   const dispose = useCallback(() => {
@@ -103,7 +103,7 @@ export function useLocalTorrent(preferences?: PreferencesAdapter) {
       closing.current = Promise.allSettled([
         closing.current,
         closeLocalController(previous.controller),
-      ]);
+      ]).then(() => undefined);
   }, []);
   const stop = useCallback(() => {
     dispose();
