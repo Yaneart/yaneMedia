@@ -1,4 +1,4 @@
-import { rankRelease } from '../../src/torrent/torrent-candidate-ranking';
+import { compareRanked, rankRelease } from '../../src/torrent/torrent-candidate-ranking';
 import type { DiscoveryRelease } from '../../src/torrent/torrent-discovery.port';
 
 const base: DiscoveryRelease = {
@@ -70,6 +70,28 @@ describe('quality-aware torrent selection', () => {
       expect(rank.reasons).toContain('season_match');
       expect(rank.reasons).not.toContain('episode_mismatch');
     }
+  });
+
+  it.each([1, 3, 5, 6])('ranks equivalent ranges identically for episode %i', (episode) => {
+    const identity = { ...series, season: 1, episode };
+    const candidate = (coordinates: string) => {
+      const release = { ...base, title: `Severance ${coordinates} 1080p` };
+      return { release, rank: rankRelease(release, identity) };
+    };
+    const seasonPack = candidate('S01');
+    const reference = candidate('S01E01-05');
+    for (const range of [reference, candidate('S01E01-E05'), candidate('S01E01-S01E05')]) {
+      expect(range.rank.score).toBe(reference.rank.score);
+      expect(range.rank.reasons).toContain(episode <= 5 ? 'episode_match' : 'episode_mismatch');
+      const [first] = [seasonPack, range].sort(compareRanked);
+      expect(first).toBe(episode <= 5 ? range : seasonPack);
+    }
+  });
+
+  it.each([3, 5])('does not extend S01E01-S02E05 to episode %i of season one', (episode) => {
+    const release = { ...base, title: 'Severance S01E01-S02E05 1080p' };
+    const rank = rankRelease(release, { ...series, season: 1, episode });
+    expect(rank.reasons).toContain('episode_mismatch');
   });
 
   it('rejects explicit conflicting coordinates without guessing when season is unknown', () => {

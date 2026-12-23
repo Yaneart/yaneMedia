@@ -53,9 +53,10 @@ export function rankRelease(release: DiscoveryRelease, identity: SearchIdentity)
       reasons.push('year_mismatch');
     }
   }
-  const seasonEpisode = /\bS(\d{1,2})\s*E(\d{1,3})(?:\s*[-–]\s*(?:E)?(\d{1,3}))?\b/i.exec(
-    release.title,
-  );
+  const seasonEpisode =
+    /\bS(\d{1,2})\s*E(\d{1,3})(?:\s*[-–]\s*(?:(?:S(\d{1,2})\s*)?E)?(\d{1,3}))?\b/i.exec(
+      release.title,
+    );
   const seasonOnly =
     /\b(?:S|season\s*)(\d{1,2})(?:\s*[-–]\s*S?(\d{1,2}))?\b/i.exec(release.title) ??
     /сезон(?:ы)?\s*[:-]?\s*(\d{1,2})(?:\s*[-–]\s*(\d{1,2}))?/iu.exec(release.title) ??
@@ -94,7 +95,8 @@ export function rankRelease(release: DiscoveryRelease, identity: SearchIdentity)
     }
   }
   if (identity.episode !== undefined && episode !== null) {
-    const episodeEnd = Number(seasonEpisode?.[3] ?? episode);
+    const endSeason = Number(seasonEpisode?.[3] ?? season);
+    const episodeEnd = endSeason === season ? Number(seasonEpisode?.[4] ?? episode) : episode;
     if (identity.episode >= episode && identity.episode <= Math.max(episode, episodeEnd)) {
       score += 12;
       reasons.push('episode_match');
