@@ -18,6 +18,7 @@ import { PublicProfilesController } from './public-profiles.controller';
 import { MediaModule } from '../media/media.module';
 import { ProfileCollectionCursorService } from './profile-collection-cursor.service';
 import { KidsPinController } from './kids-pin.controller';
+import { KidsPinService } from './kids-pin.service';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { KidsPinController } from './kids-pin.controller';
     KidsPinController,
   ],
   providers: [
+    KidsPinService,
     ProfileRepository,
     ProfileService,
     ProfileAssetStore,
