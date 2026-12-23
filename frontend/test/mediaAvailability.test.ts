@@ -1,5 +1,6 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, mock, test } from 'bun:test';
 import { QueryClient } from '@tanstack/react-query';
+import { streamMediaAvailability } from '../src/entities/media-source/api/streamMediaAvailability';
 import type {
   MediaAvailability,
   MediaSourceOption,
@@ -35,6 +36,87 @@ function availability(sources: MediaSourceOption[], degraded = false): MediaAvai
   };
 }
 
+function respondWithEvents(...events: unknown[]) {
+  const body = events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('');
+  globalThis.fetch = (async () =>
+    new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })) as typeof fetch;
+}
+
+test('SSE accepts explicit null and episode sources in order', async () => {
+  const progress = mock();
+  const episode = {
+    episodeNumber: 1,
+    sources: [
+      source('episode', {
+        quality: { label: 'HD', height: 720 },
+        translation: { title: 'Original', type: 'original' },
+      }),
+    ],
+  };
+  respondWithEvents(
+    { state: 'pending', availability: null },
+    { state: 'pending', availability: { ...availability([]), episodes: [episode] } },
+    { state: 'complete', availability: null },
+  );
+  await streamMediaAvailability('work_fixture', {}, progress);
+  expect(progress).toHaveBeenCalledTimes(3);
+  expect(progress.mock.calls[0][0]).toEqual({ state: 'pending', availability: null });
+  expect(progress.mock.calls[1][0].availability.episodes[0].sources[0].sourceRef).toBe('episode');
+  expect(progress.mock.calls[2][0]).toEqual({ state: 'complete', availability: null });
+});
+
+test('invalid JSON rejects the stream before progress', async () => {
+  globalThis.fetch = (async () => new Response('data: {\n\n')) as typeof fetch;
+  const progress = mock();
+  await expect(streamMediaAvailability('work_fixture', {}, progress)).rejects.toThrow(
+    'Availability stream returned an invalid JSON payload.',
+  );
+  expect(progress).not.toHaveBeenCalled();
+});
+
+test.each([
+  null,
+  { state: 'unknown', availability: null },
+  {
+    state: 'complete',
+    availability: {
+      ...availability([]),
+      sources: [{ ...source('bad'), quality: { label: false } }],
+    },
+  },
+  { state: 'complete' },
+  { state: 'complete', availability: false },
+  { state: 'pending', availability: {} },
+  { state: 'complete', availability: { ...availability([]), episodes: false } },
+  { state: 'complete', availability: { ...availability([]), episodes: [{ sources: {} }] } },
+  { state: 'complete', availability: { ...availability([]), sources: [null] } },
+])('invalid SSE event never reaches progress (%j)', async (event) => {
+  respondWithEvents(event);
+  const progress = mock();
+  await expect(streamMediaAvailability('work_fixture', {}, progress)).rejects.toThrow(
+    'Availability stream returned an invalid',
+  );
+  expect(progress).not.toHaveBeenCalled();
+});
+
+test.each([true, false])(
+  'pending stays unsettled on stream failure (bad final=%s)',
+  async (badFinal) => {
+    const client = new QueryClient();
+    const options = mediaAvailabilityQueryOptions(client, 'work_fixture');
+    const pending = { state: 'pending', availability: availability([source('partial')]) };
+    respondWithEvents(pending, ...(badFinal ? [{ state: 'complete' }] : []));
+    try {
+      await expect(client.fetchQuery({ ...options, retry: false })).rejects.toThrow(
+        badFinal ? 'Availability stream returned an invalid' : 'ended before completion',
+      );
+      expect(client.getQueryData(options.queryKey)?.settled).toBe(false);
+    } finally {
+      client.clear();
+    }
+  },
+);
+
 test.each([false, true])(
   'degraded final SSE keeps old sources and publishes new providers (old degraded=%s)',
   async (degraded) => {
@@ -44,14 +126,7 @@ test.each([false, true])(
       availability: availability([source('old')], degraded),
       settled: true,
     });
-    globalThis.fetch = (async () =>
-      new Response(
-        `data: ${JSON.stringify({
-          state: 'complete',
-          availability: availability([source('new')], true),
-        })}\n\n`,
-        { headers: { 'Content-Type': 'text/event-stream' } },
-      )) as typeof fetch;
+    respondWithEvents({ state: 'complete', availability: availability([source('new')], true) });
     try {
       const result = await client.fetchQuery({ ...options, staleTime: 0, retry: false });
       expect(result.availability.sources.map((s) => s.sourceRef)).toEqual(['old', 'new']);

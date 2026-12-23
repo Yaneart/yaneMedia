@@ -2,7 +2,10 @@ import { ApiClientError, createApiUrl } from '@/shared/api';
 
 import type { MediaAvailability, MediaSourceEpisodeRef } from '../model/mediaSource';
 import { mapMediaAvailability } from './mapMediaAvailability';
-import type { MediaAvailabilityProgressDto } from './mediaAvailabilityDto';
+import {
+  isMediaAvailabilityProgressDto,
+  type MediaAvailabilityProgressDto,
+} from './mediaAvailabilityDto';
 
 export type MediaAvailabilityProgress = {
   availability: MediaAvailability | null;
@@ -64,10 +67,14 @@ function parseProgressEvent(value: string): MediaAvailabilityProgressDto | null 
     return null;
   }
 
-  const snapshot = JSON.parse(data) as MediaAvailabilityProgressDto;
-
-  if (snapshot.state !== 'pending' && snapshot.state !== 'complete') {
-    throw new Error('Availability stream returned an invalid state.');
+  let snapshot: unknown;
+  try {
+    snapshot = JSON.parse(data);
+  } catch (cause) {
+    throw new Error('Availability stream returned an invalid JSON payload.', { cause });
+  }
+  if (!isMediaAvailabilityProgressDto(snapshot)) {
+    throw new Error('Availability stream returned an invalid snapshot.');
   }
 
   return snapshot;
@@ -111,7 +118,8 @@ export async function streamMediaAvailability(
       if (snapshot) {
         receivedCompleteSnapshot ||= snapshot.state === 'complete';
         onProgress({
-          availability: snapshot.availability ? mapMediaAvailability(snapshot.availability) : null,
+          availability:
+            snapshot.availability === null ? null : mapMediaAvailability(snapshot.availability),
           state: snapshot.state,
         });
       }
