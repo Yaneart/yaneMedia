@@ -174,6 +174,8 @@ probe/audio/timeline и переводит сессию в probing с новым
 
 Общие механизмы размещаются в `platform` только после появления доказанной общей ответственности. Универсальные `common`, `shared` или `utils` без владельца не создаются.
 
+Для строгой проверки имён полей до DTO используйте [guards и декораторы из platform/http](../backend/src/platform/http/strict-body-fields.guard.ts). На методе задайте список через `@StrictBodyFields(...)` или `@StrictQueryFields(...)` и подключите соответствующий guard через `@UseGuards`. Регистрируйте guard в `providers` модуля-потребителя. Лишние поля дают 400. Пустое тело также даёт 400, пустой query проходит к валидации DTO.
+
 ### Сессия Web Push
 
 `GET /push-notifications/settings` возвращает ключ аккаунта по правилу `accountKey ?? email` и отдельный `sessionKey` для push. Клиент сверяет аккаунт перед кешированием и передаёт исходный `sessionKey` в теле PUT подписки и PATCH настройки. После каждого ожидания [хук](../frontend/src/features/release-notifications/usePushNotifications.ts) проверяет, что операция ещё активна и в кеше осталась та же сессия.

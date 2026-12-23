@@ -7,7 +7,7 @@ import type { Express } from 'express';
 import type { AppLogger } from '../../src/platform/logging/app-logger';
 import { ProfileService } from '../../src/profile/profile.service';
 import { PublicProfilesController } from '../../src/profile/public-profiles.controller';
-import { StrictQueryFieldsGuard } from '../../src/profile/strict-body-fields.guard';
+import { StrictQueryFieldsGuard } from '../../src/platform/http/strict-body-fields.guard';
 
 describe('public profile HTTP contract', () => {
   let app: INestApplication;

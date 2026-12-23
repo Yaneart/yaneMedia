@@ -19,7 +19,7 @@ import { ProfileService } from '../../src/profile/profile.service';
 import {
   StrictBodyFieldsGuard,
   StrictQueryFieldsGuard,
-} from '../../src/profile/strict-body-fields.guard';
+} from '../../src/platform/http/strict-body-fields.guard';
 
 describe('profile HTTP contract', () => {
   let app: INestApplication;

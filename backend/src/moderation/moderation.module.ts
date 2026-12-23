@@ -4,7 +4,10 @@ import type { NextFunction, Request, Response } from 'express';
 import { AuthModule } from '../auth/auth.module';
 import { AppConfigModule } from '../config/config.module';
 import { DatabaseModule } from '../database/database.module';
-import { StrictBodyFieldsGuard, StrictQueryFieldsGuard } from '../profile/strict-body-fields.guard';
+import {
+  StrictBodyFieldsGuard,
+  StrictQueryFieldsGuard,
+} from '../platform/http/strict-body-fields.guard';
 import {
   AdminModerationController,
   AdminWorkspaceController,

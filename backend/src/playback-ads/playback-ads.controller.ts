@@ -24,7 +24,7 @@ import { CsrfGuard } from '../auth/guards/csrf.guard';
 import { OptionalSessionGuard } from '../auth/guards/optional-session.guard';
 import { SessionGuard } from '../auth/guards/session.guard';
 import { NoStore } from '../platform/http/cache-policy';
-import { StrictBodyFields, StrictBodyFieldsGuard } from '../profile/strict-body-fields.guard';
+import { StrictBodyFields, StrictBodyFieldsGuard } from '../platform/http/strict-body-fields.guard';
 import { PLAYBACK_AD_VIDEO_MAX_BYTES, PlaybackAdVideoStore } from './playback-ad-video.store';
 import {
   type ActivePlaybackAdsDto,

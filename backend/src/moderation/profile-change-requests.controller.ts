@@ -22,7 +22,7 @@ import {
   StrictBodyFieldsGuard,
   StrictQueryFields,
   StrictQueryFieldsGuard,
-} from '../profile/strict-body-fields.guard';
+} from '../platform/http/strict-body-fields.guard';
 import { AdminPageQueryDto, AdminUserIdDto } from './dto/moderation.dto';
 import {
   AdminProfileIdentityDto,

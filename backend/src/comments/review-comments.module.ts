@@ -5,7 +5,10 @@ import { AuthModule } from '../auth/auth.module';
 import { AppConfigModule } from '../config/config.module';
 import { DatabaseModule } from '../database/database.module';
 import { OptionalSessionGuard } from '../auth/guards/optional-session.guard';
-import { StrictBodyFieldsGuard, StrictQueryFieldsGuard } from '../profile/strict-body-fields.guard';
+import {
+  StrictBodyFieldsGuard,
+  StrictQueryFieldsGuard,
+} from '../platform/http/strict-body-fields.guard';
 import { ReviewCommentCursorService } from './review-comment-cursor.service';
 import { CommentsController, ReviewCommentsController } from './review-comments.controller';
 import { ReviewCommentsRepository } from './review-comments.repository';

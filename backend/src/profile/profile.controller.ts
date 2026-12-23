@@ -38,7 +38,7 @@ import {
   StrictBodyFieldsGuard,
   StrictQueryFields,
   StrictQueryFieldsGuard,
-} from './strict-body-fields.guard';
+} from '../platform/http/strict-body-fields.guard';
 
 const strictValidation = new ValidationPipe({
   transform: true,

@@ -5,7 +5,10 @@ import { AuthModule } from '../auth/auth.module';
 import { OptionalSessionGuard } from '../auth/guards/optional-session.guard';
 import { AppConfigModule } from '../config/config.module';
 import { DatabaseModule } from '../database/database.module';
-import { StrictBodyFieldsGuard, StrictQueryFieldsGuard } from '../profile/strict-body-fields.guard';
+import {
+  StrictBodyFieldsGuard,
+  StrictQueryFieldsGuard,
+} from '../platform/http/strict-body-fields.guard';
 import { MediaCommentCursorService } from './media-comment-cursor.service';
 import {
   MediaCommentActionsController,

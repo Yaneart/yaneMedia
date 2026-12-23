@@ -28,7 +28,7 @@ import type { AppLogger } from '../../src/platform/logging/app-logger';
 import {
   StrictBodyFieldsGuard,
   StrictQueryFieldsGuard,
-} from '../../src/profile/strict-body-fields.guard';
+} from '../../src/platform/http/strict-body-fields.guard';
 
 describe('moderation HTTP contract', () => {
   let app: INestApplication;

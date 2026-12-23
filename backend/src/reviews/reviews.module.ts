@@ -6,7 +6,10 @@ import { AppConfigModule } from '../config/config.module';
 import { DatabaseModule } from '../database/database.module';
 import { MediaModule } from '../media/media.module';
 import { OptionalSessionGuard } from '../auth/guards/optional-session.guard';
-import { StrictBodyFieldsGuard, StrictQueryFieldsGuard } from '../profile/strict-body-fields.guard';
+import {
+  StrictBodyFieldsGuard,
+  StrictQueryFieldsGuard,
+} from '../platform/http/strict-body-fields.guard';
 import {
   MediaReviewsController,
   OwnProfileReviewsController,

@@ -7,7 +7,10 @@ import type { CursorPageDto, PublicRatingDto } from './dto/public-profile-collec
 import { PublicProfileCollectionQueryDto } from './dto/public-profile-collection-query.dto';
 import type { PublicProfileDto } from './dto/profile.dto';
 import { ProfileService } from './profile.service';
-import { StrictQueryFields, StrictQueryFieldsGuard } from './strict-body-fields.guard';
+import {
+  StrictQueryFields,
+  StrictQueryFieldsGuard,
+} from '../platform/http/strict-body-fields.guard';
 import { SOCIAL_RATE_LIMITS } from '../platform/http/social-rate-limits';
 
 const strictValidation = new ValidationPipe({

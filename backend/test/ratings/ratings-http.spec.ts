@@ -10,7 +10,7 @@ import { SESSION_COOKIE_NAME } from '../../src/auth/session-cookie';
 import { ApiExceptionFilter } from '../../src/platform/http/api-error/api-exception/api-exception.filter';
 import { ApiResponseInterceptor } from '../../src/platform/http/api-response/api-response.interceptor';
 import type { AppLogger } from '../../src/platform/logging/app-logger';
-import { StrictBodyFieldsGuard } from '../../src/profile/strict-body-fields.guard';
+import { StrictBodyFieldsGuard } from '../../src/platform/http/strict-body-fields.guard';
 import { RatingsController } from '../../src/ratings/ratings.controller';
 import { RatingsService } from '../../src/ratings/ratings.service';
 

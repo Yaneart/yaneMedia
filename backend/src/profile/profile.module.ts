@@ -9,7 +9,10 @@ import { ProfileAssetCleanupService } from './profile-asset-cleanup.service';
 import { ProfileAssetStore } from './profile-asset.store';
 import { ProfileRepository } from './profile.repository';
 import { ProfileService } from './profile.service';
-import { StrictBodyFieldsGuard, StrictQueryFieldsGuard } from './strict-body-fields.guard';
+import {
+  StrictBodyFieldsGuard,
+  StrictQueryFieldsGuard,
+} from '../platform/http/strict-body-fields.guard';
 import { AppLogger } from '../platform/logging/app-logger';
 import { PublicProfilesController } from './public-profiles.controller';
 import { MediaModule } from '../media/media.module';

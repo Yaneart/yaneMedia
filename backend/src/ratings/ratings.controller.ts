@@ -15,7 +15,7 @@ import type { AuthenticatedUser } from '../auth/auth-request';
 import { CsrfGuard } from '../auth/guards/csrf.guard';
 import { SessionGuard } from '../auth/guards/session.guard';
 import { NoStore } from '../platform/http/cache-policy';
-import { StrictBodyFields, StrictBodyFieldsGuard } from '../profile/strict-body-fields.guard';
+import { StrictBodyFields, StrictBodyFieldsGuard } from '../platform/http/strict-body-fields.guard';
 import {
   type OwnRatingResponseDto,
   type RatingDto,
