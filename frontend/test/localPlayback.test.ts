@@ -273,11 +273,41 @@ test('separate audio requires compatible Player, helper and measured probe suppo
   expect(posts[5].target.audioMode).toBe('separate');
 });
 
+test('configure uses the exact duplicate, then a fresh probe matches by description only', async () => {
+  const second = '9'.repeat(64);
+  audioTracks[0].language = 'rus';
+  audioTracks.push({ ...audioTracks[0], audioRef: second, channels: 6, default: false });
+  const media = adapter();
+  const { playback } = await media.prepare(file, 0, AbortSignal.timeout(2000));
+  const choose = () =>
+    playback.execute(
+      { type: 'audio', target: { audioId: second } } as any,
+      { signal: AbortSignal.timeout(2000), positionSeconds: 15, intent: 'paused' } as any,
+    );
+  expect((await choose()).audioId).toBe(second);
+  expect(posts[2]).toMatchObject({
+    action: 'configure',
+    target: { fileRef: file, audioRef: second },
+  });
+  const next = 'f'.repeat(32);
+  audioTracks = [
+    { ...audioTracks[1], label: 'Other', default: true },
+    { ...audioTracks[0], default: false },
+  ];
+  await media.prepare(next, 0, AbortSignal.timeout(2000));
+  expect(posts[4].target).toMatchObject({ fileRef: next, audioRef: audio });
+  await expect(choose()).rejects.toThrow();
+  expect(posts).toHaveLength(5);
+  await media.prepare(file, 0, AbortSignal.timeout(2000));
+  await expect(choose()).rejects.toThrow();
+  expect(posts).toHaveLength(7);
+});
+
 test('prepared audio changes only the rendition and keeps source identity and URLs', async () => {
   audioTracks.push({
     ...audioTracks[0]!,
     audioRef: '9'.repeat(64),
-    label: 'Second',
+    channels: 6,
     default: false,
   });
   const ready = await adapter().prepare(file, 12, AbortSignal.timeout(2000));
@@ -294,6 +324,7 @@ test('prepared audio changes only the rendition and keeps source identity and UR
   );
   expect(posts.map((p) => p.action)).toEqual(['probe', 'configure', 'audio']);
   expect(posts[2].target.positionSeconds).toBe(15);
+  expect(posts[2].target.audioRef).toBe(audioTracks[1].audioRef);
   expect(changed.source).toBeUndefined();
   expect(changed.retainedSource).toMatchObject({
     id: previous.id,
@@ -301,6 +332,14 @@ test('prepared audio changes only the rendition and keeps source identity and UR
     url: previous.url,
   });
   expect(changed.audioRendition).toEqual({ id: '1', durationSeconds: 100 });
+  state.probe!.audioTracks = [audioTracks[1]];
+  await expect(
+    ready.playback.execute(
+      { type: 'audio', target: { audioId: audio } } as any,
+      { signal: AbortSignal.timeout(2000), positionSeconds: 15, intent: 'paused' } as any,
+    ),
+  ).rejects.toThrow();
+  expect(posts).toHaveLength(3);
 });
 test('cancellation is acknowledged before the next queued file selection', async () => {
   pending = true;

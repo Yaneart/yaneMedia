@@ -39,6 +39,13 @@ export async function replaceTorrentPlayback(
     if (current.selectedFileRef !== initial.selectedFileRef)
       throw new Error('Playback file replaced');
     if (admittedVersion === null && current.state !== 'preparing') {
+      if (
+        audio &&
+        current !== initial &&
+        initial.audioTracks.some((track) => track.ref === audio) &&
+        !current.audioTracks.some((track) => track.ref === audio)
+      )
+        throw new Error('Playback audio replaced');
       if (++attempts > 4) throw new Error('Playback admission failed');
       try {
         current = audioOnly

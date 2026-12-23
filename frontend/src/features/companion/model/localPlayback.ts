@@ -55,6 +55,7 @@ export function createLocalPlayback(
   onPreparation?: (state: 'probing' | 'preparing' | 'ready') => void,
 ) {
   let serial: Promise<unknown> = Promise.resolve();
+  let activeProbe: { fileRef: string } | null = null;
   let progress: Promise<unknown> = Promise.resolve();
   const request = (
     path: string,
@@ -65,7 +66,16 @@ export function createLocalPlayback(
     headers?: Record<string, string>,
   ) => companionRequest(path, method, signal, controller.token, body, key, headers);
   const read = (signal: AbortSignal) => localSnapshot(controller, session, signal);
-  async function command(body: object, signal: AbortSignal): Promise<LocalSnapshot> {
+  async function command(
+    body:
+      | { action: 'probe'; fileRef: string }
+      | {
+          action: 'audio' | 'configure';
+          target: NonNullable<LocalSnapshot['target']>;
+          clientMedia?: { contentType: string; supported: boolean }[];
+        },
+    signal: AbortSignal,
+  ): Promise<LocalSnapshot> {
     let state = await read(signal);
     const key = crypto.randomUUID();
     let accepted = false;
@@ -74,6 +84,12 @@ export function createLocalPlayback(
       // A bounded retry only handles that CAS conflict; no command was admitted.
       for (let attempt = 0; ; attempt++) {
         signal.throwIfAborted();
+        if (
+          body.action !== 'probe' &&
+          (body.target.fileRef !== state.selectedFileRef ||
+            !state.probe?.audioTracks.some((track) => track.audioRef === body.target.audioRef))
+        )
+          throw new CompanionError('REVISION_CONFLICT');
         try {
           const result = await request(
             `/v1/sessions/${session}/commands`,
@@ -206,11 +222,13 @@ export function createLocalPlayback(
       target: NonNullable<LocalSnapshot['target']>;
     };
   }
-  const execute: LocalPlayback['execute'] = (commandValue, context) => {
+  const execute = (probe: { fileRef: string }, commandValue: HostCommand, context: HostContext) => {
     return queued(context.signal, async (signal) => {
+      if (probe !== activeProbe) throw new CompanionError('REVISION_CONFLICT');
       if (commandValue.type !== 'seek' && commandValue.type !== 'audio')
         throw new CompanionError('UNSUPPORTED_CAPABILITY');
       const state = await read(signal);
+      if (state.selectedFileRef !== probe.fileRef) throw new CompanionError('REVISION_CONFLICT');
       const audioId = commandValue.target.audioId ?? state.target?.audioRef;
       if (
         commandValue.type === 'audio' &&
@@ -297,6 +315,9 @@ export function createLocalPlayback(
           (a) => a.audioRef === previous.target?.audioRef,
         );
         onPreparation?.('probing');
+        // Returning to the same file must not reactivate an earlier player.
+        const probe = { fileRef };
+        activeProbe = probe;
         const probed = await command({ action: 'probe', fileRef }, active);
         const previousAudio =
           selected &&
@@ -320,7 +341,7 @@ export function createLocalPlayback(
           audioId: ready.target.audioRef,
           position: ready.target.positionSeconds,
           textPreference: preferences?.text,
-          execute,
+          execute: (command, context) => execute(probe, command, context),
           report: (source, positionSeconds, signal, textDelaySeconds) => {
             const result = progress
               .catch(() => {})

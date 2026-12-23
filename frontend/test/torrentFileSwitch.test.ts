@@ -101,6 +101,60 @@ test('ready file switch waits for probing and playback, uses fresh refs and rese
   });
 });
 
+test.each(['missing', 'reused'])(
+  'ignores a %s ref and matches the fresh track by description',
+  async (scenario) => {
+    const old = { ...tracks[0], trackRef: 'old-audio' };
+    const fresh = {
+      ...probe,
+      audioTracks: [
+        { ...old, trackRef: scenario === 'reused' ? old.trackRef : 'other', label: 'Other' },
+        { ...tracks[0], isDefault: false },
+      ],
+    };
+    rememberTorrentAudio({ ...old, ref: old.trackRef });
+    const sent: string[] = [];
+    globalThis.fetch = async (_url, init = {}) => {
+      if (init.method === 'PUT') return response(fresh);
+      sent.push(JSON.parse(String(init.body)).audioTrackRef);
+      return response(ready);
+    };
+    const initial = scenario === 'missing' ? fresh : { ...base, audioTracks: [old] };
+    await switchTorrentFile(
+      mapTorrentSession(initial),
+      'new-file',
+      0,
+      AbortSignal.timeout(2000),
+      undefined,
+      old.trackRef,
+    );
+    expect(sent).toEqual(['new-audio']);
+  },
+);
+
+test('does not retry a vanished audio ref after a version conflict', async () => {
+  const sent: string[] = [];
+  globalThis.fetch = async (_url, init = {}) => {
+    if (init.method !== 'POST') return response({ ...probe, version: 8, audioTracks: [] });
+    sent.push(JSON.parse(String(init.body)).audioTrackRef);
+    return Response.json(
+      { error: { code: 'TORRENT_SESSION_CHANGED', message: 'Conflict' } },
+      { status: 409 },
+    );
+  };
+  await expect(
+    switchTorrentFile(
+      mapTorrentSession(probe),
+      'new-file',
+      0,
+      AbortSignal.timeout(2000),
+      undefined,
+      'new-audio',
+    ),
+  ).rejects.toThrow('Playback audio replaced');
+  expect(sent).toEqual(['new-audio']);
+});
+
 test('a successor reconciles a lost file response instead of submitting its stale version again', async () => {
   const versions: number[] = [];
   let gets = 0;

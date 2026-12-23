@@ -14,6 +14,7 @@ export async function switchTorrentFile(
   position: number,
   caller: AbortSignal,
   onProgress?: (state: TorrentSessionState) => void,
+  audioTrackRef?: string,
 ): Promise<TorrentSession> {
   const signal = AbortSignal.any([caller, torrentAccountSignal(), AbortSignal.timeout(110_000)]);
   let current = initial;
@@ -27,7 +28,12 @@ export async function switchTorrentFile(
       current.selectedFileRef === fileRef &&
       ['awaiting_playback', 'ready'].includes(current.state)
     ) {
-      const audio = preferredTorrentAudio(current.audioTracks);
+      // A new probe can reuse refs for entirely different tracks.
+      const exact =
+        current === initial
+          ? current.audioTracks.find((track) => track.ref === audioTrackRef)
+          : undefined;
+      const audio = exact ?? preferredTorrentAudio(current.audioTracks);
       const duration = current.playback?.durationSeconds;
       return replaceTorrentPlayback(
         current,

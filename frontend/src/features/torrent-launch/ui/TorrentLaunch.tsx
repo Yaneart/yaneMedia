@@ -19,6 +19,7 @@ import {
   rememberTorrentAudio,
   switchTorrentFile,
   stopTorrentSession,
+  torrentAccountSignal,
   torrentSessionQueryOptions,
   torrentSessionQueryKeys,
   TorrentRequestError,
@@ -185,7 +186,13 @@ export function TorrentLaunch({
   const [file, setFile] = useState<File | null>(null);
   const [session, setSession] = useState<TorrentSession | null>(null);
   const [selectedCandidateRef, setSelectedCandidateRef] = useState<string | null>(null);
-  const [audioRef, setAudioRef] = useState<string | null>(null);
+  const [audioChoice, setAudioChoice] = useState<{
+    scope: AbortSignal;
+    sessionId: string;
+    fileRef: string | null;
+    version: number;
+    ref: string;
+  } | null>(null);
   const [pending, setPending] = useState<false | 'admission' | 'playback'>(false);
   const [inputError, setInputError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -210,8 +217,17 @@ export function TorrentLaunch({
     enabled: authState.status === 'authenticated' && !!session,
   });
   const currentSession = session ? (sessionQuery.data ?? session) : null;
+  const chosenAudio =
+    audioChoice &&
+    !audioChoice.scope.aborted &&
+    audioChoice.sessionId === currentSession?.id &&
+    audioChoice.fileRef === currentSession.selectedFileRef &&
+    audioChoice.version === currentSession.version
+      ? currentSession.audioTracks.find((track) => track.ref === audioChoice.ref)
+      : undefined;
+  if (audioChoice && !chosenAudio) setAudioChoice(null);
   const selectedAudio =
-    currentSession?.audioTracks.find((track) => track.ref === audioRef) ??
+    chosenAudio ??
     currentSession?.audioTracks.find(
       (track) => track.ref === currentSession.playback?.selectedAudioTrackRef,
     ) ??
@@ -274,6 +290,7 @@ export function TorrentLaunch({
     if (previousAccountRef.current === accountKey) return;
     previousAccountRef.current = accountKey;
     requestRef.current?.abort();
+    setAudioChoice(null);
     setSession(null);
     setSelectedCandidateRef(null);
     onSessionChange(null);
@@ -464,6 +481,7 @@ export function TorrentLaunch({
     const controller = new AbortController();
     requestRef.current = controller;
     playbackRequestRef.current = controller;
+    const scope = torrentAccountSignal();
     setPending('playback');
     setError(null);
     try {
@@ -471,6 +489,7 @@ export function TorrentLaunch({
         queryKey: torrentSessionQueryKeys.session(accountKey, currentSession.id),
       });
       controller.signal.throwIfAborted();
+      scope.throwIfAborted();
       if (selectedAudio) rememberTorrentAudio(selectedAudio);
       const updated = await switchTorrentFile(
         currentSession,
@@ -478,6 +497,7 @@ export function TorrentLaunch({
         startPositionSeconds,
         controller.signal,
         onPreparationChange,
+        selectedAudio?.ref,
       );
       if (controller.signal.aborted) return;
       await queryClient.cancelQueries({
@@ -593,7 +613,18 @@ export function TorrentLaunch({
                       value={selectedAudio?.ref ?? ''}
                       disabled={!!pending}
                       onChange={(event) => {
-                        setAudioRef(event.target.value);
+                        const track = currentSession.audioTracks.find(
+                          (item) => item.ref === event.target.value,
+                        );
+                        if (!track) return;
+                        rememberTorrentAudio(track);
+                        setAudioChoice({
+                          scope: torrentAccountSignal(),
+                          sessionId: currentSession.id,
+                          fileRef: currentSession.selectedFileRef,
+                          version: currentSession.version,
+                          ref: track.ref,
+                        });
                       }}
                       className="block w-full rounded-control border border-border bg-surface px-3 py-2"
                     >

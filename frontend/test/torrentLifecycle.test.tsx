@@ -552,35 +552,40 @@ describe('torrent user lifecycle', () => {
     view.unmount();
   });
 
-  test('chooses a probed audio track before starting playback', async () => {
-    session = {
-      ...session,
-      state: 'awaiting_playback',
-      selectedFileRef: fileRef,
-      audioTracks: [
-        {
-          trackRef: 'track-main',
-          label: 'Original',
-          language: 'eng',
-          channels: 2,
-          isDefault: true,
-        },
-        { trackRef: 'track-dub', label: 'Dub', language: 'rus', channels: 2, isDefault: false },
-      ],
-    };
-    const view = mount();
-    openTorrent();
-    const select = await screen.findByRole('combobox', { name: 'Аудиодорожка торрента' });
-    expect(calls.some(({ path }) => path.endsWith('/playback'))).toBe(false);
-    fireEvent.change(select, { target: { value: 'track-dub' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(view.ready).toHaveBeenCalledTimes(1));
-    expect(calls.find(({ path }) => path.endsWith('/playback'))?.body).toMatchObject({
-      audioTrackRef: 'track-dub',
-      startPositionSeconds: 42,
-    });
-    expect(view.ready.mock.calls[0]?.[0].playback.selectedAudioTrackRef).toBe('track-dub');
-  });
+  test.each([false, true])(
+    'launches the exact duplicate audio track unless account resets (%s)',
+    async (reset) => {
+      session = {
+        ...session,
+        state: 'awaiting_playback',
+        selectedFileRef: fileRef,
+        audioTracks: [
+          {
+            trackRef: 'track-main',
+            label: 'Dub',
+            language: 'rus',
+            channels: 2,
+            isDefault: true,
+          },
+          { trackRef: 'track-dub', label: 'Dub', language: 'rus', channels: 6, isDefault: false },
+        ],
+      };
+      const view = mount();
+      openTorrent();
+      const select = await screen.findByRole('combobox', { name: 'Аудиодорожка торрента' });
+      expect(calls.some(({ path }) => path.endsWith('/playback'))).toBe(false);
+      fireEvent.change(select, { target: { value: 'track-dub' } });
+      if (reset) resetTorrentClientScope();
+      const expected = reset ? 'track-main' : 'track-dub';
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(view.ready).toHaveBeenCalledTimes(1));
+      expect(calls.find(({ path }) => path.endsWith('/playback'))?.body).toMatchObject({
+        audioTrackRef: expected,
+        startPositionSeconds: 42,
+      });
+      expect(view.ready.mock.calls[0]?.[0].playback.selectedAudioTrackRef).toBe(expected);
+    },
+  );
 
   test('autoplays selections, retains the list and waits for Stop before replacing playback', async () => {
     discoveryMode = true;
