@@ -48,8 +48,10 @@ describe('protected social access', () => {
     const limited = describeSocialAccessError(new ApiClientError('', 429, 'RATE_LIMITED', 61_000));
     expect(limited.kind).toBe('rate-limit');
     expect(limited.message).toContain('2 мин.');
-    expect(
-      describeSocialAccessError(new ApiClientError('', 503, 'UPSTREAM_UNAVAILABLE')).kind,
-    ).toBe('temporary');
+    for (const status of [502, 503]) {
+      expect(
+        describeSocialAccessError(new ApiClientError('', status, 'UPSTREAM_UNAVAILABLE')).kind,
+      ).toBe('temporary');
+    }
   });
 });

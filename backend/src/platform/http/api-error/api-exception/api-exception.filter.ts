@@ -12,6 +12,7 @@ const STATUS_CODES = new Map<number, string>([
   [HttpStatus.PAYLOAD_TOO_LARGE, 'PAYLOAD_TOO_LARGE'],
   [HttpStatus.UNSUPPORTED_MEDIA_TYPE, 'UNSUPPORTED_MEDIA_TYPE'],
   [HttpStatus.TOO_MANY_REQUESTS, 'RATE_LIMITED'],
+  [HttpStatus.BAD_GATEWAY, 'UPSTREAM_UNAVAILABLE'],
   [HttpStatus.SERVICE_UNAVAILABLE, 'UPSTREAM_UNAVAILABLE'],
 ]);
 
@@ -37,19 +38,20 @@ export class ApiExceptionFilter implements ExceptionFilter {
     const body: ApiErrorResponse = {
       error: domainError ?? {
         code: STATUS_CODES.get(status) ?? 'INTERNAL_ERROR',
-        message:
-          exception instanceof HttpException
-            ? exception.message
-            : parserStatus === HttpStatus.PAYLOAD_TOO_LARGE
-              ? 'Payload too large'
-              : parserStatus === HttpStatus.BAD_REQUEST
-                ? 'Invalid request body'
-                : 'Internal server error',
+        message: getDefaultMessage(status, exception),
       },
     };
 
     response.status(status).json(body);
   }
+}
+
+function getDefaultMessage(status: HttpStatus, exception: unknown): string {
+  if (status === HttpStatus.NOT_FOUND) return 'Not Found';
+  if (exception instanceof HttpException) return exception.message;
+  if (status === HttpStatus.PAYLOAD_TOO_LARGE) return 'Payload too large';
+  if (status === HttpStatus.BAD_REQUEST) return 'Invalid request body';
+  return 'Internal server error';
 }
 
 function getBodyParserStatus(exception: unknown): number | undefined {

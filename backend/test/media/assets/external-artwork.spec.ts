@@ -1,7 +1,11 @@
-import { BadGatewayException, NotFoundException } from '@nestjs/common';
+import { BadGatewayException, type INestApplication, NotFoundException } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
 import sharp from 'sharp';
+import { ExternalArtworkController } from '../../../src/media/assets/external-artwork.controller';
 import { ExternalArtworkService } from '../../../src/media/assets/external-artwork.service';
 import type { MediaEgress } from '../../../src/media/media-egress';
+import { ApiExceptionFilter } from '../../../src/platform/http/api-error/api-exception/api-exception.filter';
+import type { AppLogger } from '../../../src/platform/logging/app-logger';
 
 const poster = 'https://image.tmdb.org/t/p/w500/poster.jpg';
 const signal = new AbortController().signal;
@@ -13,6 +17,46 @@ function fixture(enabled = true) {
     fetch,
   };
 }
+
+describe('artwork HTTP errors', () => {
+  const { artwork, fetch: fetchImage } = fixture();
+  let app: INestApplication;
+  let url: string;
+
+  beforeAll(async () => {
+    const module = await Test.createTestingModule({
+      controllers: [ExternalArtworkController],
+      providers: [{ provide: ExternalArtworkService, useValue: artwork }],
+    }).compile();
+    app = module.createNestApplication();
+    app.useGlobalFilters(
+      new ApiExceptionFilter({ logUnexpectedError: jest.fn() } as unknown as AppLogger),
+    );
+    await app.listen(0, '127.0.0.1');
+    url = `${await app.getUrl()}/media/artwork`;
+  });
+
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  it('omits the path and query from the default Nest 404', async () => {
+    const response = await fetch(`${url}/private-path?url=private-query`);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({
+      error: { code: 'RESOURCE_NOT_FOUND', message: 'Not Found' },
+    });
+  });
+
+  it('reports an unavailable image provider as a public 502', async () => {
+    fetchImage.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    const response = await fetch(`${url}/external?url=${encodeURIComponent(poster)}`);
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({
+      error: { code: 'UPSTREAM_UNAVAILABLE', message: 'External artwork unavailable' },
+    });
+  });
+});
 
 it('rewrites allowed external artwork and preserves local artwork', () => {
   const { artwork } = fixture();
