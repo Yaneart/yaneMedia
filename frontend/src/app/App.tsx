@@ -3,7 +3,7 @@ import { PlaybackSessionProvider } from '@/features/playback-session';
 import { FavoriteProvider } from '@/features/favorite';
 import { OpeningHistoryProvider } from '@/features/opening-history';
 import { ThemeProvider } from '@/features/theme';
-import { UserMediaCanonicalization } from '@/features/user-media-canonicalization';
+import { UserMediaCanonicalization } from './UserMediaCanonicalization';
 import { AuthProvider } from '@/app/providers/AuthProvider';
 import { RouterProvider } from 'react-router/dom';
 import { router } from './router/router';

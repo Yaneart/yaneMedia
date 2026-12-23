@@ -45,7 +45,7 @@ import {
 } from '@/entities/torrent-session';
 import { FavoriteButton, useFavorites } from '@/features/favorite';
 import { usePlaybackSession, usePlayerPreferences } from '@/features/playback-session';
-import { MediaCommunity } from '@/features/media-community';
+import { MediaCommunity } from './MediaCommunity';
 import { UserRating } from '@/features/user-rating';
 import { SeasonSelector } from '@/features/season-selection';
 import {

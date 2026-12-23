@@ -49,7 +49,7 @@ mock.module('@/features/favorite', () => ({
     canUpdateFavorites: false,
   }),
 }));
-mock.module('@/features/media-community', () => ({ MediaCommunity: () => null }));
+mock.module('@/pages/media/ui/MediaCommunity', () => ({ MediaCommunity: () => null }));
 mock.module('@/features/user-rating', () => ({ UserRating: () => null }));
 mock.module('@/widgets/media-info', () => ({
   MediaInfo: () => null,

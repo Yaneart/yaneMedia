@@ -4,8 +4,7 @@ import { isCanonicalMediaRef, isMediaRef } from '../src/entities/media/model/med
 
 mock.module('@/entities/media', () => ({ isCanonicalMediaRef, isMediaRef }));
 
-const { collectLegacyUserMediaLocators } =
-  await import('../src/features/user-media-canonicalization/model/userMediaLocators');
+const { collectLegacyUserMediaLocators } = await import('../src/app/userMediaLocators');
 
 describe('user media locator collection', () => {
   test('collects each valid legacy locator once and skips canonical works', () => {
