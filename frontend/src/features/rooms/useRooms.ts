@@ -1,6 +1,7 @@
 import { createMediaPath } from '@/shared/routing/routes';
 import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
 import { apiRequest } from '@/shared/api';
 
@@ -120,13 +121,50 @@ export function useRooms() {
   });
 }
 
-export function postRoom<T = void>(path: string, body: object = {}) {
+export function postRoom<T = void>(path: string, body: object = {}, signal?: AbortSignal) {
   return apiRequest<T>('/rooms' + path, {
     method: 'POST',
+    signal,
     credentials: 'include',
     headers: { 'X-YaneMedia-CSRF': '1', 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
+}
+
+export function useRoomRenewal(room?: Pick<Room, 'id' | 'owner'>) {
+  const id = room?.owner ? room.id : undefined;
+  const [, accountKey] = useRoomsKey();
+  const client = useQueryClient();
+  useEffect(() => {
+    if (!id || !accountKey) return;
+    let stopped = false;
+    let pending: AbortController | undefined;
+    let timeout: number | undefined;
+
+    async function renew() {
+      if (stopped || pending) return;
+      const controller = new AbortController();
+      pending = controller;
+      timeout = window.setTimeout(() => controller.abort(), 10_000);
+      try {
+        await postRoom('/' + id + '/reconnect', {}, controller.signal);
+      } catch {
+        if (!stopped) void client.invalidateQueries({ queryKey: ['account', accountKey, 'rooms'] });
+      } finally {
+        window.clearTimeout(timeout);
+        pending = undefined;
+      }
+    }
+
+    void renew();
+    const timer = window.setInterval(renew, 20_000);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      window.clearTimeout(timeout);
+      pending?.abort();
+    };
+  }, [id, accountKey, client]);
 }
 
 export function useRoomAction() {

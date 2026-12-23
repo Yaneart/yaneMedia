@@ -1,6 +1,6 @@
 import { useParams, useSearchParams } from 'react-router';
 import { useViewerStatus } from '@/features/rooms/useViewerStatus';
-import { postRoom, useRooms } from '@/features/rooms/useRooms';
+import { postRoom, useRoomRenewal, useRooms } from '@/features/rooms/useRooms';
 import {
   aniBinding,
   torrentBinding,
@@ -1286,6 +1286,7 @@ export function MediaView({
   const room = requestedRoom
     ? rooms?.find((r) => r.code === requestedRoom || r.id === requestedRoom)
     : (rooms?.find((r) => r.owner) ?? rooms?.[0]);
+  useRoomRenewal(room);
   const [adActive, setAdActive] = useState(false);
   const [syncMessage, setSyncMessage] = useState('');
   const roomFile = room?.binding?.startsWith('torrent:') ? room.binding : undefined;

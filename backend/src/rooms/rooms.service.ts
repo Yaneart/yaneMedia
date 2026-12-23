@@ -16,7 +16,7 @@ import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { CreateRoomDto, type PlaybackDto, type StatusDto, type WaitingDto } from './rooms.dto';
 
-const ownerTimeout = 60_000;
+const ownerTimeout = 180_000;
 const inviteLifetime = 10 * 60_000;
 type WatchRequest = {
   id: string;

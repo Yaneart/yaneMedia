@@ -1,6 +1,6 @@
 import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import { RoomLink } from '@/features/rooms/RoomInvites';
-import { useRooms, postRoom } from '@/features/rooms/useRooms';
+import { useRooms } from '@/features/rooms/useRooms';
 import { Outlet, useLocation } from 'react-router';
 import { routePaths } from '@/shared/routing/routes';
 import {
@@ -20,7 +20,7 @@ import type { MediaType } from '@/entities/media';
 import { Button, Feedback, mainContentId } from '@/shared';
 import { useFavorites } from '@/features/favorite';
 import { claimIntentPrefetch } from '@/shared/lib/intentPrefetch';
-import { type MouseEvent, useEffect, useRef, useState } from 'react';
+import { type MouseEvent, useRef, useState } from 'react';
 import { CompanionDialog, useCompanionConnection } from '@/features/companion';
 import { SupportDialog, type SupportSource } from './support/SupportDialog';
 import { SupportCard } from './support/SupportCard';
@@ -82,18 +82,6 @@ export function AppShell() {
     target,
   );
   const rooms = useRooms();
-  const ownedRoom = rooms.data?.rooms.find((room) => room.owner)?.id;
-  useEffect(() => {
-    if (!ownedRoom) return;
-    const renew = () => {
-      void postRoom('/' + ownedRoom + '/reconnect').catch(() =>
-        queryClient.invalidateQueries({ queryKey: ['account', accountKey, 'rooms'] }),
-      );
-    };
-    renew();
-    const timer = window.setInterval(renew, 20000);
-    return () => window.clearInterval(timer);
-  }, [ownedRoom, accountKey, queryClient]);
   const requests = rooms.data?.requests ?? [];
   const invitations = rooms.data?.invitations ?? [];
   const unreadFriends = friends.data?.items.filter((item) => !item.read) ?? [];

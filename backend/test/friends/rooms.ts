@@ -442,11 +442,11 @@ export function roomTests(
     const now = jest.spyOn(Date, 'now').mockReturnValue(start);
     await create();
     await post(b, 'join', await invite(b));
-    now.mockReturnValue(start + 59000);
+    now.mockReturnValue(start + 179_999);
     await post(a, 'reconnect');
-    now.mockReturnValue(start + 118000);
+    now.mockReturnValue(start + 359_998);
     await post(b, 'reconnect');
-    now.mockReturnValue(start + 119000);
+    now.mockReturnValue(start + 359_999);
     await post(a, 'reconnect', {}, 404);
     expect((await request(b, room)).status).toBe(404);
   });
