@@ -1,25 +1,10 @@
-import type { ReviewAuthor, ReviewAuthorDto } from '@/entities/review';
+import { mapReviewAuthor } from '@/entities/review';
 import { apiRequest, createCursorSearch } from '@/shared/api';
-import { API_BASE_URL } from '@/shared/api/apiConfig';
 import type { MediaComment, MediaCommentPage } from '../model/mediaComment';
 import type { MediaCommentDto, MediaCommentPageDto } from './mediaCommentDto';
 
-function mapAuthor(author: ReviewAuthorDto): ReviewAuthor {
-  if (author.state === 'deleted') return author;
-  const avatarUrl = author.user.avatarUrl;
-  return {
-    ...author,
-    user: {
-      ...author.user,
-      avatarUrl: avatarUrl?.startsWith('/')
-        ? new URL(avatarUrl, API_BASE_URL).toString()
-        : avatarUrl,
-    },
-  };
-}
-
 function mapComment(dto: MediaCommentDto): MediaComment {
-  return { ...dto, author: mapAuthor(dto.author) };
+  return { ...dto, author: mapReviewAuthor(dto.author) };
 }
 
 export async function getMediaComments(

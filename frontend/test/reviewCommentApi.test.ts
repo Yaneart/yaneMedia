@@ -4,8 +4,13 @@ let responseData: unknown;
 const apiRequest = mock(async () => responseData);
 const createCursorSearch = mock(() => 'limit=20');
 
-mock.module('@/shared/api', () => ({ apiRequest, createCursorSearch }));
-mock.module('@/shared/api/apiConfig', () => ({ API_BASE_URL: 'http://localhost:3000/api/v1' }));
+const sharedApi = await import('../src/shared/api/index');
+mock.module('@/shared/api', () => ({ ...sharedApi, apiRequest, createCursorSearch }));
+const apiConfig = await import('../src/shared/api/apiConfig');
+mock.module('@/shared/api/apiConfig', () => ({
+  ...apiConfig,
+  API_BASE_URL: 'http://localhost:3000/api/v1',
+}));
 
 const { createReviewComment, deleteReviewComment, getReviewComments, updateReviewComment } =
   await import('../src/entities/review-comment/api/reviewCommentApi');
@@ -15,7 +20,7 @@ const commentId = 'comment_00000000-0000-4000-8000-000000000001';
 const comment = {
   commentId,
   author: {
-    state: 'active',
+    state: 'active' as const,
     user: { handle: 'reader', displayName: 'Reader', avatarUrl: '/profile-assets/avatar.webp' },
   },
   body: 'Комментарий',

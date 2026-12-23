@@ -1,17 +1,10 @@
 import type { MediaSummaryDto } from '@/entities/media';
 import type { CursorPageDto } from '@/shared/api';
+import type { ReviewAuthor } from '../model/review';
 
-export type ActiveReviewAuthorDto = {
-  state: 'active';
-  user: { handle: string; displayName: string; avatarUrl: string | null; isAdmin?: boolean };
-};
-
-export type DeletedReviewAuthorDto = {
-  state: 'deleted';
-  label: string;
-};
-
-export type ReviewAuthorDto = ActiveReviewAuthorDto | DeletedReviewAuthorDto;
+export type ReviewAuthorDto = ReviewAuthor;
+export type ActiveReviewAuthorDto = Extract<ReviewAuthorDto, { state: 'active' }>;
+export type DeletedReviewAuthorDto = Extract<ReviewAuthorDto, { state: 'deleted' }>;
 
 export type ReviewViewerActionsDto = {
   canEdit: boolean;

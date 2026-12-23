@@ -1,10 +1,8 @@
 import { mapMediaSummary, type MediaLocator } from '@/entities/media';
 import { apiRequest, createCursorSearch, mapCursorPage } from '@/shared/api';
-import { API_BASE_URL } from '@/shared/api/apiConfig';
 import type {
   OwnReviewDetail,
   OwnReviewPage,
-  ReviewAuthor,
   ReviewDetail,
   ReviewPage,
   ReviewSort,
@@ -12,36 +10,22 @@ import type {
   ReviewDraft,
   UpdateReviewDraft,
 } from '../model/review';
+import { mapReviewAuthor } from './mapReviewAuthor';
 import type {
   OwnReviewDetailDto,
   OwnReviewPageDto,
   OwnReviewResponseDto,
-  ReviewAuthorDto,
   ReviewDetailDto,
   ReviewPageDto,
   ReviewSummaryDto,
 } from './reviewDto';
 
-function mapAuthor(author: ReviewAuthorDto): ReviewAuthor {
-  if (author.state === 'deleted') return author;
-  const avatarUrl = author.user.avatarUrl;
-  return {
-    ...author,
-    user: {
-      ...author.user,
-      avatarUrl: avatarUrl?.startsWith('/')
-        ? new URL(avatarUrl, API_BASE_URL).toString()
-        : avatarUrl,
-    },
-  };
-}
-
 function mapReviewSummary(dto: ReviewSummaryDto): ReviewSummary {
-  return { ...dto, media: mapMediaSummary(dto.media), author: mapAuthor(dto.author) };
+  return { ...dto, media: mapMediaSummary(dto.media), author: mapReviewAuthor(dto.author) };
 }
 
 function mapReviewDetail(dto: ReviewDetailDto): ReviewDetail {
-  return { ...dto, media: mapMediaSummary(dto.media), author: mapAuthor(dto.author) };
+  return { ...dto, media: mapMediaSummary(dto.media), author: mapReviewAuthor(dto.author) };
 }
 
 export async function getReview(reviewId: string, signal?: AbortSignal): Promise<ReviewDetail> {
@@ -109,7 +93,7 @@ export async function getOwnReview(
     `/profile/reviews/${encodeURIComponent(reviewId)}`,
     { credentials: 'include', headers: { 'X-YaneMedia-CSRF': '1' }, signal },
   );
-  return { ...dto, media: mapMediaSummary(dto.media), author: mapAuthor(dto.author) };
+  return { ...dto, media: mapMediaSummary(dto.media), author: mapReviewAuthor(dto.author) };
 }
 
 export async function getOwnReviewForMedia(
@@ -121,7 +105,7 @@ export async function getOwnReviewForMedia(
     { credentials: 'include', headers: { 'X-YaneMedia-CSRF': '1' }, signal },
   );
   return review
-    ? { ...review, media: mapMediaSummary(review.media), author: mapAuthor(review.author) }
+    ? { ...review, media: mapMediaSummary(review.media), author: mapReviewAuthor(review.author) }
     : null;
 }
 

@@ -1,3 +1,4 @@
+export { mapReviewAuthor } from './api/mapReviewAuthor';
 export {
   getMediaReviews,
   getOwnReview,
