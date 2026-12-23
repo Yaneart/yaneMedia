@@ -2,6 +2,11 @@ import type { MediaSummary } from '@/entities/media';
 import type { CursorPage } from '@/shared/api';
 import type { SponsorFrame } from './sponsorship';
 
+export function getProfileInitial(displayName: string, handle: string): string {
+  const source = displayName.trim() || handle.trim();
+  return Array.from(source)[0]?.toLocaleUpperCase('ru-RU') ?? '?';
+}
+
 export type ProfileVisibility = {
   ratings: boolean;
   favorites: boolean;

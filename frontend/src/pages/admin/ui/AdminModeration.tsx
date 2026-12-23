@@ -3,13 +3,13 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { createPublicProfilePath, createReviewPath, routePaths } from '@/shared/routing/routes';
-import { moderateContent } from '@/entities/moderation';
+import { moderateContent, type AdminReport } from '@/entities/moderation';
 import {
   decideAdminReport,
   getAdminReports,
   getHiddenPublications,
 } from '@/entities/moderation/api/moderationWorkspaceApi';
-import type { AdminReport, ModerationPreview } from '@/entities/moderation/model/moderation';
+import type { ModerationPreview } from '@/entities/moderation/model/moderation';
 import {
   formatModerationDate,
   reportReasonLabels,

@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
+import { getProfileInitial } from '../src/entities/profile';
 import {
   getProfileCountHint,
-  getProfileInitial,
   isGeneratedProfileHandle,
 } from '../src/pages/profile/model/profilePresentation';
 

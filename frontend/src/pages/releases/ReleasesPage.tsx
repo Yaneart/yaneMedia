@@ -1,7 +1,6 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
-import { mapMediaSummary, MediaCard, type MediaType } from '@/entities/media';
-import type { MediaSummaryDto } from '@/entities/media/api/mediaSummaryDto';
+import { mapMediaSummary, MediaCard, type MediaSummaryDto, type MediaType } from '@/entities/media';
 import { useFavorites } from '@/features/favorite';
 import { apiRequest } from '@/shared/api/apiClient';
 import {

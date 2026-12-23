@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   normalizeModerationDecision,
   validateModerationDecision,
-} from '../src/features/content-moderation/model/contentModeration';
+} from '../src/features/content-moderation';
 import {
   normalizeReportNote,
   validateReportNote,

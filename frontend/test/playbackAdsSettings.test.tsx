@@ -5,7 +5,10 @@ GlobalRegistrator.register({ url: 'http://localhost:5173' });
 const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import('@testing-library/react');
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
-const { PlaybackAdsSettings } = await import('../src/pages/profile/ui/PlaybackAdsSettings');
+const { PlaybackAdsSettings } = await import('../src/pages/admin/ui/PlaybackAdsSettings');
+const { MemoryRouter } = await import('react-router');
+const { AuthContext } = await import('../src/entities/auth/model/authContext');
+const { AdminPage } = await import('../src/pages/admin/ui/AdminPage');
 const originalFetch = globalThis.fetch;
 const client = new QueryClient();
 
@@ -66,12 +69,27 @@ test('an administrator can order the MP4 clips, switch modes, and save timing', 
   });
   globalThis.fetch = fetchSettings as unknown as typeof fetch;
 
-  render(
-    <QueryClientProvider client={client}>
-      <PlaybackAdsSettings accountKey="admin@example.com" />
-    </QueryClientProvider>,
+  const page = (state: import('../src/entities/auth/model/authContext').AuthState) => (
+    <MemoryRouter initialEntries={['/admin?tab=ads']}>
+      <QueryClientProvider client={client}>
+        <AuthContext
+          value={{ state, setAuthenticated: mock(), setGuest: mock(), refresh: async () => {} }}
+        >
+          <AdminPage />
+        </AuthContext>
+      </QueryClientProvider>
+    </MemoryRouter>
   );
-
+  const user = { email: 'admin@example.com', displayName: 'Admin', createdAt: '2026-01-01' };
+  const view = render(page({ status: 'loading', user: null }));
+  expect(screen.getByLabelText('Загружаем настройки рекламы')).toBeTruthy();
+  view.rerender(page({ status: 'guest', user: null }));
+  expect(screen.getByText('Войдите, чтобы открыть админку.')).toBeTruthy();
+  view.rerender(page({ status: 'authenticated', user }));
+  expect(screen.getByText('Доступ к админке есть только у администраторов.')).toBeTruthy();
+  expect(fetchSettings).not.toHaveBeenCalled();
+  view.rerender(page({ status: 'authenticated', user: { ...user, canManagePlaybackAds: true } }));
+  expect(screen.getByLabelText('Загружаем настройки рекламы')).toBeTruthy();
   await screen.findByLabelText('Ролик 1 · MP4');
   const report = within(await screen.findByRole('table', { name: 'Статистика роликов' }));
   const midroll = within(report.getByRole('cell', { name: 'Мидролл' }).closest('tr')!);

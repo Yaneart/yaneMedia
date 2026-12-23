@@ -3,7 +3,7 @@ import { useId, useRef, useState, type ReactNode } from 'react';
 import {
   normalizeModerationDecision,
   validateModerationDecision,
-} from '@/features/content-moderation/model/contentModeration';
+} from '@/features/content-moderation';
 import { ConfirmDialog } from '@/shared';
 import { ApiClientError } from '@/shared/api';
 

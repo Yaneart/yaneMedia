@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { updateAvatarFrame } from '@/entities/profile/api/profileApi';
-import type { PrivateProfile } from '@/entities/profile';
+import { getProfileInitial, type PrivateProfile } from '@/entities/profile';
 import { sponsorFrames, type SponsorFrame } from '@/entities/profile/model/sponsorship';
 import { AvatarFrame, AvatarImage } from '@/entities/profile/ui/AvatarFrame';
 import { SponsorBadge } from '@/entities/profile/ui/SponsorBadge';
@@ -9,7 +9,6 @@ import { invalidateAfterSocialMutation, socialQueryKeys } from '@/features/socia
 import { ApiClientError } from '@/shared/api';
 import { Button, Feedback, IconButton, Popover } from '@/shared';
 import { CheckIcon, CloseIcon } from '@/shared/ui/Icons';
-import { getProfileInitial } from '../model/profilePresentation';
 
 const frameOptions = Object.keys(sponsorFrames) as SponsorFrame[];
 const dateFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeStyle: 'short' });

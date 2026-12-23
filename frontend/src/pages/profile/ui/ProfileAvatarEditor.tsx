@@ -2,7 +2,12 @@ import PencilIcon from '@mingcute/react/core-regular/pencil-2';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react';
 
-import { deleteProfileAvatar, updateProfileAvatar, type PrivateProfile } from '@/entities/profile';
+import {
+  deleteProfileAvatar,
+  getProfileInitial,
+  updateProfileAvatar,
+  type PrivateProfile,
+} from '@/entities/profile';
 import { AvatarFrame } from '@/entities/profile/ui/AvatarFrame';
 import {
   invalidateAfterSocialMutation,
@@ -13,7 +18,6 @@ import { ApiClientError } from '@/shared/api';
 import { CloseIcon } from '@/shared/ui/Icons';
 import { useAuth } from '@/entities/auth';
 import { PROFILE_AVATAR_ACCEPT, validateProfileAvatar } from '../model/profileAvatar';
-import { getProfileInitial } from '../model/profilePresentation';
 
 type AvatarFeedback = { tone: 'error' | 'success'; text: string };
 

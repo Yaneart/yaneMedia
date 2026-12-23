@@ -4,13 +4,11 @@ import BookmarksIcon from '@mingcute/react/core-regular/bookmarks';
 import { ArrowRightIcon } from '@/shared/ui/Icons';
 import { WatchlistSearch } from './WatchlistSearch';
 import type { PrivateProfile } from '@/entities/profile';
-import { ResponsiveMediaPoster } from '@/entities/media/ui/ResponsiveMediaPoster';
 import { VirtualGrid } from '@/shared/ui/VirtualGrid';
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { MediaBackdropArtwork } from '@/entities/media/ui/MediaBackdropArtwork';
-import type { MediaSummary } from '@/entities/media';
+import { MediaBackdropArtwork, ResponsiveMediaPoster, type MediaSummary } from '@/entities/media';
 import { useFriendsKey, type Person } from '@/features/friends/useFriends';
 import {
   MoviesIcon,

@@ -13,7 +13,7 @@ import {
   ShieldIcon,
 } from '@/shared';
 import { LeftIcon } from '@/shared/ui/Icons';
-import { PlaybackAdsSettings } from '@/pages/profile/ui/PlaybackAdsSettings';
+import { PlaybackAdsSettings } from './PlaybackAdsSettings';
 import { AdminModeration } from './AdminModeration';
 import { AdminUsers } from './AdminUsers';
 import { AdminProfileChangeRequests } from './AdminProfileChangeRequests';

@@ -8,7 +8,7 @@ import {
 import type { ProfileIdentityField } from '@/entities/moderation/model/moderation';
 import { profileFieldLabels } from '@/entities/moderation/model/moderationPresentation';
 import type { PrivateProfile } from '@/entities/profile';
-import { normalizeModerationDecision } from '@/features/content-moderation/model/contentModeration';
+import { normalizeModerationDecision } from '@/features/content-moderation';
 import { Button, ConfirmDialog, Feedback, Input } from '@/shared';
 import { ApiClientError } from '@/shared/api';
 import {

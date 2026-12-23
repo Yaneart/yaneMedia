@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate, useSearchParams, useMatch } from 'react
 
 import { createPublicProfilePath, routePaths } from '@/shared/routing/routes';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
-import type { PrivateProfile } from '@/entities/profile';
+import { getProfileInitial, type PrivateProfile } from '@/entities/profile';
 import { ProfileHeader } from '@/entities/profile/ui/ProfileHeader';
 import { useFriends } from '@/features/friends/useFriends';
 import { FriendsPanel } from './FriendsPanel';
@@ -32,11 +32,7 @@ import {
   AccountSurface,
   type IconProps,
 } from '@/shared';
-import {
-  getProfileCountHint,
-  getProfileInitial,
-  isGeneratedProfileHandle,
-} from '../model/profilePresentation';
+import { getProfileCountHint, isGeneratedProfileHandle } from '../model/profilePresentation';
 import { ModerationInbox } from './ModerationInbox';
 import { ProfileAvatarEditor } from './ProfileAvatarEditor';
 import { ProfileEditForm } from './ProfileEditForm';

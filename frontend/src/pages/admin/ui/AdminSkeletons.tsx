@@ -1,6 +1,6 @@
 import { useSearchParams } from 'react-router';
 import { Skeleton } from '@/shared';
-import { PlaybackAdsFormSkeleton } from '@/pages/profile/ui/PlaybackAdsSkeletons';
+import { PlaybackAdsFormSkeleton } from './PlaybackAdsSkeletons';
 import {
   adminTabs,
   getAdminTab,

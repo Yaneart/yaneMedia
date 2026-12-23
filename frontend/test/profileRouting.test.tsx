@@ -23,7 +23,12 @@ mock.module('../src/entities/auth', () => ({
   getAuthAccountKey: () => 'viewer',
 }));
 mock.module('../src/entities/profile/ui/ProfileHeader', () => ({
-  ProfileHeader: ({ actions }: { actions: ReactNode }) => actions,
+  ProfileHeader: ({ actions, initial }: { actions: ReactNode; initial: string }) => (
+    <>
+      <span>{initial}</span>
+      {actions}
+    </>
+  ),
 }));
 const friends = await import('../src/features/friends/useFriends');
 mock.module('../src/features/friends/useFriends', () => ({
@@ -67,6 +72,7 @@ test('profile link preloads on focus and pointer entry and supports direct publi
     </QueryClientProvider>,
   );
   const link = await screen.findByRole('link', { name: /Как видят другие/ });
+  expect(screen.getByText('V')).toBeTruthy();
   expect(preload).not.toHaveBeenCalled();
   fireEvent.focus(link);
   expect(preload).toHaveBeenCalledTimes(1);
@@ -76,6 +82,7 @@ test('profile link preloads on focus and pointer entry and supports direct publi
   fireEvent.click(link);
   const edit = await screen.findByRole('link', { name: /Редактировать/ });
   expect(router.state.location.pathname).toBe('/u/viewer');
+  expect(screen.getByText('V')).toBeTruthy();
   expect(edit.getAttribute('href')).toBe('/profile?edit=profile');
   await act(() => router.navigate(-1));
   expect(await screen.findByRole('link', { name: /Как видят другие/ })).toBeTruthy();
