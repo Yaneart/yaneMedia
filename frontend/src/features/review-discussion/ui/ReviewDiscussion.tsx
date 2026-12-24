@@ -30,9 +30,9 @@ import {
   normalizeCommentBody,
   validateCommentBody,
 } from '@/features/commenting/model/commentBody';
-import { formatCommentDate } from '@/features/commenting/model/commentDate';
+import { formatCommentDate, wasCommentEdited } from '@/features/commenting/model/commentDate';
 import { CommentAuthor } from '@/features/commenting/ui/CommentAuthor';
-import { CommentForm } from '@/features/commenting/ui/CommentForm';
+import { CommentForm, commentComposerClass } from '@/features/commenting/ui/CommentForm';
 import { ContentReportForm } from '@/features/content-report';
 import { ContentModerationForm } from '@/features/content-moderation';
 import {
@@ -54,6 +54,7 @@ import {
   InfiniteScroll,
   MoreIcon,
   ShieldIcon,
+  Skeleton,
 } from '@/shared';
 import { ApiClientError } from '@/shared/api';
 import {
@@ -61,7 +62,6 @@ import {
   mergeReviewComments,
   removeReviewComment,
   replaceReviewComment,
-  wasCommentEdited,
 } from '../model/reviewDiscussion';
 
 type DiscussionProps = { review: ReviewDetail };
@@ -510,7 +510,7 @@ export function ReviewDiscussion({ review }: DiscussionProps) {
                 setValidationError(null);
                 if (createMutation.isError) createMutation.reset();
               }}
-              className="mt-3 block w-full resize-y rounded-control border border-border bg-surface/70 px-3 py-2 text-sm leading-relaxed text-text-primary placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/20"
+              className={commentComposerClass}
             />
             {(validationError || createMutation.isError) && (
               <Feedback id={`${composerId}-error`} tone="error" className="mt-2">
@@ -578,13 +578,10 @@ export function ReviewDiscussion({ review }: DiscussionProps) {
         )}
         <div className="mt-7" aria-live="polite">
           {!viewerReady || query.isPending ? (
-            <div aria-label="Загружаем комментарии" className="space-y-3">
-              {[0, 1].map((item) => (
-                <div
-                  key={item}
-                  className="h-32 animate-pulse rounded-card bg-control motion-reduce:animate-none"
-                />
-              ))}
+            <div className="space-y-3">
+              <span className="sr-only">Загружаем комментарии</span>
+              <Skeleton radius="card" tone="control" className="h-32" />
+              <Skeleton radius="card" tone="control" className="h-32" />
             </div>
           ) : query.isError && !query.data ? (
             <Feedback

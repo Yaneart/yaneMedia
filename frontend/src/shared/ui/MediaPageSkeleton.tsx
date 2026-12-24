@@ -62,7 +62,7 @@ export function MediaPageSkeleton() {
             <Skeleton className="h-11 w-36 rounded-control" />
             <Skeleton className="h-11 w-28 rounded-control" />
           </div>
-          <Skeleton className="h-40 w-full rounded-card" />
+          <Skeleton className="h-40 w-full" />
         </div>
       </div>
     </section>

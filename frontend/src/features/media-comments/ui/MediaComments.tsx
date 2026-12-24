@@ -24,9 +24,9 @@ import {
   normalizeCommentBody,
   validateCommentBody,
 } from '@/features/commenting/model/commentBody';
-import { formatCommentDate } from '@/features/commenting/model/commentDate';
+import { formatCommentDate, wasCommentEdited } from '@/features/commenting/model/commentDate';
 import { CommentAuthor } from '@/features/commenting/ui/CommentAuthor';
-import { CommentForm } from '@/features/commenting/ui/CommentForm';
+import { CommentForm, commentComposerClass } from '@/features/commenting/ui/CommentForm';
 import { ContentModerationForm } from '@/features/content-moderation';
 import { ContentReportForm } from '@/features/content-report';
 import {
@@ -56,7 +56,6 @@ import {
   mergeMediaComments,
   removeMediaComment,
   replaceMediaComment,
-  wasMediaCommentEdited,
 } from '../model/mediaComments';
 
 function mutationMessage(error: unknown, action: 'create' | 'update' | 'delete'): string {
@@ -205,7 +204,7 @@ function CommentCard({
 
       <p className="mt-3 text-caption text-text-secondary">
         <time dateTime={comment.createdAt}>{formatCommentDate(comment.createdAt)}</time>
-        {wasMediaCommentEdited(comment) && <span> · изменено</span>}
+        {wasCommentEdited(comment) && <span> · изменено</span>}
       </p>
 
       {replying && (
@@ -264,6 +263,7 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
   const composerId = useId();
   const { state: authState, setGuest, refresh } = useAuth();
   const queryClient = useQueryClient();
+  const [newCommentId, setNewCommentId] = useState<string | null>(null);
   const composerRef = useRef<HTMLDivElement>(null);
   const [body, setBody] = useState('');
   const [commentNotice, setCommentNotice] = useState<string | null>(null);
@@ -331,6 +331,10 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
     authState.status === 'authenticated' && hasVerifiedAccount(profileQuery.data) === true,
   );
 
+  useEffect(() => {
+    if (newCommentId) document.getElementById(newCommentId)?.focus();
+  }, [newCommentId]);
+
   const patchPages = (patch: (pages: readonly MediaCommentPage[]) => MediaCommentPage[]) => {
     queryClient.setQueryData<InfiniteData<MediaCommentPage>>(queryOptions.queryKey, (current) =>
       current ? { ...current, pages: patch(current.pages) } : current,
@@ -397,7 +401,7 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
       append(comment);
       setBody('');
       setValidationError(null);
-      requestAnimationFrame(() => document.getElementById(comment.commentId)?.focus());
+      setNewCommentId(comment.commentId);
     },
     onError: (error) => {
       if (error instanceof ApiClientError && error.status === 401) setGuest();
@@ -453,7 +457,7 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
                   setValidationError(null);
                   createMutation.reset();
                 }}
-                className="mt-3 block w-full resize-y rounded-control border border-border bg-surface/70 px-3 py-2 text-sm leading-relaxed text-text-primary placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/20"
+                className={commentComposerClass}
               />
               {(validationError || createMutation.isError) && (
                 <Feedback id={`${composerId}-error`} tone="error" className="mt-2">
@@ -516,9 +520,10 @@ export function MediaComments({ media, active }: { media: MediaSummary; active: 
         )}
         <div className="mt-6" aria-live="polite">
           {!viewerReady || query.isPending ? (
-            <div aria-label="Загружаем комментарии" className="space-y-3">
-              <Skeleton className="h-36 rounded-card" />
-              <Skeleton className="h-28 rounded-card" />
+            <div className="space-y-3">
+              <span className="sr-only">Загружаем комментарии</span>
+              <Skeleton className="h-36" />
+              <Skeleton className="h-28" />
             </div>
           ) : query.isError && comments.length === 0 ? (
             <Feedback

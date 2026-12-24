@@ -25,7 +25,7 @@ export function EditorialCollectionPageSkeleton() {
         <MediaGrid className="mt-7">
           {Array.from({ length: 24 }, (_, index) => (
             <div key={index}>
-              <Skeleton className="aspect-2/3 rounded-card" />
+              <Skeleton className="aspect-2/3" />
               <Skeleton className="mt-2 h-6 w-4/5 rounded-control" />
               <Skeleton className="mt-1 h-4 w-2/5 rounded-control" />
             </div>

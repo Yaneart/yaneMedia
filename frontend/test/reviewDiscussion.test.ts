@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { wasCommentEdited } from '../src/features/commenting/model/commentDate';
 import type { ReviewComment } from '../src/entities/review-comment';
 import {
   normalizeCommentBody,
@@ -10,7 +11,6 @@ import {
   mergeReviewComments,
   removeReviewComment,
   replaceReviewComment,
-  wasCommentEdited,
 } from '../src/features/review-discussion/model/reviewDiscussion';
 
 function comment(commentId: string, createdAt: string, updatedAt = createdAt): ReviewComment {
@@ -52,6 +52,9 @@ describe('review discussion model', () => {
         comment('comment_a', '2026-10-15T10:00:00.000Z', '2026-10-15T10:01:00.000Z'),
       ),
     ).toBe(true);
+    expect(wasCommentEdited(comment('invalid', 'bad', '2026-10-15'))).toBe(false);
+    expect(wasCommentEdited(comment('invalid', '2026-10-15', 'bad'))).toBe(false);
+    expect(wasCommentEdited(comment('earlier', '2026-10-15', '2026-10-14'))).toBe(false);
     expect(wasCommentEdited(comment('comment_b', '2026-10-15T10:00:00.000Z'))).toBe(false);
   });
 

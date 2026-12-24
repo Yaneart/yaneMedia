@@ -15,6 +15,8 @@ type CommentFormProps = {
 const textareaClass =
   'block w-full resize-y rounded-control border border-border px-3 py-2 text-sm leading-relaxed text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/20';
 
+export const commentComposerClass = `${textareaClass} mt-3 bg-surface/70 placeholder:text-text-secondary`;
+
 export function CommentForm({
   mode,
   label,

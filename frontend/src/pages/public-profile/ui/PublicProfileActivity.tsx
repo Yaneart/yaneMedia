@@ -42,7 +42,7 @@ function PanelSkeleton({ kind }: { kind: PublicProfileTabId }) {
       >
         {Array.from({ length: 6 }, (_, index) => (
           <div key={index} className={index < 4 ? '' : 'hidden 2xl:block'}>
-            <Skeleton className="aspect-2/3 rounded-card" />
+            <Skeleton className="aspect-2/3" />
             <Skeleton className="mt-2 h-5 w-4/5 rounded-control" />
             <Skeleton className="mt-2 h-4 w-2/5 rounded-control" />
           </div>

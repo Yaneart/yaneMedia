@@ -192,7 +192,7 @@ export function HomePage() {
                 aria-label="Загружаем продолжение просмотра"
               >
                 {Array.from({ length: Math.max(continueWatchingEntries.length, 3) }, (_, index) => (
-                  <Skeleton key={index} className="aspect-[2.35/1] w-full rounded-card" />
+                  <Skeleton key={index} className="aspect-[2.35/1] w-full" />
                 ))}
               </RestorableContentRow>
             ) : resolvedContinueWatchingEntries.length > 0 ? (

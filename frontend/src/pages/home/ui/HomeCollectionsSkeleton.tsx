@@ -11,7 +11,7 @@ export function HomeCollectionsSkeleton({ rows = 1 }: HomeCollectionsSkeletonPro
       <div className="grid grid-cols-2 gap-4 overflow-hidden md:grid-flow-col md:grid-cols-none md:auto-cols-[calc((100%_-_2rem)/3)] xl:auto-cols-[calc((100%_-_4rem)/5)] 2xl:auto-cols-[calc((100%_-_5rem)/6)]">
         {Array.from({ length: 6 }, (_, cardIndex) => (
           <div key={cardIndex} className={cardIndex > 1 ? 'hidden sm:block' : ''}>
-            <Skeleton className="aspect-2/3 w-full rounded-card" />
+            <Skeleton className="aspect-2/3 w-full" />
             <Skeleton className="mt-2 h-5 w-4/5 rounded-control" />
             <Skeleton className="mt-1 h-4 w-2/5 rounded-control" />
           </div>

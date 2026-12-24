@@ -43,9 +43,3 @@ export function removeReviewComment(
     items: page.items.filter((comment) => comment.commentId !== commentId),
   }));
 }
-
-export function wasCommentEdited(comment: ReviewComment): boolean {
-  const createdAt = Date.parse(comment.createdAt);
-  const updatedAt = Date.parse(comment.updatedAt);
-  return Number.isFinite(createdAt) && Number.isFinite(updatedAt) && updatedAt > createdAt;
-}

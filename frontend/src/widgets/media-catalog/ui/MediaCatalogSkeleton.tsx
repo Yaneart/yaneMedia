@@ -56,7 +56,7 @@ export function MediaCatalogRowsSkeleton({ title }: { title: string }) {
           <ContentRow>
             {[0, 1, 2, 3, 4, 5].map((card) => (
               <div key={card}>
-                <Skeleton className="aspect-2/3 rounded-card" />
+                <Skeleton className="aspect-2/3" />
                 <Skeleton className="mt-2 h-5 w-3/4" />
                 <Skeleton className="mt-2 h-4 w-1/3" />
               </div>

@@ -183,7 +183,7 @@ export function KidsPage() {
             <Skeleton className="mb-4 h-9 w-48 rounded-control" />
             <div className="kids-rail grid grid-cols-2 gap-4">
               {Array.from({ length: 6 }, (_, index) => (
-                <Skeleton key={index} className="aspect-2/3 rounded-card" />
+                <Skeleton key={index} className="aspect-2/3" />
               ))}
             </div>
           </div>

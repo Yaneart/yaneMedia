@@ -145,7 +145,7 @@ export function SocialPageSkeleton({ variant }: SocialPageSkeletonProps) {
             <MediaGrid className="p-4 sm:p-6 wide:p-7">
               {Array.from({ length: 6 }, (_, index) => (
                 <div key={index} className="min-w-0">
-                  <Skeleton className="aspect-2/3 rounded-card" />
+                  <Skeleton className="aspect-2/3" />
                   <Skeleton className="mt-2 h-5 w-4/5 rounded-control" />
                   <Skeleton className="mt-2 h-4 w-2/5 rounded-control" />
                 </div>
