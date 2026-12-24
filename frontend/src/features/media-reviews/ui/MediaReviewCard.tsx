@@ -1,19 +1,14 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 
 import { createPublicProfilePath, createReviewPath } from '@/shared/routing/routes';
-import { AdminHeart } from '@/entities/profile';
+import { AdminHeart, AuthorAvatar } from '@/entities/profile';
 import type { ReviewSummary } from '@/entities/review';
 import { ReviewSpoiler } from '@/features/review-spoiler';
 import { CommentIcon, ProfileIcon, StarIcon } from '@/shared';
 import { formatMediaReviewDate } from '../model/mediaReviewsPresentation';
 
 function ReviewAuthor({ review }: { review: ReviewSummary }) {
-  const [hasAvatarError, setHasAvatarError] = useState(false);
   const author = review.author;
-  const avatarUrl = author.state === 'active' ? author.user.avatarUrl : null;
-
-  useEffect(() => setHasAvatarError(false), [avatarUrl]);
 
   if (author.state === 'deleted') {
     return (
@@ -31,21 +26,7 @@ function ReviewAuthor({ review }: { review: ReviewSummary }) {
       to={createPublicProfilePath(author.user.handle)}
       className="inline-flex min-w-0 items-center gap-2 font-semibold text-text-primary outline-none hover:text-accent-text hover:underline focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-action/20"
     >
-      {avatarUrl && !hasAvatarError ? (
-        <img
-          src={avatarUrl}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          className="size-9 shrink-0 rounded-full bg-control object-cover"
-          onError={() => setHasAvatarError(true)}
-        />
-      ) : (
-        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-watermark/10 text-sm font-semibold text-accent-text">
-          {Array.from(author.user.displayName.trim() || author.user.handle)[0]?.toUpperCase() ??
-            '?'}
-        </span>
-      )}
+      <AuthorAvatar key={author.user.avatarUrl} user={author.user} variant="review" />
       <span className="flex min-w-0 items-baseline">
         <span className="truncate">{author.user.displayName}</span>
         <AdminHeart isAdmin={author.user.isAdmin} />

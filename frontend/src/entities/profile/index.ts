@@ -34,6 +34,7 @@ export type {
 } from './model/profile';
 export { useProfileSearchDraft } from './model/useProfileSearchDraft';
 export { getProfileInitial, hasVerifiedAccount } from './model/profile';
+export { AuthorAvatar } from './ui/AuthorAvatar';
 export { AdminHeart } from './ui/AdminHeart';
 export { ProfileSearchField } from './ui/ProfileSearchField';
 export { ProfileSearchFeedback } from './ui/ProfileSearchFeedback';
