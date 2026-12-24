@@ -17,12 +17,16 @@ export interface MediaRefMapping {
 type Database = NodePgDatabase;
 type UserMediaDatabase = Parameters<Parameters<Database['transaction']>[0]>[0];
 
+function isMove({ sourceMediaRef, canonicalMediaRef }: MediaRefMapping) {
+  return sourceMediaRef !== canonicalMediaRef;
+}
+
 export async function canonicalizeUserMedia(
   database: Database,
   mappings: readonly MediaRefMapping[],
   userId?: string,
 ) {
-  if (mappings.every((m) => m.sourceMediaRef === m.canonicalMediaRef)) return mappings;
+  if (!mappings.some(isMove)) return mappings;
 
   return database.transaction(async (tx) => {
     await lockUserMedia(tx, 'merge');
@@ -41,9 +45,11 @@ export async function canonicalizeUserMediaInTransaction(
   mappings: readonly MediaRefMapping[],
   userId?: string,
 ): Promise<void> {
+  // Group only after the caller has rechecked destinations under the merge lock.
   const grouped = new Map<string, Set<string>>();
-  for (const { sourceMediaRef, canonicalMediaRef } of mappings) {
-    if (sourceMediaRef === canonicalMediaRef) continue;
+  for (const mapping of mappings) {
+    if (!isMove(mapping)) continue;
+    const { sourceMediaRef, canonicalMediaRef } = mapping;
     const sources = grouped.get(canonicalMediaRef) ?? new Set<string>();
     sources.add(sourceMediaRef);
     grouped.set(canonicalMediaRef, sources);

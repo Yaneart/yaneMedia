@@ -16,7 +16,14 @@ import { RatingsRepository } from '../../../src/ratings/ratings.repository';
 import { ReviewsRepository } from '../../../src/reviews/reviews.repository';
 import { ReleaseNotificationsService } from '../../../src/release-notifications/release-notifications.service';
 import { releaseNotifications } from '../../../src/release-notifications/release-notification.entity';
-import { canonicalizeUserMedia } from '../../../src/user-media/user-media-canonicalization';
+import {
+  canonicalizeUserMedia,
+  canonicalizeUserMediaInTransaction,
+} from '../../../src/user-media/user-media-canonicalization';
+import { UserMediaCanonicalizationService } from '../../../src/user-media/user-media-canonicalization.service';
+import type { MediaCatalogService } from '../../../src/media/catalog/media-catalog.service';
+import { HistoryService } from '../../../src/history/history.service';
+import { FavoritesService } from '../../../src/favorites/favorites.service';
 import { randomUUID, randomInt } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { eq, inArray } from 'drizzle-orm';
@@ -113,6 +120,119 @@ describePostgres('concurrent user media merge', () => {
     } finally {
       await Promise.all([first.end(), second.end()]);
     }
+  });
+
+  function lists() {
+    const queries: string[] = [];
+    const db = drizzle(first, {
+      logger: {
+        logQuery(query) {
+          queries.push(query);
+        },
+      },
+    });
+    const database = { db } as unknown as DatabaseService;
+    const canonical = new UserMediaCanonicalizationService(
+      database,
+      new MediaRegistryService(database),
+      {} as MediaCatalogService,
+    );
+    return {
+      db,
+      queries,
+      canonical,
+      openings: new HistoryService(new HistoryRepository(database), canonical),
+      favorites: new FavoritesService(new FavoritesRepository(database), canonical),
+    };
+  }
+
+  it.each([0, 100, 207])('batches list reads and mutation responses for %i works', async (size) => {
+    const { queries, openings, favorites } = lists();
+    const keys = Array.from({ length: size }, () => 'work_' + randomUUID()).sort();
+    if (size) {
+      refs.push(...keys);
+      await drizzle(first)
+        .insert(mediaWorks)
+        .values(keys.map((mediaRef) => ({ mediaRef, slug: mediaRef, type: 'movie' as const })));
+      await drizzle(first)
+        .insert(historyItems)
+        .values(keys.map((mediaRef) => ({ userId: peerId, mediaRef })));
+      await new FavoritesRepository(service(second)).addMediaRefs(peerId, keys);
+    }
+    const reads = 2 + Math.ceil(size / 100);
+    expect((await openings.listEntries(peerId)).map((row) => row.mediaRef)).toEqual(keys);
+    expect(queries.splice(0)).toHaveLength(reads);
+    expect(await favorites.listMediaRefs(peerId)).toEqual(keys);
+    expect(queries.splice(0)).toHaveLength(reads);
+    if (!size) return;
+
+    const last = keys[size - 1];
+    expect((await openings.recordOpening(peerId, last)).map((row) => row.mediaRef)).toEqual([
+      last,
+      ...keys.slice(0, -1),
+    ]);
+    // One lookup before the write, then BEGIN, lock, redirect check, INSERT and COMMIT.
+    expect(queries.splice(0)).toHaveLength(1 + 5 + reads);
+    expect(await favorites.addMediaRefs(peerId, [...keys, last])).toEqual(keys);
+    expect(queries).toHaveLength(Math.ceil(size / 100) + 5 + reads);
+  });
+
+  it('returns concurrent changes even when all first-read refs were canonical', async () => {
+    const { openings, favorites } = lists();
+    afterQuery(first, /from "history_items"/, () => history.upsert(userId, target));
+    expect((await openings.listEntries(userId)).map((row) => row.mediaRef)).toEqual([
+      target,
+      source,
+    ]);
+    afterQuery(first, /from "favorites"/, () =>
+      new FavoritesRepository(service(second)).addMediaRefs(userId, [target]),
+    );
+    expect(await favorites.listMediaRefs(userId)).toEqual([target]);
+  });
+
+  it('preserves input order across mixed aliases, slugs, duplicates and redirects', async () => {
+    const { canonical } = lists();
+    const slug = (await registry.resolve(source))!.slug;
+    await merge();
+    const locators = [source, 'IMDB:TT' + id, slug, target, 'anilist:00' + id];
+    expect([...(await canonical.canonicalize(userId, [...locators, 'unknown', source]))]).toEqual(
+      locators.map((locator) => [locator, target]),
+    );
+  });
+
+  it.each([true, false])(
+    'groups duplicate moves and ignores self mappings (existing transaction %s)',
+    async (existing) => {
+      const { db, queries } = lists();
+      const move = { sourceMediaRef: source, canonicalMediaRef: target };
+      const self = { sourceMediaRef: target, canonicalMediaRef: target };
+      const run = (pairs: (typeof move)[]) =>
+        existing
+          ? db.transaction((tx) => canonicalizeUserMediaInTransaction(tx, pairs, userId))
+          : canonicalizeUserMedia(db, pairs, userId);
+      await run([]);
+      await run([self]);
+      expect(queries.splice(0)).toHaveLength(existing ? 4 : 0);
+      await run([move, self, move]);
+      expect(queries.filter((q) => q.includes('delete from "history_items"'))).toHaveLength(1);
+      expect((await history.findByUserId(userId)).map((row) => row.mediaRef)).toEqual([target]);
+    },
+  );
+
+  it('rejects broken and cyclic redirect chains in a batch', async () => {
+    await merge();
+    await first.query('update media_works set redirect_media_ref=$1 where media_ref=$2', [
+      source,
+      target,
+    ]);
+    await expect(registry.resolveRefs([source])).rejects.toThrow('Cyclic media redirect');
+    await first.query('update media_works set redirect_media_ref=$1 where media_ref=$2', [
+      randomUUID(),
+      target,
+    ]);
+    await expect(registry.resolveRefs([source])).rejects.toThrow(
+      'Media redirect target is unavailable',
+    );
   });
 
   async function compete(holder: Client, contender: Client, operation: () => Promise<unknown>) {

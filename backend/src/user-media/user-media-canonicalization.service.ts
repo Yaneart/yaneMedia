@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 import { MediaCatalogService } from '../media/catalog/media-catalog.service';
 import { MediaRegistryService } from '../media/registry/media-registry.service';
-import { canonicalizeUserMedia, type MediaRefMapping } from './user-media-canonicalization';
+import { canonicalizeUserMedia } from './user-media-canonicalization';
 
 @Injectable()
 export class UserMediaCanonicalizationService {
@@ -13,14 +13,11 @@ export class UserMediaCanonicalizationService {
   ) {}
 
   async canonicalize(userId: string, mediaRefs: readonly string[]): Promise<Map<string, string>> {
-    const uniqueRefs = [...new Set(mediaRefs)];
-    const identities = await Promise.all(
-      uniqueRefs.map((mediaRef) => this.mediaRegistry.resolve(mediaRef)),
-    );
-    const mappings: MediaRefMapping[] = uniqueRefs.flatMap((sourceMediaRef, index) => {
-      const canonicalMediaRef = identities[index]?.mediaRef;
-      return canonicalMediaRef ? [{ sourceMediaRef, canonicalMediaRef }] : [];
-    });
+    const resolved = await this.mediaRegistry.resolveRefs(mediaRefs);
+    const mappings = Array.from(resolved, ([sourceMediaRef, canonicalMediaRef]) => ({
+      sourceMediaRef,
+      canonicalMediaRef,
+    }));
 
     const current = await canonicalizeUserMedia(this.databaseService.db, mappings, userId);
     return new Map(

@@ -126,6 +126,50 @@ export class MediaRegistryService {
     return toIdentity(canonicalWork, aliases);
   }
 
+  async resolveRefs(locators: readonly string[]): Promise<Map<string, string>> {
+    const unique = [...new Set(locators)];
+    const result = new Map<string, string>();
+    const batchSize = 100;
+    for (let start = 0; start < unique.length; start += batchSize) {
+      const batch = unique.slice(start, start + batchSize);
+      const inputs = batch.map((locator) => {
+        const alias = parseIdentityAlias(locator);
+        return sql`(${locator}, ${alias?.namespace ?? null}, ${alias?.value ?? null})`;
+      });
+      // Follow all redirects in the same snapshot without loading full identities.
+      const { rows } = await this.databaseService.db.execute<{
+        locator: string;
+        ref: string | null;
+        cyclic: boolean;
+      }>(sql`
+        with recursive inputs(locator, namespace, value) as (values ${sql.join(inputs, sql`, `)}),
+        routes(locator, ref, target) as (
+          select i.locator, w.media_ref, w.redirect_media_ref
+          from inputs i
+          left join ${mediaWorkAliases} a on a.namespace = i.namespace and a.value = i.value
+          join ${mediaWorks} w on w.media_ref = case when i.namespace is null then i.locator else a.media_ref end
+            or (i.namespace is null and w.slug = i.locator)
+          union all
+          select r.locator, w.media_ref, w.redirect_media_ref
+          from routes r left join ${mediaWorks} w on w.media_ref = r.target
+          where r.target is not null
+        ) cycle ref set cyclic using path
+        select locator, ref, cyclic from routes where target is null or cyclic
+      `);
+      const resolved = new Map<string, string>();
+      for (const { locator, ref, cyclic } of rows) {
+        if (cyclic) throw new ConflictException('Cyclic media redirect');
+        if (!ref) throw new NotFoundException('Media redirect target is unavailable');
+        resolved.set(locator, ref);
+      }
+      for (const locator of batch) {
+        const ref = resolved.get(locator);
+        if (ref) result.set(locator, ref);
+      }
+    }
+    return result;
+  }
+
   async resolveOrCreate(input: RegisterMediaIdentityInput): Promise<CanonicalMediaIdentity> {
     return this.upsertIdentity(input, false);
   }
