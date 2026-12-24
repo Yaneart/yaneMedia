@@ -33,7 +33,7 @@ test('pack starts from its first actual season, with natural episode ordering an
     { seasonNumber: 2, episodeNumber: 10 },
     { seasonNumber: 3, episodeNumber: 1 },
   ]);
-  expect(initialTorrentEpisode(rows, null, false)?.file.name).toBe('Show.S02E02.mkv');
+  expect(initialTorrentEpisode(rows, null)?.file.name).toBe('Show.S02E02.mkv');
   expect(rows.slice(3).every((row) => row.episode === null)).toBe(true);
 });
 
@@ -71,11 +71,11 @@ test('bare series numbers need a known single season; years, resolutions and com
   ).toEqual({ seasonNumber: 2, episodeNumber: 1 });
 });
 
-test('duplicate encodes require an explicit file; a requested missing episode never falls back to a different one', () => {
+test('duplicate encodes start in natural order and remain distinct for navigation', () => {
   const rows = torrentEpisodes(files('A.S01E02.720p.mkv', 'A.S01E02.1080p.mkv'), series);
   expect(rows.every((row) => row.ambiguous && row.episode?.episodeNumber === 2)).toBe(true);
-  expect(initialTorrentEpisode(rows, { seasonNumber: 1, episodeNumber: 2 }, false)).toBeUndefined();
-  expect(initialTorrentEpisode(rows, { seasonNumber: 1, episodeNumber: 3 }, false)).toBeUndefined();
+  expect(initialTorrentEpisode(rows, { seasonNumber: 1, episodeNumber: 2 })).toBe(rows[0]);
+  expect(initialTorrentEpisode(rows, { seasonNumber: 1, episodeNumber: 3 })).toBe(rows[0]);
   const withNext = torrentEpisodes(
     files('A.S01E02.720p.mkv', 'A.S01E02.1080p.mkv', 'A.S01E03.mkv'),
     series,
@@ -95,7 +95,7 @@ test('logical episode restoration works across different file refs and releases'
     ['Season 2/10.mkv', 'Season 2/02.mkv'],
   ]) {
     expect(
-      initialTorrentEpisode(torrentEpisodes(files(...names), series), requested, false)?.episode,
+      initialTorrentEpisode(torrentEpisodes(files(...names), series), requested)?.episode,
     ).toEqual(requested);
   }
 });
@@ -133,17 +133,17 @@ test('anime maps local and absolute releases only into the current verified work
   ).toBeNull();
 });
 
-test('single movies start directly while multiple unknown videos require a choice', () => {
-  expect(
-    initialTorrentEpisode(torrentEpisodes(files('Movie.mkv', 'Sample.mp4'), movie), null, true)
-      ?.file.name,
-  ).toBe('Movie.mkv');
-  expect(
-    initialTorrentEpisode(torrentEpisodes(files('Movie.mkv', 'Other.mkv'), movie), null, true),
-  ).toBeUndefined();
-  expect(
-    initialTorrentEpisode(torrentEpisodes(files('Unknown.mkv'), series), null, false),
-  ).toBeUndefined();
+test('unrecognized packs start the first main video in natural order, skipping extras', () => {
+  for (const media of [movie, series]) {
+    const rows = torrentEpisodes(files('Sample.mp4', 'Video10.mkv', 'Video2.mkv'), media);
+    expect(initialTorrentEpisode(rows, null)?.file.name).toBe('Video2.mkv');
+    expect(initialTorrentEpisode(rows, { seasonNumber: 1, episodeNumber: 2 })?.file.name).toBe(
+      'Video2.mkv',
+    );
+    expect(
+      initialTorrentEpisode(torrentEpisodes(files('Trailer.mp4'), media), null),
+    ).toBeUndefined();
+  }
 });
 
 test('navigation switches exact file refs, crosses seasons and keeps extras out of Next', async () => {

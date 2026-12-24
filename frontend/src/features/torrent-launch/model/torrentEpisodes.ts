@@ -111,7 +111,7 @@ export function torrentEpisodes(
         : file.name,
     };
   });
-  // Duplicate encodes cannot silently choose a file on behalf of the viewer.
+  // Keep duplicate encodes distinct in the player and out of automatic episode navigation.
   const counts = new Map<string, number>();
   for (const row of rows)
     if (row.episode) {
@@ -137,12 +137,7 @@ export function torrentEpisodes(
 export function initialTorrentEpisode(
   rows: readonly TorrentEpisode[],
   requested: PlaybackEpisodeSelection | null,
-  movie: boolean,
 ): TorrentEpisode | undefined {
-  return requested
-    ? rows.find((row) => !row.ambiguous && sameTorrentEpisode(row.episode, requested))
-    : (rows.find((row) => row.episode && !row.ambiguous) ??
-        (movie && rows.filter((row) => !row.supplemental).length === 1
-          ? rows.find((row) => !row.supplemental)
-          : undefined));
+  const saved = requested && rows.find((row) => sameTorrentEpisode(row.episode, requested));
+  return saved ?? rows.find((row) => !row.supplemental);
 }

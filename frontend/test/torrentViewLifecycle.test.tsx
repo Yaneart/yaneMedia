@@ -21,7 +21,6 @@ const email = 'fixture@example.test';
 const noop = () => {};
 let launch: any;
 const episodeModel = await import('../src/features/torrent-launch/model/torrentEpisodes');
-const { TorrentFilePicker } = await import('../src/features/torrent-launch/ui/TorrentFilePicker');
 const { TorrentPreparation } = await import('../src/features/torrent-launch/ui/TorrentPreparation');
 const { TorrentResumePrompt } =
   await import('../src/features/torrent-launch/ui/TorrentResumePrompt');
@@ -30,7 +29,6 @@ mock.module('@/features/torrent-launch', () => ({
   useLocalTorrent,
   LocalTorrentLaunch: () => null,
   ...episodeModel,
-  TorrentFilePicker,
   TorrentPreparation,
   TorrentResumePrompt,
   TorrentLaunch: (props: any) => {

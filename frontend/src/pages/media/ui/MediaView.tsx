@@ -52,7 +52,6 @@ import {
   TorrentLaunch,
   LocalTorrentLaunch,
   useLocalTorrent,
-  TorrentFilePicker,
   TorrentPreparation,
   TorrentResumePrompt,
   torrentEpisodes,
@@ -374,8 +373,6 @@ export function MediaView({
   const [torrentPreparationState, setTorrentPreparationState] =
     useState<TorrentSessionState | null>(null);
   const [torrentLaunchError, setTorrentLaunchError] = useState<string | null>(null);
-  const [torrentNeedsFile, setTorrentNeedsFile] = useState(false);
-  const [torrentRequestedFileRef, setTorrentRequestedFileRef] = useState<string | null>(null);
   const [torrentSwitching, setTorrentSwitching] = useState(false);
   const [torrentSourceRevision, setTorrentSourceRevision] = useState(0);
   const torrentSwitchRef = useRef<AbortController | null>(null);
@@ -399,8 +396,6 @@ export function MediaView({
     torrentSwitchRef.current = null;
     torrentResumeRef.current = null;
     setTorrentSwitching(false);
-    setTorrentNeedsFile(false);
-    setTorrentRequestedFileRef(null);
     setTorrentSelected(false);
     setTorrentStarting(false);
   }, [accountKey, media.mediaRef, stopLocal]);
@@ -457,7 +452,6 @@ export function MediaView({
         setReadyTorrent(null);
         setTorrentSelected(true);
         setTorrentStarting(false);
-        setTorrentNeedsFile(false);
       }
     };
     const hide = () => detach(true);
@@ -1017,8 +1011,6 @@ export function MediaView({
         paused,
       };
       setTorrentStarting(false);
-      setTorrentNeedsFile(false);
-      setTorrentRequestedFileRef(null);
       setTorrentLaunchError(null);
       setLaunchedTorrent({ accountKey, session: ready });
       setReadyTorrent({ accountKey, session: ready });
@@ -1049,7 +1041,6 @@ export function MediaView({
       if (!updated) {
         setTorrentSelected(false);
         setTorrentStarting(false);
-        setTorrentNeedsFile(false);
       }
       if (!updated && mediaSession && isTorrentPlaybackSourceRef(mediaSession.sourceRef))
         endSession();
@@ -1115,8 +1106,6 @@ export function MediaView({
     torrentSwitchRef.current?.abort();
     torrentSwitchRef.current = null;
     setTorrentSwitching(false);
-    setTorrentNeedsFile(false);
-    setTorrentRequestedFileRef(null);
     torrentResumeRef.current = null;
     setTorrentSelected(false);
     setTorrentStarting(false);
@@ -1178,8 +1167,7 @@ export function MediaView({
       handleTorrentReady(updated, row.episode);
     } catch (error) {
       if (!signal.aborted) {
-        setTorrentLaunchError('Не удалось переключить серию. Повторите выбор файла.');
-        setTorrentNeedsFile(true);
+        setTorrentLaunchError('Не удалось переключить серию. Повторите выбор в плеере.');
         void torrentQuery.refetch();
       }
       throw error;
@@ -1528,28 +1516,26 @@ export function MediaView({
       savedProgress &&
       (usesEpisodePlayback(media)
         ? row.episode !== null && hasSameEpisode(row.episode, savedProgress.episode)
-        : true);
+        : localFiles.filter((file) => !file.supplemental).length === 1);
     try {
       if (roomFile && fileRef !== targetFile?.file.ref) return;
-      await local.prepare(
-        fileRef,
-        roomStart ?? (resume ? savedProgress.positionSeconds : 0),
-        signal,
-      );
+      await local.prepare(fileRef, roomStart ?? (resume ? torrentResumePosition : 0), signal);
       if (!signal?.aborted) setTorrentOpen(false);
     } catch {
       // The hook publishes a friendly error only for the current selection.
     }
   };
-  // Decide before rendering: the effect below starts preparation after commit,
-  // which otherwise briefly mounts (and focuses) the manual file picker.
   const initialLocalFile = roomFile
     ? targetFile
     : initialTorrentEpisode(
         localFiles,
         requestedTorrentEpisode ?? savedProgress?.episode ?? selectedPlaybackEpisode,
-        media.type === 'movie' || (media.type === 'anime' && media.animeKind === 'movie'),
       );
+  const localLaunchError =
+    local.error ??
+    (!roomFile && local.snapshot?.state === 'awaiting_file' && !local.pending && !initialLocalFile
+      ? 'В раздаче нет подходящего видео. Выберите другую раздачу.'
+      : null);
   useEffect(() => {
     if (
       !localSelected ||
@@ -1809,8 +1795,6 @@ export function MediaView({
                                   savedProgress?.episode ??
                                   null
                                 }
-                                requestedFileRef={torrentRequestedFileRef}
-                                onFileSelectionRequired={() => setTorrentNeedsFile(true)}
                                 selected={torrentSelected || !!activeTorrentId}
                                 open={torrentOpen}
                                 onOpenChange={setTorrentOpen}
@@ -1844,8 +1828,6 @@ export function MediaView({
                                     position: torrentResumePosition,
                                     paused: mediaSession?.state === 'paused',
                                   };
-                                  setTorrentRequestedFileRef(null);
-                                  setTorrentNeedsFile(false);
                                   if (mediaSession) endSession();
                                   ownedTorrent.current = { scope: localScope, id: null };
                                   setTorrentStarting(true);
@@ -1947,28 +1929,6 @@ export function MediaView({
                       episodic={usesEpisodePlayback(media)}
                       onSelect={() => setTorrentOpen(true)}
                     />
-                  ) : localSelected &&
-                    local.snapshot &&
-                    !local.playback &&
-                    !local.pending &&
-                    !local.error &&
-                    progressStatus !== 'loading' &&
-                    (local.snapshot.state !== 'awaiting_file' || !initialLocalFile) ? (
-                    <TorrentFilePicker
-                      files={localFiles}
-                      missing={false}
-                      onSelect={(fileRef) => void selectLocalFile(fileRef)}
-                    />
-                  ) : torrentNeedsFile ? (
-                    <TorrentFilePicker
-                      files={torrentFiles}
-                      missing={!!torrentResumeRef.current?.episode}
-                      onSelect={(fileRef) => {
-                        setTorrentRequestedFileRef(fileRef);
-                        setTorrentNeedsFile(false);
-                        requestTorrentPlayback();
-                      }}
-                    />
                   ) : undefined
                 }
                 mediaTitle={media.title}
@@ -1984,7 +1944,7 @@ export function MediaView({
                 }
                 status={
                   localSelected
-                    ? local.error
+                    ? localLaunchError
                       ? 'error'
                       : local.pending || !local.playback
                         ? 'loading'
@@ -2090,7 +2050,7 @@ export function MediaView({
                     : undefined
                 }
                 errorDescription={
-                  (localSelected ? local.error : null) ??
+                  (localSelected ? localLaunchError : null) ??
                   torrentLaunchError ??
                   (activeTorrentId
                     ? torrentErrorDescription

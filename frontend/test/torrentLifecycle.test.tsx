@@ -14,8 +14,6 @@ const { MemoryRouter } = await import('react-router');
 const { AuthContext } = await import('../src/entities/auth/model/authContext');
 const { privateProfileQueryOptions } = await import('../src/features/social-data');
 const { TorrentLaunch } = await import('../src/features/torrent-launch/ui/TorrentLaunch');
-const { TorrentFilePicker } = await import('../src/features/torrent-launch/ui/TorrentFilePicker');
-const { torrentEpisodes } = await import('../src/features/torrent-launch/model/torrentEpisodes');
 const { PlaybackSourcePicker } =
   await import('../src/features/source-selection/ui/PlaybackSourcePicker');
 const { PlaybackSessionProvider } =
@@ -264,8 +262,6 @@ function mount(state: AuthState = authenticated, verified = true) {
     const [playRequest, setPlayRequest] = useState(0);
     const [selected, setSelected] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    const [needsFile, setNeedsFile] = useState(false);
-    const [requestedFileRef, setRequestedFileRef] = useState<string | null>(null);
     const [sourceRevision, setSourceRevision] = useState(0);
     return (
       <>
@@ -283,8 +279,6 @@ function mount(state: AuthState = authenticated, verified = true) {
               sourceRevision={sourceRevision}
               media={launchMedia}
               requestedEpisode={requestedEpisode}
-              requestedFileRef={requestedFileRef}
-              onFileSelectionRequired={() => setNeedsFile(true)}
               open={open}
               onOpenChange={setOpen}
               selected={selected}
@@ -301,10 +295,7 @@ function mount(state: AuthState = authenticated, verified = true) {
               onPlaybackReady={ready}
               onSessionChange={(session) => {
                 changed(session);
-                if (!session) {
-                  setSelected(false);
-                  setNeedsFile(false);
-                }
+                if (!session) setSelected(false);
               }}
             />
           )}
@@ -326,24 +317,6 @@ function mount(state: AuthState = authenticated, verified = true) {
         >
           Other source
         </button>
-        {needsFile && (
-          <TorrentFilePicker
-            files={torrentEpisodes(
-              session.files.map((file) => ({
-                ref: file.fileRef,
-                name: file.displayName,
-                sizeBytes: file.sizeBytes,
-              })),
-              launchMedia,
-            )}
-            missing={!!requestedEpisode}
-            onSelect={(ref) => {
-              setRequestedFileRef(ref);
-              setNeedsFile(false);
-              setPlayRequest((request) => request + 1);
-            }}
-          />
-        )}
       </>
     );
   }
@@ -484,26 +457,37 @@ describe('torrent user lifecycle', () => {
     },
   );
 
-  test('a missing saved episode waits for an in-player file choice and never transfers its position to another episode', async () => {
-    launchMedia = { ...launchMedia, type: 'series', seasons: [] };
-    requestedEpisode = { seasonNumber: 2, episodeNumber: 9 };
+  test.each(['Show.S02E01.mkv', 'Unknown.mkv'])(
+    'a missing saved episode starts %s at zero',
+    async (displayName) => {
+      launchMedia = { ...launchMedia, type: 'series', seasons: [] };
+      requestedEpisode = { seasonNumber: 2, episodeNumber: 9 };
+      candidateNeedsFile = true;
+      session.files = [{ fileRef, displayName, sizeBytes: 100, mediaKind: 'video' }];
+      const view = mount();
+      openTorrent();
+      fireEvent.click(await screen.findByRole('button', { name: /Fixture 10/ }));
+      await waitFor(() => expect(view.ready).toHaveBeenCalledTimes(1));
+      expect(calls.find((call) => call.path.endsWith('/playback'))?.body).toMatchObject({
+        startPositionSeconds: 0,
+      });
+      expect(view.ready.mock.calls[0]?.[1]).toEqual(
+        displayName === 'Unknown.mkv' ? null : { seasonNumber: 2, episodeNumber: 1 },
+      );
+    },
+  );
+
+  test('a pack with only a trailer reports an error without starting playback', async () => {
     candidateNeedsFile = true;
-    session.files = [
-      { fileRef, displayName: 'Show.S02E01.mkv', sizeBytes: 100, mediaKind: 'video' },
-    ];
+    session.files[0]!.displayName = 'Trailer.mkv';
     const view = mount();
     openTorrent();
     fireEvent.click(await screen.findByRole('button', { name: /Fixture 10/ }));
-    await screen.findByText('Сохранённая серия не найдена в этой раздаче');
-    expect(
-      calls.some((call) => call.path.endsWith('/file') || call.path.endsWith('/playback')),
-    ).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: '2 сезон · 1 серия' }));
-    await waitFor(() => expect(view.ready).toHaveBeenCalledTimes(1));
-    expect(calls.find((call) => call.path.endsWith('/playback'))?.body).toMatchObject({
-      startPositionSeconds: 0,
-    });
-    expect(view.ready.mock.calls[0]?.[1]).toEqual({ seasonNumber: 2, episodeNumber: 1 });
+    expect((await screen.findByRole('alert')).textContent).toContain('нет подходящего видео');
+    expect(view.ready).not.toHaveBeenCalled();
+    expect(calls.some(({ path }) => path.endsWith('/file') || path.endsWith('/playback'))).toBe(
+      false,
+    );
   });
 
   test('an open source picker retains the chosen tab while torrent generations change', async () => {
@@ -552,33 +536,29 @@ describe('torrent user lifecycle', () => {
     view.unmount();
   });
 
-  test.each([false, true])(
-    'launches the exact duplicate audio track unless account resets (%s)',
-    async (reset) => {
+  test.each([1, 2])(
+    'launches with the default of %i tracks and leaves audio controls to the player',
+    async (count) => {
       session = {
         ...session,
         state: 'awaiting_playback',
         selectedFileRef: fileRef,
-        audioTracks: [
-          {
-            trackRef: 'track-main',
-            label: 'Dub',
-            language: 'rus',
-            channels: 2,
-            isDefault: true,
-          },
-          { trackRef: 'track-dub', label: 'Dub', language: 'rus', channels: 6, isDefault: false },
-        ],
+        audioTracks: [2, 6].slice(0, count).map((channels, index) => ({
+          trackRef: 'track-' + index,
+          label: 'Dub',
+          language: 'rus',
+          channels,
+          isDefault: index === count - 1,
+        })),
       };
       const view = mount();
       openTorrent();
-      const select = await screen.findByRole('combobox', { name: 'Аудиодорожка торрента' });
+      await waitFor(() => expect(view.changed).toHaveBeenCalled());
+      expect(screen.queryByLabelText('Аудиодорожка торрента')).toBeNull();
       expect(calls.some(({ path }) => path.endsWith('/playback'))).toBe(false);
-      fireEvent.change(select, { target: { value: 'track-dub' } });
-      if (reset) resetTorrentClientScope();
-      const expected = reset ? 'track-main' : 'track-dub';
       fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
       await waitFor(() => expect(view.ready).toHaveBeenCalledTimes(1));
+      const expected = 'track-' + (count - 1);
       expect(calls.find(({ path }) => path.endsWith('/playback'))?.body).toMatchObject({
         audioTrackRef: expected,
         startPositionSeconds: 42,
@@ -854,7 +834,7 @@ describe('torrent player adapter contract', () => {
   });
   test('confirms audio only with ready replacement refs and retains the public player', async () => {
     const audioTracks = [
-      { ref: 'main', label: 'Original', language: 'eng', channels: 2, isDefault: true },
+      { ref: 'main', label: 'Dub', language: 'rus', channels: 2, isDefault: true },
       { ref: 'dub', label: 'Dub', language: 'rus', channels: 6, isDefault: false },
     ];
     const nextPlayback = {

@@ -144,8 +144,6 @@ export function TorrentLaunch({
   media,
   animeRelease,
   requestedEpisode = null,
-  requestedFileRef = null,
-  onFileSelectionRequired,
   sourceRevision = 0,
 }: {
   sourceRevision?: number;
@@ -155,8 +153,6 @@ export function TorrentLaunch({
     'number' | 'seasonEpisodeOffset' | 'absoluteEpisodeOffset' | 'canonicalMappingVerified'
   >;
   requestedEpisode?: PlaybackEpisodeSelection | null;
-  requestedFileRef?: string | null;
-  onFileSelectionRequired?: () => void;
   selected?: boolean;
   onSourceSelect?: () => void;
   playRequest?: number;
@@ -186,13 +182,6 @@ export function TorrentLaunch({
   const [file, setFile] = useState<File | null>(null);
   const [session, setSession] = useState<TorrentSession | null>(null);
   const [selectedCandidateRef, setSelectedCandidateRef] = useState<string | null>(null);
-  const [audioChoice, setAudioChoice] = useState<{
-    scope: AbortSignal;
-    sessionId: string;
-    fileRef: string | null;
-    version: number;
-    ref: string;
-  } | null>(null);
   const [pending, setPending] = useState<false | 'admission' | 'playback'>(false);
   const [inputError, setInputError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -217,21 +206,10 @@ export function TorrentLaunch({
     enabled: authState.status === 'authenticated' && !!session,
   });
   const currentSession = session ? (sessionQuery.data ?? session) : null;
-  const chosenAudio =
-    audioChoice &&
-    !audioChoice.scope.aborted &&
-    audioChoice.sessionId === currentSession?.id &&
-    audioChoice.fileRef === currentSession.selectedFileRef &&
-    audioChoice.version === currentSession.version
-      ? currentSession.audioTracks.find((track) => track.ref === audioChoice.ref)
-      : undefined;
-  if (audioChoice && !chosenAudio) setAudioChoice(null);
   const selectedAudio =
-    chosenAudio ??
     currentSession?.audioTracks.find(
       (track) => track.ref === currentSession.playback?.selectedAudioTrackRef,
-    ) ??
-    preferredTorrentAudio(currentSession?.audioTracks ?? []);
+    ) ?? preferredTorrentAudio(currentSession?.audioTracks ?? []);
   const discoveryQuery = useQuery({
     queryKey: ['account', accountKey, 'torrent-discovery', mediaRef, season, episode],
     queryFn: ({ signal }) => getTorrentCandidates(mediaRef, season, episode, signal),
@@ -290,7 +268,6 @@ export function TorrentLaunch({
     if (previousAccountRef.current === accountKey) return;
     previousAccountRef.current = accountKey;
     requestRef.current?.abort();
-    setAudioChoice(null);
     setSession(null);
     setSelectedCandidateRef(null);
     onSessionChange(null);
@@ -465,15 +442,17 @@ export function TorrentLaunch({
     if (!currentSession || pending || sessionQuery.isError) return;
     const rows = torrentEpisodes(currentSession.files, media, animeRelease);
     const movie = media.type === 'movie' || (media.type === 'anime' && media.animeKind === 'movie');
-    const target = requestedFileRef
-      ? rows.find((row) => row.file.ref === requestedFileRef)
-      : initialTorrentEpisode(rows, requestedEpisode, movie);
+    const target = initialTorrentEpisode(rows, requestedEpisode);
     if (!target) {
-      onFileSelectionRequired?.();
+      const message = 'В раздаче нет подходящего видео. Выберите другую раздачу.';
+      setError(message);
+      onPlaybackError?.(message);
       return;
     }
     const startPositionSeconds =
-      (sameTorrentEpisode(target.episode, requestedEpisode) || (movie && !requestedEpisode)) &&
+      !target.ambiguous &&
+      (sameTorrentEpisode(target.episode, requestedEpisode) ||
+        (movie && !requestedEpisode && rows.filter((row) => !row.supplemental).length === 1)) &&
       Number.isFinite(resumePositionSeconds) &&
       resumePositionSeconds > 0
         ? resumePositionSeconds
@@ -604,45 +583,6 @@ export function TorrentLaunch({
             </div>
           ) : authState.status === 'authenticated' && hasVerifiedAccount(profileQuery.data) ? (
             <div className="space-y-4">
-              {currentSession?.state === 'awaiting_playback' &&
-                currentSession.audioTracks.length > 1 && (
-                  <label className="block space-y-2 text-sm font-semibold text-text-primary">
-                    <span>Аудиодорожка</span>
-                    <select
-                      aria-label="Аудиодорожка торрента"
-                      value={selectedAudio?.ref ?? ''}
-                      disabled={!!pending}
-                      onChange={(event) => {
-                        const track = currentSession.audioTracks.find(
-                          (item) => item.ref === event.target.value,
-                        );
-                        if (!track) return;
-                        rememberTorrentAudio(track);
-                        setAudioChoice({
-                          scope: torrentAccountSignal(),
-                          sessionId: currentSession.id,
-                          fileRef: currentSession.selectedFileRef,
-                          version: currentSession.version,
-                          ref: track.ref,
-                        });
-                      }}
-                      className="block w-full rounded-control border border-border bg-surface px-3 py-2"
-                    >
-                      {currentSession.audioTracks.map((track) => (
-                        <option key={track.ref} value={track.ref}>
-                          {[
-                            track.label,
-                            track.language,
-                            track.channels ? `${track.channels} кан.` : null,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-
               <TorrentCandidatesPanel
                 key={JSON.stringify([accountKey, mediaRef, season, episode])}
                 query={discoveryQuery}

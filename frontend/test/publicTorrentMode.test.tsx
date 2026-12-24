@@ -33,7 +33,6 @@ mock.module('@/features/torrent-launch', () => ({
   useLocalTorrent,
   LocalTorrentLaunch: () => null,
   ...episodeModel,
-  TorrentFilePicker: () => null,
   TorrentPreparation: () => null,
   TorrentResumePrompt: () => null,
   TorrentLaunch: launch,
