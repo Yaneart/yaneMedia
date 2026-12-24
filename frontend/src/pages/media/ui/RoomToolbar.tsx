@@ -9,8 +9,8 @@ import { LiveSocketContext, WatchTargetContext } from '@/features/friends/Watchi
 import { useContext, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { mapAvatarUrl } from '@/entities/profile/api/profileApi';
-import { CloseIcon, ExitIcon, SearchIcon } from '@/shared/ui/Icons';
-import { Button, Feedback, Select, YaneMark, actionLink } from '@/shared';
+import { CloseIcon, ExitIcon } from '@/shared/ui/Icons';
+import { Button, Feedback, SearchInput, Select, YaneMark, actionLink } from '@/shared';
 import { useFriends } from '@/features/friends/useFriends';
 import { InviteButton } from '@/features/rooms/RoomInvites';
 import {
@@ -52,14 +52,11 @@ function Guests({ room }: { room: Room }) {
   return (
     <>
       <div className="sticky -mt-4 -top-4 z-10 bg-surface-elevated py-4">
-        <SearchIcon className="absolute left-3 top-7 size-5 text-text-secondary" />
-        <input
-          type="search"
+        <SearchInput
           aria-label="Поиск друзей"
           placeholder="Имя или никнейм"
-          className="w-full rounded-control border border-context-border bg-background/60 h-11 pl-10 pr-3 focus:outline-action"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onQueryChange={setSearch}
         />
       </div>
       {friends.isError ? (
@@ -351,7 +348,7 @@ function RoomDialog({
       </header>
       <div
         key={String(invite)}
-        className="social-enter min-h-0 flex-auto [@media(max-height:560px)]:shrink-0 space-y-3 overflow-y-auto overscroll-contain p-4 [scrollbar-width:thin] [scrollbar-color:var(--color-context-border)_transparent] sm:px-6"
+        className="social-enter min-h-0 flex-auto [@media(max-height:560px)]:shrink-0 space-y-3 overflow-y-auto overscroll-contain has-[>.sticky]:scroll-pt-20 p-4 [scrollbar-width:thin] [scrollbar-color:var(--color-context-border)_transparent] sm:px-6"
       >
         {!current ? (
           <p role="status">Комната закрыта или доступ отозван</p>

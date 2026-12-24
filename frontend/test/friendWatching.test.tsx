@@ -134,7 +134,16 @@ test.each(['profile', 'guests'])('invites the selected friend from %s', async (s
     expect(apiRequest).not.toHaveBeenCalled();
     fireEvent.click(screen.getByLabelText('Смотреть вместе'));
     fireEvent.click(screen.getByRole('button', { name: 'Пригласить' }));
-    const group = within((await screen.findByText('Статус скрыт')).closest('section')!);
+    await screen.findByText('Luna');
+    const search = screen.getByRole('searchbox', { name: 'Поиск друзей' });
+    fireEvent.change(search, { target: { value: ' @LUN ' } });
+    expect(screen.getByText('Luna')).toBeTruthy();
+    fireEvent.change(search, { target: { value: 'missing' } });
+    expect(screen.getByText('Друзья не найдены')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Очистить поиск' }));
+    expect(document.activeElement).toBe(search);
+    expect(screen.queryByRole('button', { name: 'Очистить поиск' })).toBeNull();
+    const group = within(screen.getByText('Статус скрыт').closest('section')!);
     expect(group.getByText('Luna')).toBeTruthy();
     expect(screen.queryByText(/Member|Other/)).toBeNull();
     fireEvent.click(group.getByRole('button', { name: 'Пригласить' }));
