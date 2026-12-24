@@ -129,16 +129,21 @@ function CommentItem({
     },
   });
 
-  const closeMenu = () => {
-    setMenuOpen(false);
-    requestAnimationFrame(() => menuButtonRef.current?.focus());
-  };
-  const handleMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      closeMenu();
-      return;
+  useEffect(() => {
+    if (!menuOpen) return;
+
+    function dismissOutside(event: PointerEvent) {
+      const target = event.target as Node;
+      if (!menuButtonRef.current?.contains(target) && !menuRef.current?.contains(target)) {
+        setMenuOpen(false);
+      }
     }
+
+    document.addEventListener('pointerdown', dismissOutside);
+    return () => document.removeEventListener('pointerdown', dismissOutside);
+  }, [menuOpen]);
+
+  const handleMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
     const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
@@ -172,7 +177,7 @@ function CommentItem({
     <li
       id={`discussion-${comment.commentId}`}
       tabIndex={isNew ? -1 : undefined}
-      className="rounded-card border border-border bg-surface p-4 outline-none focus-visible:ring-2 focus-visible:ring-action/20 sm:p-5"
+      className="rounded-card border border-border bg-surface p-4 outline-none focus-visible:ring-2 focus-visible:ring-action/20 sm:p-5 in-[[data-theme=light]]:bg-surface-elevated"
     >
       <div className="flex items-start justify-between gap-3">
         <CommentAuthor author={comment.author} />
@@ -180,7 +185,19 @@ function CommentItem({
           comment.viewerActions.canDelete ||
           comment.viewerActions.canReport ||
           comment.viewerActions.canModerate) && (
-          <div className="relative">
+          <div
+            className="relative"
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false);
+            }}
+            onKeyDown={(event) => {
+              if (!menuOpen || event.key !== 'Escape') return;
+              event.preventDefault();
+              event.stopPropagation();
+              setMenuOpen(false);
+              menuButtonRef.current?.focus({ preventScroll: true });
+            }}
+          >
             <Button
               ref={menuButtonRef}
               variant="ghost"
