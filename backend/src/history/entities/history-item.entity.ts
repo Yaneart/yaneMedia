@@ -16,6 +16,7 @@ export const historyItems = pgTable(
   (table) => [
     primaryKey({ columns: [table.userId, table.mediaRef] }),
     index('history_items_user_id_opened_at_index').on(table.userId, table.openedAt),
+    index('history_items_media_ref_index').on(table.mediaRef),
   ],
 );
 

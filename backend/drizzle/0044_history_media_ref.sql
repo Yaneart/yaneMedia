@@ -1,0 +1,1 @@
+CREATE INDEX "history_items_media_ref_index" ON "history_items" USING btree ("media_ref");
