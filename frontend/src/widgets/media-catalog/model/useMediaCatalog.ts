@@ -23,8 +23,8 @@ export function mediaCatalogQueryOptions(type: MediaType) {
   });
 }
 
-export function useMediaCatalog(type: MediaType) {
-  const query = useInfiniteQuery(mediaCatalogQueryOptions(type));
+export function useMediaCatalog(type: MediaType, enabled: boolean) {
+  const query = useInfiniteQuery({ ...mediaCatalogQueryOptions(type), enabled });
   const pages = query.data?.pages;
   const catalog = useMemo(
     () => (pages?.length ? mergeMediaCatalogPages(pages) : undefined),

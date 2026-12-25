@@ -44,15 +44,6 @@ export type MediaCatalogProps = {
 
 export function MediaCatalog({ type, title, filters }: MediaCatalogProps) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const {
-    catalog,
-    isError,
-    hasRefreshError,
-    isFetching,
-    isPaused,
-    pagination: catalogPagination,
-    retry,
-  } = useMediaCatalog(type);
   const { isFavorite, isFavoriteUpdating, toggleFavorite, canUpdateFavorites } = useFavorites();
   const filtersPanelId = useId();
 
@@ -111,6 +102,16 @@ export function MediaCatalog({ type, title, filters }: MediaCatalogProps) {
     },
     0,
   );
+
+  const {
+    catalog,
+    isError,
+    hasRefreshError,
+    isFetching,
+    isPaused,
+    pagination: catalogPagination,
+    retry,
+  } = useMediaCatalog(type, searchStatus === 'idle');
 
   const isPreviousResult = isPreviousQueryResult || isSearchDraftPending;
   const isSearchUpdating = isQueryUpdating || isSearchDraftPending;
