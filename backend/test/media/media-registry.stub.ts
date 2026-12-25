@@ -43,6 +43,7 @@ export function createMediaRegistryStub(
   > = {},
 ): MediaRegistryService {
   return {
+    resolveRoutes: jest.fn().mockResolvedValue(new Map()),
     resolve: jest.fn().mockResolvedValue(undefined),
     resolveOrCreate: jest.fn().mockImplementation(createIdentity),
     resolveOrMergeVerified: jest.fn().mockImplementation(createIdentity),

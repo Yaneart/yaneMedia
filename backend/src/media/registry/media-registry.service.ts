@@ -19,6 +19,8 @@ export interface CanonicalMediaIdentity {
   aliases: string[];
 }
 
+export type MediaRoute = Pick<CanonicalMediaIdentity, 'mediaRef' | 'slug'>;
+
 export interface RegisterMediaIdentityInput {
   type: MediaType;
   ids: Readonly<Partial<Record<IdentityNamespace, unknown>>>;
@@ -127,8 +129,13 @@ export class MediaRegistryService {
   }
 
   async resolveRefs(locators: readonly string[]): Promise<Map<string, string>> {
+    const routes = await this.resolveRoutes(locators);
+    return new Map([...routes].map(([locator, route]) => [locator, route.mediaRef]));
+  }
+
+  async resolveRoutes(locators: readonly string[]): Promise<Map<string, MediaRoute>> {
     const unique = [...new Set(locators)];
-    const result = new Map<string, string>();
+    const result = new Map<string, MediaRoute>();
     const batchSize = 100;
     for (let start = 0; start < unique.length; start += batchSize) {
       const batch = unique.slice(start, start + batchSize);
@@ -140,31 +147,32 @@ export class MediaRegistryService {
       const { rows } = await this.databaseService.db.execute<{
         locator: string;
         ref: string | null;
+        slug: string | null;
         cyclic: boolean;
       }>(sql`
         with recursive inputs(locator, namespace, value) as (values ${sql.join(inputs, sql`, `)}),
-        routes(locator, ref, target) as (
-          select i.locator, w.media_ref, w.redirect_media_ref
+        routes(locator, ref, target, slug) as (
+          select i.locator, w.media_ref, w.redirect_media_ref, w.slug
           from inputs i
           left join ${mediaWorkAliases} a on a.namespace = i.namespace and a.value = i.value
           join ${mediaWorks} w on w.media_ref = case when i.namespace is null then i.locator else a.media_ref end
             or (i.namespace is null and w.slug = i.locator)
           union all
-          select r.locator, w.media_ref, w.redirect_media_ref
+          select r.locator, w.media_ref, w.redirect_media_ref, w.slug
           from routes r left join ${mediaWorks} w on w.media_ref = r.target
           where r.target is not null
         ) cycle ref set cyclic using path
-        select locator, ref, cyclic from routes where target is null or cyclic
+        select locator, ref, slug, cyclic from routes where target is null or cyclic
       `);
-      const resolved = new Map<string, string>();
-      for (const { locator, ref, cyclic } of rows) {
+      const resolved = new Map<string, MediaRoute>();
+      for (const { locator, ref, slug, cyclic } of rows) {
         if (cyclic) throw new ConflictException('Cyclic media redirect');
-        if (!ref) throw new NotFoundException('Media redirect target is unavailable');
-        resolved.set(locator, ref);
+        if (!ref || !slug) throw new NotFoundException('Media redirect target is unavailable');
+        resolved.set(locator, { mediaRef: ref, slug });
       }
       for (const locator of batch) {
-        const ref = resolved.get(locator);
-        if (ref) result.set(locator, ref);
+        const route = resolved.get(locator);
+        if (route) result.set(locator, route);
       }
     }
     return result;

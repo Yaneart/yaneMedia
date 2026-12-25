@@ -14,6 +14,7 @@ import { MediaService } from '../media.service';
 import {
   MediaRegistryService,
   type CanonicalMediaIdentity,
+  type MediaRoute,
 } from '../registry/media-registry.service';
 import type { MediaSummaryResolutionResponseDto } from '../summary-resolution/dto/media-summary-resolution-response.dto';
 import type { MediaCatalogResponseDto } from './dto/media-catalog-response.dto';
@@ -32,7 +33,6 @@ type PublishedItemRow = Awaited<
 type PublishedCollectionRow = Awaited<
   ReturnType<EditorialCatalogRepository['findPublishedCollectionItems']>
 >[number];
-type MediaRoute = Pick<CanonicalMediaIdentity, 'mediaRef' | 'slug'>;
 
 interface FallbackCacheEntry {
   summary: MediaSummaryDto;
@@ -339,13 +339,8 @@ export class MediaCatalogService {
 
   private async registerPublishedRows(
     rows: readonly PublishedItemRow[],
-    knownIdentities: readonly (CanonicalMediaIdentity | undefined)[] = [],
+    knownIdentities?: readonly (CanonicalMediaIdentity | undefined)[],
   ): Promise<Map<string, MediaRoute>> {
-    const knownByAlias = new Map(
-      knownIdentities.flatMap((identity) =>
-        identity ? identity.aliases.map((alias) => [alias, identity] as const) : [],
-      ),
-    );
     const uniqueRows = [...new Map(rows.map((row) => [row.mediaRef, row])).values()];
     const identities = this.repository.findPublishedIdentities
       ? await this.repository.findPublishedIdentities(uniqueRows.map(({ mediaRef }) => mediaRef))
@@ -353,16 +348,33 @@ export class MediaCatalogService {
     const idsByMediaRef = new Map(
       identities.map(({ mediaRef, externalIds }) => [mediaRef, externalIds]),
     );
+    const candidates = uniqueRows.map((row) => {
+      const ids = idsByMediaRef.get(row.mediaRef) ?? resolveMediaRef(row.mediaRef);
+      if (!ids) throw new NotFoundException('Media identity is unavailable');
+      const aliases = Object.entries(ids).map(([namespace, value]) => `${namespace}:${value}`);
+      return { row, ids, aliases };
+    });
+    const knownByAlias = knownIdentities
+      ? new Map(
+          knownIdentities.flatMap((identity) =>
+            identity
+              ? identity.aliases.map((alias) => [alias, this.toPublicRoute(identity)] as const)
+              : [],
+          ),
+        )
+      : await this.mediaRegistry.resolveRoutes(candidates.flatMap(({ aliases }) => aliases));
+
+    let mayRedirect = false;
     const entries = await Promise.all(
-      uniqueRows.map(async (row) => {
-        const ids = idsByMediaRef.get(row.mediaRef) ?? resolveMediaRef(row.mediaRef);
-        if (!ids) throw new NotFoundException('Media identity is unavailable');
-        // New or conflicting aliases still need the registry's verified merge.
-        const aliases = Object.entries(ids).map(([namespace, value]) => `${namespace}:${value}`);
+      candidates.map(async ({ row, ids, aliases }) => {
         const known = knownByAlias.get(aliases[0]);
-        if (known && aliases.every((alias) => known.aliases.includes(alias))) {
-          return [row.mediaRef, this.toPublicRoute(known)] as const;
+        if (
+          known &&
+          aliases.every((alias) => knownByAlias.get(alias)?.mediaRef === known.mediaRef)
+        ) {
+          return [row.mediaRef, known] as const;
         }
+        if (aliases.length > 1) mayRedirect = true;
         const identity = await this.mediaRegistry.resolveOrMergeVerified({
           type: row.type,
           ids,
@@ -373,10 +385,16 @@ export class MediaCatalogService {
         return [row.mediaRef, this.toPublicRoute(identity)] as const;
       }),
     );
-    return new Map(entries);
+    if (!mayRedirect || entries.length < 2) return new Map(entries);
+
+    // A verified merge can redirect another row, including one outside the requested page.
+    const current = await this.mediaRegistry.resolveRoutes(
+      entries.map(([, route]) => route.mediaRef),
+    );
+    return new Map(entries.map(([key, route]) => [key, current.get(route.mediaRef) ?? route]));
   }
 
-  private toPublicRoute(identity: Pick<CanonicalMediaIdentity, 'mediaRef' | 'slug'>): MediaRoute {
+  private toPublicRoute(identity: MediaRoute): MediaRoute {
     return { mediaRef: identity.mediaRef, slug: identity.slug };
   }
 

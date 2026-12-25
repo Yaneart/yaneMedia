@@ -235,6 +235,86 @@ describe('MediaCatalogService', () => {
     expect(getDetailsByRef).not.toHaveBeenCalled();
   });
 
+  it('reuses 240 registered routes across editorial pages and keeps duplicate positions stable', async () => {
+    const types = ['movie', 'series', 'anime'] as const;
+    const rows = Array.from({ length: 240 }, (_, i) =>
+      createCollectionRow('kinopoisk:' + (i + 1), types[i % 3], 'picks', 1, i + 1),
+    );
+    const { service, mediaRegistry } = createService({ collectionRows: [...rows, rows[0]] });
+    const merge = jest.spyOn(mediaRegistry, 'resolveOrMergeVerified');
+    const resolve = jest.spyOn(mediaRegistry, 'resolve');
+    const batch = jest.spyOn(mediaRegistry, 'resolveRoutes');
+    const first = await service.getCollection('editorial-picks', 0, 24);
+    expect(merge).toHaveBeenCalledTimes(240);
+    const routes = new Map(
+      rows.map(({ mediaRef }) => [
+        mediaRef,
+        {
+          mediaRef: canonicalMediaRef(mediaRef),
+          slug: mediaRef.replace(':', '-'),
+        },
+      ]),
+    );
+    batch.mockResolvedValue(routes);
+    for (const offset of [0, 24, 239, 240, 241]) {
+      const page = await service.getCollection('editorial-picks', offset, 24);
+      expect(page).toMatchObject({ total: 240, offset, limit: 24 });
+      expect(page.items.map(({ title }) => title)).toEqual(
+        rows.slice(offset, offset + 24).map(({ title }) => title),
+      );
+      if (offset === 0) expect(page).toEqual(first);
+    }
+    expect(batch).toHaveBeenCalledTimes(6);
+    expect(merge).toHaveBeenCalledTimes(240);
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it.each(['missing', 'split'])(
+    'merges a %s alias outside the page before using known routes',
+    async (state) => {
+      const rows = [
+        createCollectionRow('kinopoisk:1', 'movie', 'picks', 1, 1),
+        createCollectionRow('imdb:tt0000002', 'movie', 'picks', 1, 2),
+      ];
+      const { service, mediaRegistry, repository } = createService({ collectionRows: rows });
+      jest.spyOn(repository, 'findPublishedIdentities').mockResolvedValue([
+        {
+          mediaRef: rows[1].mediaRef,
+          externalIds: { kinopoisk: '1', imdb: 'tt0000002' },
+          provenance: ['test'],
+        },
+      ]);
+      const old = { mediaRef: canonicalMediaRef('old'), slug: 'old' };
+      const current =
+        state === 'split' ? { mediaRef: canonicalMediaRef('winner'), slug: 'winner' } : old;
+      const known = new Map([[rows[0].mediaRef, old]]);
+      if (state === 'split') known.set(rows[1].mediaRef, current);
+      const batch = jest
+        .spyOn(mediaRegistry, 'resolveRoutes')
+        .mockResolvedValueOnce(known)
+        .mockResolvedValueOnce(
+          new Map([
+            [old.mediaRef, current],
+            [current.mediaRef, current],
+          ]),
+        );
+      const merge = jest.spyOn(mediaRegistry, 'resolveOrMergeVerified').mockResolvedValue({
+        ...current,
+        type: 'movie',
+        ids: { imdb: 'tt0000002', kinopoisk: '1' },
+        aliases: rows.map((row) => row.mediaRef),
+      });
+      const page = await service.getCollection('editorial-picks', 0, 1);
+      expect(page.items).toMatchObject([current]);
+      batch.mockResolvedValue(new Map(rows.map(({ mediaRef }) => [mediaRef, current])));
+      expect(await service.getCollection('editorial-picks', 0, 1)).toEqual(page);
+      expect(merge).toHaveBeenCalledTimes(1);
+      expect(merge).toHaveBeenCalledWith(
+        expect.objectContaining({ ids: { imdb: 'tt0000002', kinopoisk: '1' } }),
+      );
+    },
+  );
+
   it('builds the combined editorial collection in movie-series-anime order', async () => {
     const rows = [
       createCollectionRow('anilist:1', 'anime', 'anime-editorial-picks', 1, 1),
