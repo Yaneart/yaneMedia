@@ -2,6 +2,14 @@ import { afterAll, afterEach, describe, expect, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 
 GlobalRegistrator.register();
+// Happy DOM does not deliver the initial visibility notification.
+globalThis.IntersectionObserver = class extends IntersectionObserver {
+  constructor(callback: IntersectionObserverCallback) {
+    super(callback);
+    this.observe = (target) =>
+      callback([{ target, isIntersecting: true } as IntersectionObserverEntry], this);
+  }
+};
 const { act } = await import('react');
 const { cleanup, fireEvent, render, waitFor } = await import('@testing-library/react');
 const { MediaGrid } = await import('../src/shared/ui/MediaGrid');
@@ -147,17 +155,61 @@ const items = Array.from({ length: 100 }, (_, index) => (
   </article>
 ));
 
+const mediaStyle = { gridTemplateColumns: '280px 280px', gridAutoFlow: 'row' };
+
+test('a long media grid renders only nearby cards from the first mount through scrolling', async () => {
+  let calls = 0;
+  function Card({ index }: { index: number }) {
+    calls++;
+    return <button>{index}</button>;
+  }
+  const view = render(
+    <main>
+      <MediaGrid virtualized style={mediaStyle}>
+        {Array.from({ length: 1000 }, (_, index) => (
+          <Card key={index} index={index} />
+        ))}
+      </MediaGrid>
+    </main>,
+  );
+  await view.findByText('0');
+  expect(calls).toBeLessThan(30);
+  const main = view.container.querySelector('main')!;
+  main.scrollTop = 3000;
+  fireEvent.scroll(main);
+  await view.findByText('16');
+  expect(view.queryByText('0')).toBeNull();
+  expect(view.container.querySelectorAll('button').length).toBeLessThan(30);
+});
+
+test('media grid keeps all cards without main or in a horizontal layout', () => {
+  const view = render(
+    <MediaGrid virtualized style={mediaStyle}>
+      {items}
+    </MediaGrid>,
+  );
+  expect(view.container.querySelectorAll('article')).toHaveLength(100);
+  view.rerender(
+    <main>
+      <MediaGrid virtualized style={{ ...mediaStyle, gridAutoFlow: 'column' }}>
+        {items}
+      </MediaGrid>
+    </main>,
+  );
+  expect(view.container.querySelectorAll('article')).toHaveLength(100);
+});
+
 test('media grid skips virtual rows for short lists and restores them as the list grows', async () => {
   const grid = (count: number) => (
     <main>
-      <MediaGrid virtualized style={{ gridTemplateColumns: '280px 280px', gridAutoFlow: 'row' }}>
+      <MediaGrid virtualized style={mediaStyle}>
         {items.slice(0, count)}
       </MediaGrid>
     </main>
   );
-  const view = render(grid(8));
+  const view = render(grid(12));
   expect(view.container.querySelector('[data-virtual-grid]')).toBeNull();
-  expect(view.container.querySelectorAll('article')).toHaveLength(8);
+  expect(view.container.querySelectorAll('article')).toHaveLength(12);
   view.rerender(grid(100));
   await waitFor(() =>
     expect(view.container.querySelector('[data-virtual-count="100"]')).not.toBeNull(),
@@ -213,6 +265,7 @@ describe('virtual card grids', () => {
     await waitFor(() => {
       expect(view.container.querySelector('[data-virtual-count="100"]')).not.toBeNull();
     });
+    expect(mounted.size).toBeGreaterThan(0);
     expect(mounted.size).toBeLessThan(30);
   });
 
@@ -268,7 +321,13 @@ describe('virtual card grids', () => {
   });
 
   test('Tab can move to the next logical card beyond the mounted range', async () => {
-    const view = render(<Grid />);
+    const view = render(
+      <main>
+        <MediaGrid virtualized style={mediaStyle}>
+          {items}
+        </MediaGrid>
+      </main>,
+    );
     const articles = view.container.querySelectorAll('article');
     const last = articles[articles.length - 1];
     const nextIndex = Number(last.querySelector('a')!.hash.replace('#item-', '')) + 1;
