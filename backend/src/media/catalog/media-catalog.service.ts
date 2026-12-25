@@ -24,6 +24,7 @@ import { EditorialCatalogRepository } from './editorial-catalog.repository';
 
 const FALLBACK_CACHE_TTL_MS = 5 * 60_000;
 const FALLBACK_STALE_TTL_MS = 30 * 60_000;
+const FALLBACK_CACHE_MAX_ENTRIES = 500;
 const FALLBACK_CONCURRENCY = 3;
 const MEDIA_TYPES = ['movie', 'series', 'anime'] as const;
 
@@ -266,6 +267,13 @@ export class MediaCatalogService {
   }
 
   private async resolveFallbacks(mediaRefs: readonly string[]): Promise<SummaryResolution[]> {
+    if (!mediaRefs.length) return [];
+
+    const now = Date.now();
+    for (const [key, entry] of this.fallbackCache) {
+      if (now >= entry.staleUntil) this.fallbackCache.delete(key);
+    }
+
     const resolutions = new Array<SummaryResolution>(mediaRefs.length);
     let nextIndex = 0;
     const worker = async () => {
@@ -314,7 +322,12 @@ export class MediaCatalogService {
         expiresAt: now + FALLBACK_CACHE_TTL_MS,
         staleUntil: now + FALLBACK_CACHE_TTL_MS + FALLBACK_STALE_TTL_MS,
       };
+      this.fallbackCache.delete(mediaRef);
       this.fallbackCache.set(mediaRef, entry);
+      if (this.fallbackCache.size > FALLBACK_CACHE_MAX_ENTRIES) {
+        const oldest = this.fallbackCache.keys().next();
+        if (!oldest.done) this.fallbackCache.delete(oldest.value);
+      }
       return { ...entry, unavailable: false };
     } catch (error) {
       if (!(error instanceof ServiceUnavailableException)) throw error;

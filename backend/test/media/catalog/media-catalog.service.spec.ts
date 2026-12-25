@@ -432,6 +432,80 @@ describe('MediaCatalogService', () => {
     );
   });
 
+  describe('fallback cache', () => {
+    const refs = Array.from({ length: 501 }, (_, index) => `imdb:tt${1000000 + index}`);
+    const minute = 60_000;
+
+    function setup() {
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(0);
+      const getDetailsByRef = jest.fn((mediaRef: string) =>
+        Promise.resolve({ details: createRow(mediaRef, 'movie'), meta: healthyMeta }),
+      );
+      const { service } = createService({ getDetailsByRef });
+      return { clock, service, getDetailsByRef, cache: service['fallbackCache'] };
+    }
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('refreshes at five minutes and stops serving stale data at 35 minutes', async () => {
+      const { clock, service, getDetailsByRef, cache } = setup();
+      const resolve = () => service.resolveMediaRefs([refs[0]]);
+      const initial = await resolve();
+      getDetailsByRef.mockRejectedValue(new ServiceUnavailableException());
+
+      clock.mockReturnValue(5 * minute - 1);
+      await expect(resolve()).resolves.toEqual(initial);
+      expect(getDetailsByRef).toHaveBeenCalledTimes(1);
+      for (const now of [5 * minute, 35 * minute - 1]) {
+        clock.mockReturnValue(now);
+        await expect(resolve()).resolves.toMatchObject({
+          items: initial.items,
+          degraded: true,
+          stale: true,
+        });
+      }
+      clock.mockReturnValue(35 * minute);
+      await expect(resolve()).rejects.toThrow(ServiceUnavailableException);
+      expect(cache.size).toBe(0);
+    });
+
+    it('removes expired keys even when the next batch uses entirely different refs', async () => {
+      const { service, clock, cache } = setup();
+      await service.resolveMediaRefs(refs.slice(0, 60));
+      expect(cache.size).toBe(60);
+      clock.mockReturnValue(36 * minute);
+      const next = refs.slice(60, 120);
+      await service.resolveMediaRefs(next);
+      expect(new Set(cache.keys())).toEqual(new Set(next));
+    });
+
+    it('evicts the oldest write at capacity and keeps refreshed entries', async () => {
+      const { service, clock, cache } = setup();
+      for (let i = 0; i < 500; i += 60) {
+        await service.resolveMediaRefs(refs.slice(i, Math.min(i + 60, 500)));
+      }
+      clock.mockReturnValue(5 * minute);
+      await service.resolveMediaRefs([refs[0]]);
+      await service.resolveMediaRefs([refs[500]]);
+      expect(cache.size).toBe(500);
+      expect(cache.has(refs[0])).toBe(true);
+      expect(cache.has(refs[1])).toBe(false);
+      expect(cache.has(refs[500])).toBe(true);
+    });
+
+    it('releases a shared failed request so the next call can retry', async () => {
+      const { service, getDetailsByRef } = setup();
+      getDetailsByRef.mockRejectedValueOnce(new Error('failed lookup'));
+      const resolve = () => service.resolveMediaRefs([refs[0]]);
+      await Promise.all(
+        [resolve(), resolve()].map((result) => expect(result).rejects.toThrow('failed lookup')),
+      );
+      expect(getDetailsByRef).toHaveBeenCalledTimes(1);
+      await expect(resolve()).resolves.toMatchObject({ partial: false });
+      expect(getDetailsByRef).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('reuses one fallback request for simultaneous unknown summary resolutions', async () => {
     let complete:
       ((value: Awaited<ReturnType<MediaService['getDetailsByRef']>>) => void) | undefined;
