@@ -1,0 +1,44 @@
+// Test process only. Keep the real entry points, bootstrap, modules and storage.
+const assert = require('node:assert/strict');
+const { existsSync } = require('node:fs');
+assert.equal(existsSync('.env'), false);
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.DATABASE_URL, 'postgresql://pilot:pilot@127.0.0.1:5432/pilot');
+assert.equal(process.env.MEDIA_ASSETS_ROOT, '/fixture/media');
+assert.equal(process.env.TORRENT_STREAMING_ENABLED, 'false');
+
+const mode = process.argv[2];
+assert.ok(mode === 'home' || mode === 'public');
+
+function disable(provider, method) {
+  assert.equal(typeof provider.prototype[method], 'function');
+  provider.prototype[method] = () => {};
+}
+
+const src = '../../src/';
+disable(require(src + 'media/releases/releases.service').ReleasesService, 'startWarmup');
+disable(require(src + 'friends/friends.socket').FriendsSocket, 'onModuleInit');
+disable(
+  require(src + 'profile/profile-asset-cleanup.service').ProfileAssetCleanupService,
+  'onModuleInit',
+);
+const notifications = src + 'release-notifications/';
+disable(require(notifications + 'notification-delivery').NotificationDelivery, 'onModuleInit');
+disable(
+  require(notifications + 'push-notifications.service').PushNotificationsService,
+  'onApplicationBootstrap',
+);
+disable(
+  require(notifications + 'release-notifications.scheduler').ReleaseNotificationsScheduler,
+  'onApplicationBootstrap',
+);
+disable(
+  require(src + 'telegram-bot/telegram-bot-polling').TelegramBotPolling,
+  'onApplicationBootstrap',
+);
+disable(
+  require(src + 'telegram-bot/telegram-bot-delivery').TelegramBotDelivery,
+  'onApplicationBootstrap',
+);
+if (mode === 'public') disable(require(src + 'rooms/rooms.service').RoomsService, 'onModuleInit');
+require(src + (mode === 'home' ? 'main' : 'main.public'));
