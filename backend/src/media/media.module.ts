@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { ArtworkDiskCache } from './assets/artwork-disk-cache';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DatabaseModule } from '../database/database.module';
@@ -59,6 +61,12 @@ import { KidsService } from './kids/kids.service';
     CountrySearchService,
     MediaRecommendationsService,
     MediaEgress,
+    {
+      provide: ArtworkDiskCache,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) =>
+        new ArtworkDiskCache(join(config.getOrThrow<string>('MEDIA_ASSETS_ROOT'), 'external')),
+    },
     ExternalArtworkService,
     ReleasesService,
     KidsService,

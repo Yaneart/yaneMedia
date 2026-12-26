@@ -6,6 +6,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { AppLogger } from '../../platform/logging/app-logger';
+import { ArtworkDiskCache, type Original } from './artwork-disk-cache';
 import sharp from 'sharp';
 import { MediaEgress, redirectLocation } from '../media-egress';
 import type { MediaDetailsDto } from '../dto/media-details.dto';
@@ -40,7 +41,6 @@ const MAX_PENDING = MAX_DOWNLOADS + 48;
 const MAX_CACHED_ORIGINALS = 256;
 const ORIGINAL_CACHE_BYTES = 64 * 1024 * 1024;
 const ARTWORK_HAPP_TIMEOUT_MS = 3_000;
-type Original = { bytes: Buffer; contentType: string };
 type Download = { request: Promise<Original>; cancel: AbortController; users: number };
 
 const VARIANT_CACHE_SIZE = 64;
@@ -81,6 +81,7 @@ export class ExternalArtworkService {
   constructor(
     private readonly egress: MediaEgress,
     @Optional() private readonly logger?: AppLogger,
+    @Optional() private readonly disk?: ArtworkDiskCache,
   ) {}
 
   publicUrl(source: string): string {
@@ -136,7 +137,10 @@ export class ExternalArtworkService {
 
     const key = `${kind}:${width}:${url.href}`;
     const cached = this.variants.get(key);
-    if (cached && cached.expiresAt > Date.now()) return cached.bytes;
+    if (cached && cached.expiresAt > Date.now()) {
+      await this.disk?.touch(url.href);
+      return cached.bytes;
+    }
     const pending = this.pendingVariants.get(key);
     if (pending) return pending;
     if (this.pendingVariants.size >= VARIANT_MAX_PENDING) {
@@ -173,7 +177,12 @@ export class ExternalArtworkService {
       if (artwork.length > maxBytes) throw new Error('Converted artwork exceeds size limit');
       return artwork;
     } catch {
-      this.originals.delete(source);
+      const original = this.originals.get(source);
+      if (original) {
+        this.originals.delete(source);
+        this.originalBytes -= original.bytes.length;
+      }
+      await this.disk?.delete(source);
       throw new BadGatewayException(`External ${kind} unavailable`);
     }
   }
@@ -188,6 +197,7 @@ export class ExternalArtworkService {
       this.originals.delete(key);
       if (cached.expiresAt > Date.now()) {
         this.originals.set(key, cached);
+        await this.disk?.touch(key);
         return cached;
       }
       this.originalBytes -= cached.bytes.length;
@@ -198,7 +208,7 @@ export class ExternalArtworkService {
         throw new ServiceUnavailableException('Artwork queue full');
       const cancel = new AbortController();
       const deadline = AbortSignal.any([cancel.signal, AbortSignal.timeout(15_000)]);
-      const request = this.download(url, deadline).finally(() => {
+      const request = this.load(url, deadline).finally(() => {
         if (this.downloads.get(key)?.cancel === cancel) this.downloads.delete(key);
       });
       task = { request, cancel, users: 0 };
@@ -219,6 +229,29 @@ export class ExternalArtworkService {
       signal?.removeEventListener('abort', release);
       if (!signal?.aborted) release();
     }
+  }
+
+  private async load(url: URL, signal: AbortSignal): Promise<Original> {
+    const stored = this.disk && (await this.disk.get(url.href));
+    signal.throwIfAborted();
+    const image = stored ?? (await this.download(url, signal));
+    if (!stored && this.disk && !signal.aborted) await this.disk.put(url.href, image);
+    const size = image.bytes.length;
+    if (size <= 1024 * 1024) {
+      for (const [key, oldest] of this.originals) {
+        if (
+          this.originals.size < MAX_CACHED_ORIGINALS &&
+          this.originalBytes + size <= ORIGINAL_CACHE_BYTES
+        )
+          break;
+        this.originals.delete(key);
+        this.originalBytes -= oldest.bytes.length;
+      }
+      const previous = this.originals.get(url.href);
+      this.originalBytes += size - (previous?.bytes.length ?? 0);
+      this.originals.set(url.href, { ...image, expiresAt: Date.now() + VARIANT_CACHE_MS });
+    }
+    return image;
   }
 
   private async download(url: URL, signal: AbortSignal): Promise<Original> {
@@ -253,22 +286,12 @@ export class ExternalArtworkService {
         chunks.push(chunk);
       }
       if (!size) throw new Error('Empty artwork');
-      const image = { bytes: Buffer.concat(chunks, size), contentType };
-      if (size <= 1024 * 1024) {
-        for (const [key, oldest] of this.originals) {
-          if (
-            this.originals.size < MAX_CACHED_ORIGINALS &&
-            this.originalBytes + size <= ORIGINAL_CACHE_BYTES
-          )
-            break;
-          this.originals.delete(key);
-          this.originalBytes -= oldest.bytes.length;
-        }
-        const previous = this.originals.get(url.href);
-        this.originalBytes += size - (previous?.bytes.length ?? 0);
-        this.originals.set(url.href, { ...image, expiresAt: Date.now() + VARIANT_CACHE_MS });
+      const bytes = Buffer.concat(chunks, size);
+      if (this.disk) {
+        reason = 'invalid_image';
+        await sharp(bytes).metadata();
       }
-      return image;
+      return { bytes, contentType };
     } catch (error) {
       if (
         error instanceof NotFoundException ||
