@@ -12,6 +12,7 @@
 <p align="center">
   <strong><a href="https://yanemedia.online">Открыть yaneMedia</a></strong>
   · <a href="LOCAL_SETUP.md">Запустить у себя</a>
+  · <a href="docs/README.md">Документация</a>
 </p>
 
 ![Главная страница yaneMedia в тёмной теме](assets/screenshots/home-dark.png)

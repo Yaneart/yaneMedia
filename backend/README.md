@@ -120,7 +120,7 @@ Home и Public используют общие модули каталога, а
 
 Docker targets `home` и `public` выбираются через Compose и имеют разные теги образов. Public runtime содержит только скомпилированный граф, общие миграции и служебные команды каталога; исходники Home и FFmpeg в него не копируются. `db:migrate`, `catalog:sync`, `catalog:rebuild`, `catalog:assets:cleanup` работают в обоих образах. Генерация новых миграций выполняется из исходников, а не внутри Public runtime. Общая схема БД сохраняет домашние сессии и их очистку при logout/reset password; миграций для переключения режима нет.
 
-В обоих режимах `/api/v1/health/ready` описывает готовность API независимо от torrent. `/api/v1/health/ready/torrent` возвращает `ready` в исправном Home и `disabled` в Public. Метрики `/api/v1/health/torrent-metrics` и server video routes доступны только в Home. Поиск `/api/v1/torrent-discovery` остаётся отдельным metadata API по контракту LC-005.
+В обоих режимах `/api/v1/health/ready` описывает готовность API независимо от torrent. `/api/v1/health/ready/torrent` возвращает `ready` в исправном Home и `disabled` в Public. Метрики `/api/v1/health/torrent-metrics` и server video routes доступны только в Home. Поиск `/api/v1/torrent-discovery` остаётся отдельным metadata API для обоих режимов. См. [контракт поиска и получения locator в Public](../docs/companion.md#discovery-и-граница-locators) и [настройку JacRed и Knaben](../torrserver/DISCOVERY.md).
 
 Целевые проверки границы: `bun run test --runInBand --runTestsByPath test/deployment/public-boundary.spec.ts test/deployment/compose-boundary.spec.ts`. Docker-прогон переключения описан в [Home/Public](../docs/home-torrent.md).
 

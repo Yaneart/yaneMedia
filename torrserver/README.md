@@ -3,8 +3,8 @@
 Первый запуск Home на Windows, Linux и macOS: [три простых шага](SETUP.md).
 
 This is the preserved **Home** implementation. Public mode does not start this service.
-Use [Home/Public switching](../docs/home-torrent.md); viewer-local companion work follows
-the [current roadmap](../docs/development/roadmap.md). The commands below refer to Home.
+See [Home/Public switching](../docs/home-torrent.md) and [local playback with yaneCompanion in Public](../docs/companion.md).
+The commands below refer to Home.
 
 Operator procedures: [эксплуатация, диагностика, обновление, rollback и отключение](OPERATIONS.md).
 Browser/codec evidence and limits: [acceptance](ACCEPTANCE.md).
