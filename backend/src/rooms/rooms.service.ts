@@ -10,6 +10,8 @@ import {
 } from '@nestjs/common';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { FriendsSocket } from '../friends/friends.socket';
+import { ConfigService } from '@nestjs/config';
+import { loadTurn } from './turn';
 import { Voice } from './voice';
 import { FriendsService } from '../friends/friends.service';
 import { plainToInstance } from 'class-transformer';
@@ -76,11 +78,17 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
   private readonly requests = new Map<string, WatchRequest>();
   private timer?: NodeJS.Timeout;
 
-  private readonly voice = new Voice((id, user) => this.rooms.get(id)?.members.has(user) ?? false);
+  private readonly voice: Voice;
   constructor(
     private readonly friends: FriendsService,
     private readonly socket: FriendsSocket,
-  ) {}
+    config: ConfigService = new ConfigService(),
+  ) {
+    this.voice = new Voice(
+      (id, user) => this.rooms.get(id)?.members.has(user) ?? false,
+      loadTurn(config.get<string>('TURN_HOST'), config.get<string>('TURN_CONFIG_FILE')),
+    );
+  }
 
   onModuleInit() {
     this.socket.voice.on('message', this.voice.message).on('disconnect', this.voice.disconnect);

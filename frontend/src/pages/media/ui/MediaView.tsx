@@ -1,4 +1,5 @@
 import { useParams, useSearchParams } from 'react-router';
+import { useRoomStart } from '@/features/rooms/useRoomStart';
 import { useViewerStatus } from '@/features/rooms/useViewerStatus';
 import { postRoom, useRoomRenewal, useRooms } from '@/features/rooms/useRooms';
 import {
@@ -1662,6 +1663,12 @@ export function MediaView({
     setPlayerStatus('loading');
   };
 
+  const roomStartIssue = useRoomStart(
+    roomPlayback,
+    isPlayerStarted || directSourceUnconfirmed ? undefined : playerSource,
+    startBrowserPlayback,
+  );
+
   const loadPlayer = () => {
     if (selectedSource && !getMediaSourcePlaybackIssue(selectedSource)) {
       startBrowserPlayback(selectedSource);
@@ -1772,7 +1779,7 @@ export function MediaView({
                         issue ||
                         (room.binding !== binding && episodeMatches
                           ? 'Выберите релиз комнаты и соответствующую серию.'
-                          : syncMessage)
+                          : roomStartIssue || syncMessage)
                       )}
                     </span>
                   )}
@@ -1936,7 +1943,14 @@ export function MediaView({
                 source={playerSource}
                 isStarted={isPlayerStarted}
                 isSelectingSource={isSelectingSource}
-                shouldAutoPlay={localSelected ? !localPaused : mediaSession?.state === 'playing'}
+                shouldAutoPlay={
+                  localSelected
+                    ? !localPaused
+                    : mediaSession?.state === 'playing' &&
+                      (!roomPlayback ||
+                        roomPlayback.room.owner ||
+                        roomPlayback.room.playback.playing)
+                }
                 initialPositionSeconds={
                   localSelected
                     ? (local.playback?.position ?? 0)

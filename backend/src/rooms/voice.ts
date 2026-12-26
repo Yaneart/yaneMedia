@@ -1,3 +1,4 @@
+import { turnServer, type loadTurn } from './turn';
 import { WebSocket } from 'ws';
 
 type Participant = { socket: WebSocket; attempt?: string };
@@ -9,14 +10,18 @@ function send(
   user?: string,
   value?: string,
   peerAttempt?: string,
+  turn?: ReturnType<typeof turnServer>,
 ) {
   if (socket.readyState === WebSocket.OPEN)
-    socket.send(JSON.stringify({ room, type, user, value, attempt, peerAttempt }));
+    socket.send(JSON.stringify({ room, type, user, value, attempt, peerAttempt, turn }));
 }
 
 export class Voice {
   private calls = new Map<string, Map<string, Participant>>();
-  constructor(private member: (room: string, user: string) => boolean) {}
+  constructor(
+    private member: (room: string, user: string) => boolean,
+    private readonly turn?: ReturnType<typeof loadTurn>,
+  ) {}
 
   message = (user: string, socket: WebSocket, raw: string) => {
     let data: unknown;
@@ -37,7 +42,15 @@ export class Voice {
       this.disconnect(socket);
       const peers = this.calls.get(room) ?? new Map<string, Participant>();
       this.calls.set(room, peers);
-      send(participant, room, 'ready', user);
+      send(
+        participant,
+        room,
+        'ready',
+        user,
+        undefined,
+        undefined,
+        this.turn && turnServer(this.turn, user),
+      );
       for (const [id, peer] of peers) {
         send(participant, room, 'wait', id, undefined, peer.attempt);
         send(peer, room, 'offerTo', user, undefined, attempt);

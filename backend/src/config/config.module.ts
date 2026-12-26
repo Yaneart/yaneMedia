@@ -25,6 +25,8 @@ export const appConfigValidationSchema = Joi.object({
     .uri({ scheme: ['postgres', 'postgresql'] })
     .required(),
   SESSION_TTL_DAYS: Joi.number().integer().min(1).max(365).default(30),
+  TURN_HOST: Joi.string().hostname().empty('').optional(),
+  TURN_CONFIG_FILE: secretFileSchema.empty('').optional(),
   CURSOR_SECRET: Joi.string().min(32).optional(),
   PASSWORD_RESET_MIN_RESPONSE_MS: Joi.number().integer().min(0).max(5000).default(500),
   SMTP_HOST: Joi.string().trim().hostname().allow('').optional(),
@@ -159,6 +161,7 @@ export const appConfigValidationSchema = Joi.object({
     .optional(),
   KNABEN_BASE_URL: torrServerOriginSchema.allow('').optional(),
 })
+  .and('TURN_HOST', 'TURN_CONFIG_FILE')
   .and('WEB_PUSH_PUBLIC_KEY', 'WEB_PUSH_PRIVATE_KEY', 'WEB_PUSH_CONTACT')
   .and(
     'TELEGRAM_BOT_TOKEN',

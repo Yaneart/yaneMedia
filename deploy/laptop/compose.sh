@@ -9,7 +9,7 @@ compose=(docker compose -p yanemedia -f compose.yaml -f compose.public.yaml -f "
 services=$("${compose[@]}" config --services)
 while IFS= read -r service; do
   case "$service" in
-    postgres|backend|frontend|happ|media-direct) ;;
+    postgres|backend|frontend|happ|media-direct|turn) ;;
     *) echo "Unexpected Laptop service '$service'. Check COMPOSE_PROFILES and .env." >&2; exit 2 ;;
   esac
 done <<< "$services"

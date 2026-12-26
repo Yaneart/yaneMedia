@@ -15,6 +15,53 @@ services:
     volumes:
       - ./deploy/laptop/run:/run/media-egress:ro
 
+  turn:
+    profiles: [turn]
+    image: coturn/coturn:4.19.2@sha256:ccdbc51e6f072130b0fc9eebda21f8d026d0a25581746c52557e887818011a3f
+    network_mode: host
+    restart: unless-stopped
+    user: "${MEDIA_EGRESS_UID:-1000}:${MEDIA_EGRESS_GID:-1000}"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE] # File capability required by the coturn binary.
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:size=8m,mode=1777,nosuid,nodev
+    volumes:
+      - ./deploy/laptop/run/turn.conf:/etc/turnserver.conf:ro
+    entrypoint: [turnserver]
+    command:
+      - -c
+      - /etc/turnserver.conf
+      - --realm=yanemedia.online
+      - --listening-ip=${TURN_LAN_IP:-192.168.1.114}
+      - --relay-ip=${TURN_LAN_IP:-192.168.1.114}
+      - --listening-device=${MEDIA_EGRESS_INTERFACE:-wlp3s0}
+      - --relay-device=${MEDIA_EGRESS_INTERFACE:-wlp3s0}
+      - --external-ip=${TURN_PUBLIC_IP:-89.112.10.57}/${TURN_LAN_IP:-192.168.1.114}
+      - --listening-port=3478
+      - --min-port=25000
+      - --max-port=25031
+      - --relay-threads=2
+      - --use-auth-secret
+      - --fingerprint
+      - --no-tls
+      - --no-tcp-relay
+      - --no-multicast-peers
+      - --denied-peer-ip=0.0.0.0-0.255.255.255
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=100.64.0.0-100.127.255.255
+      - --denied-peer-ip=127.0.0.0-127.255.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+      - --denied-peer-ip=198.18.0.0-198.19.255.255
+      - --total-quota=32
+      - --user-quota=12
+      - --max-bps=64000
+      - --pidfile=/tmp/turnserver.pid
+      - --log-file=stdout
+
   happ:
     image: node:24.18.0-bookworm-slim
     network_mode: host

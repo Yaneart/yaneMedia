@@ -76,7 +76,7 @@ export function VoiceSettings({
       </div>
       {ready && (
         <div className="mt-3 max-h-44 space-y-3 overflow-y-auto overscroll-contain pb-1">
-          {speakers.map(({ id, speaking, connected, muted }, i) => {
+          {speakers.map(({ id, speaking, connected, muted, route, receiving }, i) => {
             const member = room.members.find((p) => p.userId === id);
             const name = member?.displayName ?? (i ? 'Участник' : 'Вы');
             const url = member && mapAvatarUrl(member.avatarUrl);
@@ -110,6 +110,18 @@ export function VoiceSettings({
                         : speaking
                           ? 'Говорит'
                           : 'В звонке'}
+                    {!!i && connected && (
+                      <div className="text-text-secondary">
+                        {route === 'relay'
+                          ? 'Через TURN'
+                          : route === 'direct'
+                            ? 'Напрямую'
+                            : 'Проверяем связь…'}
+                        {!muted &&
+                          receiving !== undefined &&
+                          (receiving ? ' · Аудио поступает' : ' · Нет аудиоданных')}
+                      </div>
+                    )}
                   </div>
                 </div>
                 {!!i && (

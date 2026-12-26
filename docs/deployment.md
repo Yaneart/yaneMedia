@@ -6,7 +6,7 @@
 [Обёртка Compose](../deploy/laptop/compose.sh) объединяет [базовый файл](../compose.yaml),
 [Public](../compose.public.yaml) и [настройки ноутбука](../deploy/laptop/compose.yaml)
 под именем проекта `yanemedia`. Она допускает только `postgres`, `backend`, `frontend`,
-`happ` и `media-direct`. Отключите профиль `home-torrent`. В Public раздачи
+`happ`, `media-direct` и опциональный `turn`. Отключите профиль `home-torrent`. В Public раздачи
 воспроизводит [Companion](./companion.md) на устройстве зрителя.
 
 ## Первый переход со старой папки docs
@@ -116,6 +116,46 @@ over HTTPS. Для другого интерфейса задайте `MEDIA_EGR
 15 секунд при следующем запросе. Встроенные плееры и потоки браузер получает
 по адресам провайдеров.
 
+## Голосовой ретранслятор TURN
+
+Для [голоса в Public](./watch-party.md#чат-реакции-и-голос) используется
+отдельный сервис coturn. Закрепите адрес ноутбука на роутере и направьте
+на него TCP и UDP 3478, а также UDP 25000–25031 без замены номеров портов.
+В Compose заданы адреса ноутбука и публичного интерфейса роутера. При смене
+сети проверьте `TURN_LAN_IP`, `TURN_PUBLIC_IP` и `MEDIA_EGRESS_INTERFACE`.
+Сокеты coturn привязаны к физическому интерфейсу. На маршруты браузеров
+это не влияет. Диапазон рассчитан на 32 одновременных выделения портов,
+поэтому число доступных звонков зависит от количества участников и соединений.
+
+Один раз создайте общий секрет. Не публикуйте его в клиентской сборке или логах.
+Команда откажется перезаписать уже существующий файл.
+
+```bash
+install -d -m 700 deploy/laptop/run
+(
+  set -euC
+  umask 077
+  key=$(openssl rand -hex 32)
+  printf 'static-auth-secret=%s\n' "$key" > deploy/laptop/run/turn.conf
+)
+bash deploy/laptop/compose.sh up -d --no-deps turn
+```
+
+В `backend/.env` задайте обе переменные. Имя хоста должно указывать на
+публичный адрес роутера.
+
+```dotenv
+TURN_HOST=yanemedia.online
+TURN_CONFIG_FILE=/run/media-egress/turn.conf
+```
+
+Примените изменения командой `bash deploy/laptop/compose.sh up -d --no-deps --wait backend`.
+Перезапуск завершит текущие комнаты. После обновления сайта заново войдите
+в голосовой чат из двух сетей. Проверьте звук в обе стороны и маршрут в
+настройках голоса. Для диагностики контейнера используйте
+`bash deploy/laptop/compose.sh --profile turn logs --tail=30 turn`.
+Без обеих переменных backend поддерживает прямые звонки без ретранслятора.
+
 ## Диагностика
 
 ```bash
@@ -155,6 +195,7 @@ HTTPS, поиск, постеры и перенаправления `/install/ya
   tar -tzf "$backup/assets.tar.gz" > /dev/null
   cp backend/.env "$backup/backend.env"
   tar --exclude=deploy/laptop/run -czf "$backup/laptop.tar.gz" deploy/laptop
+  if test -f deploy/laptop/run/turn.conf; then cp -a deploy/laptop/run/turn.conf "$backup/"; fi
   if test -d deploy/laptop/run/indexnow; then cp -a deploy/laptop/run/indexnow "$backup/"; fi
   if test -d docs/development; then cp -a docs/development "$backup/"; fi
   printf '%s\n' "$backup"
@@ -169,6 +210,8 @@ HTTPS, поиск, постеры и перенаправления `/install/ya
 Возьмите ревизию из `revision`, восстановите `backend/.env`, распакуйте
 `assets.tar.gz` из корня проекта, сверив владельца и права. Сравните
 `laptop.tar.gz` с конфигурацией этой ревизии. Верните файлы IndexNow при наличии.
+Если включён TURN, восстановите `deploy/laptop/run/turn.conf` с правами 600
+перед запуском backend и запустите сервис `turn` отдельно.
 Запустите только PostgreSQL по инструкции первого запуска. Задайте `backup`
 путём к копии и выполните для новой пустой базы:
 

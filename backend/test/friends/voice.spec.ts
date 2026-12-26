@@ -120,3 +120,35 @@ it.each([true, false])('clears active voice calls on destroy (socket first: %s)'
   expect(socket.terminate).toHaveBeenCalledTimes(1);
   expect(socket.send).toHaveBeenCalledTimes(socketFirst ? 1 : 2);
 });
+
+it('issues temporary TURN credentials only to the admitted socket', () => {
+  const voice = new Voice((_room, user) => user !== 'outside', {
+    host: 'example.org',
+    secret: 'a'.repeat(64),
+  });
+  const join = (user: string) => {
+    const send = jest.fn();
+    voice.message(
+      user,
+      { send, readyState: WebSocket.OPEN } as unknown as WebSocket,
+      JSON.stringify({ type: 'join', room: 'r', turn: { urls: 'untrusted' } }),
+    );
+    return send.mock.calls.map(([data]) => JSON.parse(data));
+  };
+  expect(join('outside')[0].turn).toBeUndefined();
+  const [ready] = join('member');
+  expect(ready.turn.urls).toEqual([
+    'turn:example.org:3478?transport=udp',
+    'turn:example.org:3478?transport=tcp',
+  ]);
+  expect(Number(ready.turn.username.split(':')[0])).toBeCloseTo(
+    Math.floor(Date.now() / 1000) + 21600,
+    -1,
+  );
+  expect(ready.turn.credential).toMatch(/^[A-Za-z0-9+/]{27}=$/);
+  expect(ready.turn.username).not.toContain('member');
+  const [other, wait] = join('other');
+  expect(other.turn.username).not.toBe(ready.turn.username);
+  expect(wait.turn).toBeUndefined();
+  expect(join('member')[0].turn).toBeUndefined();
+});

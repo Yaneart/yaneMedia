@@ -1,4 +1,10 @@
-export type Speaker = { id: string; speaking: boolean; connected: boolean; muted?: boolean };
+type Diagnostics = { route?: 'direct' | 'relay'; receiving?: boolean };
+export type Speaker = Diagnostics & {
+  id: string;
+  speaking: boolean;
+  connected: boolean;
+  muted?: boolean;
+};
 
 function monitor(context: AudioContext, stream: MediaStream, remote: boolean) {
   const source = context.createMediaStreamSource(stream);
@@ -7,7 +13,12 @@ function monitor(context: AudioContext, stream: MediaStream, remote: boolean) {
   source.connect(analyser);
   // Chromium needs a media element to start rendering an incoming WebRTC track.
   const audio = remote ? new Audio() : null;
-  if (audio) {
+  // Use the context resumed by the Join click for audible output.
+  const gain = remote ? context.createGain() : null;
+  if (audio && gain) {
+    source.connect(gain);
+    gain.connect(context.destination);
+    audio.muted = true;
     audio.autoplay = true;
     audio.srcObject = stream;
   }
@@ -15,13 +26,14 @@ function monitor(context: AudioContext, stream: MediaStream, remote: boolean) {
   let until = 0;
   return {
     getVolume() {
-      return (audio?.volume ?? 1) * 100;
+      return (gain?.gain.value ?? 1) * 100;
     },
     volume(value: number) {
-      if (audio) audio.volume = value;
+      if (gain) gain.gain.value = value;
     },
     stop: () => {
       source.disconnect();
+      gain?.disconnect();
       if (audio) audio.srcObject = null;
     },
     speaking() {
@@ -34,7 +46,8 @@ function monitor(context: AudioContext, stream: MediaStream, remote: boolean) {
   };
 }
 
-type Peer = {
+type Peer = Diagnostics & {
+  bytes?: number;
   attempt?: string;
   sender: RTCRtpSender;
   status: RTCDataChannel;
@@ -42,8 +55,10 @@ type Peer = {
   pc: RTCPeerConnection;
   meter?: ReturnType<typeof monitor>;
   queue: Promise<void>;
+  candidates: RTCIceCandidateInit[];
 };
 type Signal = {
+  turn?: RTCIceServer;
   room: string;
   type: string;
   user: string;
@@ -63,6 +78,7 @@ export function joinVoice(
 ) {
   const attempt = crypto.randomUUID();
   const context = new AudioContext();
+  const iceServers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
   const peers = new Map<string, Peer>();
   let local: MediaStream | undefined;
   let meter: ReturnType<typeof monitor> | undefined;
@@ -90,15 +106,44 @@ export function joinVoice(
     if (channel.readyState === 'open') channel.send(muted ? 'off' : 'on');
   }
 
+  const diagnostics = window.setInterval(() => {
+    for (const peer of peers.values()) {
+      if (peer.pc.connectionState !== 'connected') continue;
+      void peer.pc
+        .getStats()
+        .then((stats) => {
+          stats.forEach((stat) => {
+            if (stat.type === 'transport' && stat.selectedCandidatePairId) {
+              const pair = stats.get(stat.selectedCandidatePairId);
+              const local = stats.get(pair?.localCandidateId);
+              const remote = stats.get(pair?.remoteCandidateId);
+              if (local && remote)
+                peer.route =
+                  local.candidateType === 'relay' || remote.candidateType === 'relay'
+                    ? 'relay'
+                    : 'direct';
+            }
+            if (stat.type === 'inbound-rtp' && stat.kind === 'audio') {
+              peer.receiving = stat.bytesReceived > (peer.bytes ?? 0);
+              peer.bytes = stat.bytesReceived;
+            }
+          });
+        })
+        .catch(() => {}); // Stats are optional and may race disconnect.
+    }
+  }, 2000);
+
   const timeout = window.setTimeout(() => error(), 30000);
   const timer = window.setInterval(() => {
     if (!self || !meter) return;
     const list: Speaker[] = [
       { id: self, connected: true, speaking: !muted && meter.speaking(), muted },
     ];
-    for (const [id, { pc, meter, muted }] of peers)
+    for (const [id, { pc, meter, muted, route, receiving }] of peers)
       list.push({
         id,
+        route,
+        receiving,
         connected: pc.connectionState === 'connected',
         muted,
         speaking: !muted && (meter?.speaking() ?? false),
@@ -106,8 +151,10 @@ export function joinVoice(
     if (
       list.length !== previous.length ||
       list.some(
-        ({ id, connected, speaking, muted }, i) =>
+        ({ id, connected, speaking, muted, route, receiving }, i) =>
           id !== previous[i].id ||
+          route !== previous[i].route ||
+          receiving !== previous[i].receiving ||
           muted !== previous[i].muted ||
           connected !== previous[i].connected ||
           speaking !== previous[i].speaking,
@@ -146,6 +193,7 @@ export function joinVoice(
     if (stopped) return;
     stopped = true;
     clearInterval(timer);
+    clearInterval(diagnostics);
     clearTimeout(timeout);
     window.removeEventListener('pagehide', error);
     socket.removeEventListener('close', error);
@@ -166,7 +214,7 @@ export function joinVoice(
     fail('Голосовая связь прервана. Подключитесь снова.');
   }
   function create(id: string, peerAttempt?: string) {
-    const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+    const pc = new RTCPeerConnection({ iceServers });
     const status = pc.createDataChannel('mic', { negotiated: true, id: 0 });
     const sender = pc.addTrack(local!.getAudioTracks()[0], local!);
     const peer: Peer = {
@@ -176,6 +224,7 @@ export function joinVoice(
       attempt: peerAttempt,
       muted: false,
       queue: Promise.resolve(),
+      candidates: [],
     };
     status.onopen = () => state(status);
     status.onmessage = ({ data }) => {
@@ -191,16 +240,24 @@ export function joinVoice(
         peer.meter = monitor(context, new MediaStream([track]), true);
     };
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed' && peers.get(id) === peer) error();
+      if (pc.connectionState === 'failed' && peers.get(id) === peer) {
+        stop();
+        fail('Не удалось установить голосовое соединение. Попробуйте другую сеть.');
+      }
     };
     return peer;
   }
-  async function negotiate({ type, user, value }: Signal, { pc }: Peer) {
+  async function negotiate({ type, user, value }: Signal, { pc, candidates }: Peer) {
     if (type === 'ice') {
-      await pc.addIceCandidate(JSON.parse(value));
+      const candidate = JSON.parse(value);
+      if (pc.remoteDescription) await pc.addIceCandidate(candidate);
+      else if (candidates.length < 150) candidates.push(candidate);
       return;
     }
-    if (type === 'offer' || type === 'answer') await pc.setRemoteDescription({ type, sdp: value });
+    if (type === 'offer' || type === 'answer') {
+      await pc.setRemoteDescription({ type, sdp: value });
+      for (const candidate of candidates.splice(0)) await pc.addIceCandidate(candidate);
+    }
     if (type === 'offerTo' || type === 'offer') {
       await pc.setLocalDescription();
       if (peers.get(user)?.pc === pc)
@@ -221,6 +278,7 @@ export function joinVoice(
     }
     if (type === 'ready') {
       self = user;
+      if (signal.turn) iceServers.push(signal.turn);
       tone(440, 659);
       clearTimeout(timeout);
       return;
