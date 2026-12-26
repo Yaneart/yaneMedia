@@ -4,10 +4,10 @@ const { existsSync } = require('node:fs');
 assert.equal(existsSync('.env'), false);
 assert.equal(process.env.NODE_ENV, 'test');
 const registry = process.argv[3] === '--registry';
-assert.equal(
-  process.env.DATABASE_URL,
-  'postgresql://pilot:pilot@127.0.0.1:5432/' + (registry ? 'from_rust' : 'pilot'),
-);
+const catalog = process.argv[3] === '--catalog';
+const database = catalog ? process.argv[4] : registry ? 'from_rust' : 'pilot';
+if (catalog) assert.match(database, /^(home|public)_[12]$/);
+assert.equal(process.env.DATABASE_URL, 'postgresql://pilot:pilot@127.0.0.1:5432/' + database);
 assert.equal(process.env.MEDIA_ASSETS_ROOT, '/fixture/media');
 assert.equal(process.env.TORRENT_STREAMING_ENABLED, 'false');
 
@@ -46,6 +46,16 @@ disable(
   'onApplicationBootstrap',
 );
 if (mode === 'public') disable(require(src + 'rooms/rooms.service').RoomsService, 'onModuleInit');
+if (catalog) {
+  Date.now = () => Date.parse('2026-01-01T12:30:00Z');
+  const { Client } = require('pg');
+  const { appendFileSync } = require('node:fs');
+  const query = Client.prototype.query;
+  Client.prototype.query = function (statement, ...args) {
+    appendFileSync('/fixture/sql', JSON.stringify(statement.text ?? statement) + '\n');
+    return query.call(this, statement, ...args);
+  };
+}
 if (registry) {
   module.exports =
     mode === 'home'

@@ -38,16 +38,18 @@ if [[ ${1:-} == --rust-db ]]; then
   exit
 fi
 
-if [[ ${1:-} == --registry || ${1:-} == --rust-registry ]]; then
-  output=$(mktemp -d "${TMPDIR:?Set TMPDIR to a private task directory}/registry.XXXXXXXX")
-  echo "Registry artifacts: $output"
+if [[ ${1:-} == --registry || ${1:-} == --rust-registry || ${1:-} == --catalog ]]; then
+  suite=registry
+  if [[ $1 == --catalog ]]; then suite=catalog; fi
+  output=$(mktemp -d "${TMPDIR:?Set TMPDIR to a private task directory}/$suite.XXXXXXXX")
+  echo "$suite artifacts: $output"
   docker run --rm --network "container:$db" \
     -v "$PWD/src:/backend/src:ro" -v "$PWD/test:/backend/test:ro" \
     -v "$PWD/drizzle:/backend/drizzle:ro" -v "$PWD/drizzle.config.ts:/backend/drizzle.config.ts:ro" \
     -v "$PWD/package.json:/backend/package.json:ro" -v "$PWD/bun.lock:/current.lock:ro" \
-    "${probe[@]}" -v "$output:/output" "$image" env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp \
+    --tmpfs /fixture "${probe[@]}" -v "$output:/output" "$image" env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp \
     NODE_ENV=test DATABASE_URL=postgresql://pilot:pilot@127.0.0.1:5432/pilot \
-    sh -ec 'cmp bun.lock /current.lock && test ! -e .env && node -r ts-node/register/transpile-only test/contracts/registry.cjs "$1"' sh "$1"
+    sh -ec 'cmp bun.lock /current.lock && test ! -e .env && node -r ts-node/register/transpile-only test/contracts/"$2".cjs "$1"' sh "$1" "$suite"
   exit
 fi
 
