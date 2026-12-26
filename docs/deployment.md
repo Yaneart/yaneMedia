@@ -61,7 +61,8 @@ git ls-tree -r --name-only FETCH_HEAD -- docs
 2. Направьте DNS A на публичный IPv4 и пробросьте TCP 80 и 443 на сервер.
    При смене адреса сверьте [Caddyfile](../deploy/laptop/Caddyfile),
    `FRONTEND_ORIGIN`, `VITE_API_BASE_URL` и разрешённый HTTPS origin Companion.
-   Caddy обслуживает статику, передаёт API и страницы в backend, перенаправляет
+   Caddy обслуживает статику, включая иконки реакций в `/reactions/*`,
+   передаёт API и страницы в backend, перенаправляет
    старый IP с сохранением URI. Сертификаты и данные ACME хранятся в томе
    `yanemedia_laptop-caddy-data`. PostgreSQL и backend не публикуют порты хоста.
 3. Настройте [выход в интернет](#выход-в-интернет). Проверьте владельца каталога
@@ -91,8 +92,8 @@ git status --short
 bash deploy/laptop/update.sh
 ```
 
-`--check` проверяет Compose, доступ к `origin/main`, главную страницу и подборки
-по локальному HTTP. Чистоту ветки проверяет сам запуск обновления.
+`--check` проверяет Compose, доступ к `origin/main`, главную страницу, подборки
+и иконку реакции по локальному HTTP. Чистоту ветки проверяет сам запуск обновления.
 Скрипт блокирует параллельный запуск, выполняет fast-forward, собирает образы,
 создаёт дамп PostgreSQL, проверяет его оглавление и применяет миграции.
 Затем он пытается запустить оба прокси, обновляет backend и frontend и повторяет
@@ -121,6 +122,7 @@ over HTTPS. Для другого интерфейса задайте `MEDIA_EGR
 bash deploy/laptop/compose.sh ps
 bash deploy/laptop/compose.sh logs --tail=80 frontend backend happ media-direct
 curl -fsS -o /dev/null http://127.0.0.1:8080/
+curl -fsS -o /dev/null http://127.0.0.1:8080/reactions/love.png
 curl -fsS http://127.0.0.1:8080/api/v1/health
 curl -fsS -o /dev/null http://127.0.0.1:8080/api/v1/media/home/featured
 curl -fsS --proxy http://127.0.0.1:10809 --noproxy '' https://api.ipify.org

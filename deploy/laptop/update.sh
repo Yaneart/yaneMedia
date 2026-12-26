@@ -9,7 +9,7 @@ export GIT_SSH_COMMAND='ssh -o BatchMode=yes'
 
 check_http() {
   local path
-  for path in / /api/v1/media/home/featured; do
+  for path in / /api/v1/media/home/featured /reactions/love.png; do
     curl -fsS --retry 10 --retry-all-errors --retry-delay 2 --max-time 10 \
       "http://127.0.0.1:8080$path" -o /dev/null
   done
