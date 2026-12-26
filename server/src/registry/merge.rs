@@ -7,6 +7,10 @@ pub(super) async fn merge(
     sources: &[&str],
 ) -> sqlx::Result<()> {
     move_library(tx, target, sources, None).await?;
+    sqlx::query("delete from release_notification_checks where media_ref=any($1)")
+        .bind(sources)
+        .execute(&mut **tx)
+        .await?;
     for statement in [
         "update media_comments set media_ref=$1 where media_ref=any($2)",
         "with moved as (

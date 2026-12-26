@@ -59,6 +59,7 @@ async function prepare() {
   assert.ok(report.numPassedTests > 0 && report.numPassedTests === report.numTotalTests);
   await connected('fixture', (db) => db.query(readFileSync(__dirname + '/registry.sql', 'utf8')));
   if (process.argv[2] === '--rust-registry') {
+    await connected('postgres', (db) => db.query('create database mixed_seed template fixture'));
     await connected('postgres', (db) =>
       db.query('create database merge_baseline template fixture'),
     );
@@ -291,7 +292,8 @@ async function main() {
       client.query('alter database replay reset default_transaction_read_only'),
     );
     await compareRegistration();
-    return compareMerges();
+    await compareMerges();
+    return require('./mixed.cjs')({ connected, callRust, target, source, owner, bridge, snapshot });
   }
   const baseline = await connected('baseline', (client) => record(client, 'baseline'));
   await connected('replay', async (client) => {

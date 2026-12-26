@@ -1,4 +1,5 @@
 import { lockUserMedia } from '../../user-media/user-media-write';
+import { releaseNotificationChecks } from '../../release-notifications/release-notification.entity';
 import { mediaComments } from '../../media-comments/entities/media-comment.entity';
 import { friendships } from '../../friends/friendship.entity';
 import { telegramBotMutes } from '../../telegram-bot/telegram-bot.schema';
@@ -262,6 +263,10 @@ export class MediaRegistryService {
             canonicalMediaRef: work.mediaRef,
           })),
         );
+        // A check for the source must not postpone the next check of the target.
+        await transaction
+          .delete(releaseNotificationChecks)
+          .where(inArray(releaseNotificationChecks.mediaRef, redirectedRefs));
         // Only a registry merge moves whole discussions and shared lists.
         // Comment creation locks the work row before inserting.
         await transaction

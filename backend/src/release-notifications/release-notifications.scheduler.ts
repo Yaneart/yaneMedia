@@ -136,16 +136,25 @@ export class ReleaseNotificationsScheduler implements OnApplicationBootstrap, On
     const now = new Date();
     const reminder = release && getReleaseReminder(release, now);
     const db = this.database.db;
-    if (reminder) {
-      const notices = await db.transaction(async (tx) => {
-        await lockUserMedia(tx, 'write');
-        const {
-          rows: [work],
-        } = await tx.execute<{ slug: string }>(sql`
+    const notices = await db.transaction(async (tx) => {
+      await lockUserMedia(tx, 'write');
+      const {
+        rows: [work],
+      } = await tx.execute<{ slug: string }>(sql`
           select slug from media_works where media_ref = ${mediaRef} and redirect_media_ref is null for share
         `);
-        if (!work) return [];
-        const { rows } = await tx.execute<{ id: string; userId: string; popup: boolean }>(sql`
+      if (!work) return [];
+      const pastMovie =
+        release?.type === 'movie' &&
+        release.date &&
+        Date.parse(release.date) < now.getTime() - 2 * 86_400_000;
+      const nextCheckAt = new Date(now.getTime() + (pastMovie ? 168 : 4) * HOUR_MS);
+      await tx
+        .insert(releaseNotificationChecks)
+        .values({ mediaRef, nextCheckAt })
+        .onConflictDoUpdate({ target: releaseNotificationChecks.mediaRef, set: { nextCheckAt } });
+      if (!reminder) return [];
+      const { rows } = await tx.execute<{ id: string; userId: string; popup: boolean }>(sql`
         with inserted as (
         insert into release_notifications (user_id, media_ref, event, event_key, title, poster_url, release_date, season, episode)
         select u.id, f.media_ref, ${reminder.event}, ${reminder.eventKey}, ${reminder.title},
@@ -174,8 +183,9 @@ export class ReleaseNotificationsScheduler implements OnApplicationBootstrap, On
         select i.id, i.user_id as "userId", not ('release.site' = any(u.muted_notifications)) as popup
         from inserted i join users u on u.id = i.user_id
         `);
-        return rows.map((row) => ({ ...row, slug: work.slug }));
-      });
+      return rows.map((row) => ({ ...row, slug: work.slug }));
+    });
+    if (reminder) {
       // Queue first so a restart before the live receipt still leaves a Push delivery.
       const active = await Promise.all(
         notices.map(async ({ id, userId, popup, slug }) => {
@@ -204,14 +214,5 @@ export class ReleaseNotificationsScheduler implements OnApplicationBootstrap, On
           and release_date = ${reminder.date}
       `);
     }
-    const pastMovie =
-      release?.type === 'movie' &&
-      release.date &&
-      Date.parse(release.date) < now.getTime() - 2 * 86_400_000;
-    const nextCheckAt = new Date(now.getTime() + (pastMovie ? 168 : 4) * HOUR_MS);
-    await db
-      .insert(releaseNotificationChecks)
-      .values({ mediaRef, nextCheckAt })
-      .onConflictDoUpdate({ target: releaseNotificationChecks.mediaRef, set: { nextCheckAt } });
   }
 }

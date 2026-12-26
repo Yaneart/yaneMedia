@@ -10,6 +10,36 @@ pub struct MediaRefMapping {
     pub canonical_media_ref: String,
 }
 
+// Read in a separate statement after acquiring the transaction lock.
+pub(super) async fn resolve_write_refs(
+    tx: &mut Transaction<'_, Postgres>,
+    refs: &[&str],
+) -> Result<Vec<String>, RegistryError> {
+    let resolved = sqlx::query_as::<_, (String, bool)>(
+        "with recursive paths(pos, ref) as (
+            select ord, val from unnest($1::text[]) with ordinality as input(val,ord)
+            union all
+            select p.pos, w.redirect_media_ref::text from paths p
+            join media_works w on w.media_ref=p.ref where w.redirect_media_ref <> ''
+        ) cycle ref, pos set cyclic using path
+        select p.ref, p.cyclic from paths p left join media_works w on w.media_ref=p.ref
+        where p.cyclic or coalesce(w.redirect_media_ref,'')='' order by p.pos",
+    )
+    .bind(refs)
+    .fetch_all(&mut **tx)
+    .await?;
+    resolved
+        .into_iter()
+        .map(|(target, cyclic)| {
+            if cyclic {
+                Err(RegistryError::Cycle)
+            } else {
+                Ok(target)
+            }
+        })
+        .collect()
+}
+
 pub async fn canonicalize_user_media(
     pool: &PgPool,
     mut mappings: Vec<MediaRefMapping>,
@@ -30,24 +60,9 @@ pub async fn canonicalize_user_media(
         .iter()
         .map(|m| m.canonical_media_ref.as_str())
         .collect();
-    let resolved = sqlx::query_as::<_, (String, bool)>(
-        "with recursive paths(pos, ref) as (
-            select ord, val from unnest($1::text[]) with ordinality as input(val,ord)
-            union all
-            select p.pos, w.redirect_media_ref::text from paths p
-            join media_works w on w.media_ref=p.ref where w.redirect_media_ref <> ''
-        ) cycle ref, pos set cyclic using path
-        select p.ref, p.cyclic from paths p left join media_works w on w.media_ref=p.ref
-        where p.cyclic or coalesce(w.redirect_media_ref,'')='' order by p.pos",
-    )
-    .bind(refs)
-    .fetch_all(&mut *tx)
-    .await?;
+    let resolved = resolve_write_refs(&mut tx, &refs).await?;
     let mut groups = IndexMap::<&str, IndexSet<&str>>::new();
-    for (mapping, (target, cyclic)) in mappings.iter_mut().zip(resolved) {
-        if cyclic {
-            return Err(RegistryError::Cycle);
-        }
+    for (mapping, target) in mappings.iter_mut().zip(resolved) {
         mapping.canonical_media_ref = target;
         if mapping.source_media_ref != mapping.canonical_media_ref {
             groups

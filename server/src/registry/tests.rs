@@ -4,6 +4,36 @@ use serde_json::{Value, json};
 async fn run(pool: &PgPool, case: &Value) -> Result<Value, RegistryError> {
     let input = &case["input"];
     let method = case["method"].as_str().unwrap();
+    // Exercise the shared redirect reader with the history writer contract ahead of B06.
+    if matches!(method, "upsert" | "remove" | "clear") {
+        let mut tx = pool.begin().await?;
+        sqlx::query("select pg_advisory_xact_lock_shared(725134, 7)")
+            .execute(&mut *tx)
+            .await?;
+        let owner = input["userId"].as_str().unwrap();
+        if method == "clear" {
+            sqlx::query("delete from history_items where user_id=$1::text::uuid")
+                .bind(owner)
+                .execute(&mut *tx)
+                .await?;
+        } else {
+            let key = input["mediaRef"].as_str().unwrap();
+            let refs = canonicalization::resolve_write_refs(&mut tx, &[key]).await?;
+            let statement = if method == "remove" {
+                "delete from history_items where user_id=$1::text::uuid and media_ref=$2"
+            } else {
+                "insert into history_items(user_id,media_ref) values($1::text::uuid,$2)
+                 on conflict(user_id,media_ref) do update set opened_at=greatest(history_items.opened_at,clock_timestamp())"
+            };
+            sqlx::query(statement)
+                .bind(owner)
+                .bind(&refs[0])
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        return Ok(Value::Null);
+    }
     if method == "canonicalizeUserMedia" {
         let mappings = serde_json::from_value(input["mappings"].clone()).unwrap();
         return Ok(json!(
@@ -90,7 +120,9 @@ async fn reads() -> sqlx::Result<()> {
 #[ignore = "run.sh --rust-registry supplies an isolated writable database"]
 async fn call() -> sqlx::Result<()> {
     let case: Value = serde_json::from_str(&std::env::var("REGISTRY_CASE").unwrap()).unwrap();
-    let db = if case["merge"] == true {
+    let db = if case["merge"] == "mixed" {
+        "mixed"
+    } else if case["merge"] == true {
         "merge_replay"
     } else {
         "replay"
