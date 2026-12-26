@@ -17,7 +17,7 @@ if [[ ${1:-} == --rust-db || ${1:-} == --rust-registry ]]; then
   test -x "$test_bin"
   if [[ $1 == --rust-registry ]]; then
     pg_args=(-c shared_preload_libraries=pg_stat_statements)
-    probe=(-v "$test_bin:/probe:ro")
+    probe=(-v "$test_bin:/probe:ro" -v "$PWD/../server/src/registry/history.sql:/history.sql:ro")
   fi
 fi
 if [[ ${1:-} == --rust-db ]]; then

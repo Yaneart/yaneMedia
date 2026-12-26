@@ -1,7 +1,7 @@
 use super::{Identity, MediaRoute, NAMESPACES, RegistryError, identity, normalize_id};
 use serde::Deserialize;
 use serde_json::{Map, Value};
-use sqlx::{PgPool, Postgres, Row, Transaction};
+use sqlx::{PgPool, Postgres, Transaction};
 use unicode_normalization::UnicodeNormalization;
 
 #[derive(Deserialize)]
@@ -108,6 +108,21 @@ pub async fn resolve_or_create(
     pool: &PgPool,
     input: &Registration,
 ) -> Result<Identity, RegistryError> {
+    upsert(pool, input, false).await
+}
+
+pub async fn resolve_or_merge_verified(
+    pool: &PgPool,
+    input: &Registration,
+) -> Result<Identity, RegistryError> {
+    upsert(pool, input, true).await
+}
+
+async fn upsert(
+    pool: &PgPool,
+    input: &Registration,
+    verified: bool,
+) -> Result<Identity, RegistryError> {
     let kind = match input.r#type {
         MediaType::Movie => "movie",
         MediaType::Series => "series",
@@ -151,33 +166,66 @@ pub async fn resolve_or_create(
         // Another transaction may have moved aliases while we waited.
         refs = matches(&mut tx, &names, &values).await?;
     }
-    if refs.len() > 1 {
+    if refs.len() > 1 && !verified {
         return Err(RegistryError::AliasConflict);
     }
-    let route = if let Some(media_ref) = refs.pop() {
-        let row = sqlx::query(
-            "select slug,type::text as kind from media_works
-            where media_ref=$1 order by media_ref for no key update",
+    let (route, kind) = if refs.is_empty() {
+        (allocate(&mut tx, input, kind).await?, kind.to_owned())
+    } else {
+        let works = sqlx::query_as::<_, (String, String, String, i64)>(
+            "select media_ref,slug,type::text,floor(extract(epoch from created_at)*1000)::bigint
+             from media_works where media_ref=any($1) order by media_ref for no key update",
         )
-        .bind(&media_ref)
-        .fetch_one(&mut *tx)
+        .bind(&refs)
+        .fetch_all(&mut *tx)
         .await?;
-        if row.try_get::<&str, _>("kind")? != kind {
+        // Nest compares JS Dates (milliseconds), then lowercase work UUIDs.
+        let (media_ref, slug, stored_kind, _) = if works.len() == 1 {
+            &works[0]
+        } else {
+            works
+                .iter()
+                .filter(|w| w.2 == kind)
+                .min_by_key(|w| (w.3, &w.0))
+                .ok_or(RegistryError::AliasConflict)?
+        };
+        if stored_kind != kind && !verified {
             return Err(RegistryError::TypeConflict);
         }
+        if works.len() > 1 {
+            let conflict: bool = sqlx::query_scalar(
+                "select exists(
+                select from media_work_aliases where media_ref=any($1)
+                group by namespace having count(distinct value)>1)",
+            )
+            .bind(&refs)
+            .fetch_one(&mut *tx)
+            .await?;
+            if conflict {
+                return Err(RegistryError::AliasConflict);
+            }
+            let sources: Vec<_> = refs
+                .iter()
+                .filter(|r| *r != media_ref)
+                .map(String::as_str)
+                .collect();
+            super::merge::merge(&mut tx, media_ref, &sources).await?;
+        }
+        let stored_kind = stored_kind.clone();
         let conflict: bool = sqlx::query_scalar("select exists(
             select from media_work_aliases a join unnest($2::text[], $3::text[]) as i(namespace,value)
             using(namespace) where a.media_ref=$1 and a.value <> i.value)")
-            .bind(&media_ref).bind(&names).bind(&values).fetch_one(&mut *tx).await?;
+            .bind(media_ref).bind(&names).bind(&values).fetch_one(&mut *tx).await?;
         if conflict {
             return Err(RegistryError::AliasConflict);
         }
-        MediaRoute {
-            media_ref,
-            slug: row.try_get("slug")?,
-        }
-    } else {
-        allocate(&mut tx, input, kind).await?
+        (
+            MediaRoute {
+                media_ref: media_ref.clone(),
+                slug: slug.clone(),
+            },
+            stored_kind,
+        )
     };
     sqlx::query(
         "insert into media_work_aliases(media_ref, namespace, value)
@@ -192,7 +240,7 @@ pub async fn resolve_or_create(
         .bind(&route.media_ref)
         .fetch_all(&mut *tx)
         .await?;
-    let result = identity(route, kind.into(), &rows)?;
+    let result = identity(route, kind, &rows)?;
     tx.commit().await?;
     Ok(result)
 }

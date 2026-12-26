@@ -59,6 +59,15 @@ async function prepare() {
   assert.ok(report.numPassedTests > 0 && report.numPassedTests === report.numTotalTests);
   await connected('fixture', (db) => db.query(readFileSync(__dirname + '/registry.sql', 'utf8')));
   if (process.argv[2] === '--rust-registry') {
+    await connected('postgres', (db) =>
+      db.query('create database merge_baseline template fixture'),
+    );
+    await connected('merge_baseline', (db) =>
+      db.query(readFileSync(__dirname + '/merge.sql', 'utf8')),
+    );
+    await connected('postgres', (db) =>
+      db.query('create database merge_replay template merge_baseline'),
+    );
     for (const file of ['routes.sql', 'registration.sql'])
       await connected('fixture', (db) => db.query(readFileSync(__dirname + '/' + file, 'utf8')));
   }
@@ -152,12 +161,14 @@ async function record(client, name, operations = steps, rust = false) {
     const start = await clock(client);
     let result;
     try {
-      result = rust ? await registerRust(input) : await invoke(registry, method, input, status, db);
+      result = rust
+        ? await callRust(input, method, name === 'rust-merge')
+        : await invoke(registry, method, input, status, db);
     } catch (error) {
       if (status !== 500 || error.cause?.message !== 'fixture failure') throw error;
       result = { status, message: error.cause.message };
     }
-    if (rust) assert.equal(result.status, status);
+    if (rust) assert.equal(result?.status, status);
     const end = await clock(client);
     const after = await snapshot(client);
     if (status || ['resolve', 'resolveRoutes', 'resolveRefs'].includes(method))
@@ -245,11 +256,19 @@ function normalize(trace) {
           if (result.mediaRef === row.media_ref) result = { ...result, slug: row.slug };
         }
       }
-      if (row.media_ref === source && row.redirect_media_ref)
-        date(row, 'redirect', 'updated_at', true);
+      if (
+        row.redirect_media_ref &&
+        !trace[0].before.media_works.find((w) => w.media_ref === row.media_ref)?.redirect_media_ref
+      )
+        date(row, 'redirect-' + row.media_ref, 'updated_at', true);
     }
     for (const row of state.media_work_aliases) {
-      if (ids.has(row.media_ref)) date(row, row.namespace + ':' + row.value, 'created_at');
+      if (
+        !trace[0].before.media_work_aliases.some(
+          (a) => a.namespace === row.namespace && a.value === row.value,
+        )
+      )
+        date(row, row.namespace + ':' + row.value, 'created_at');
     }
     for (const row of state.reviews) {
       if (row.deleted_at !== null) date(row, row.review_id, 'deleted_at');
@@ -271,7 +290,8 @@ async function main() {
     await connected('postgres', (client) =>
       client.query('alter database replay reset default_transaction_read_only'),
     );
-    return compareRegistration();
+    await compareRegistration();
+    return compareMerges();
   }
   const baseline = await connected('baseline', (client) => record(client, 'baseline'));
   await connected('replay', async (client) => {
@@ -364,11 +384,14 @@ async function compareReads() {
   });
 }
 
-async function registerRust(input) {
+async function callRust(input, method = 'resolveOrCreate', merge = false) {
   const { stdout } = await promisify(execFile)(
     '/probe',
-    ['--ignored', '--exact', 'registry::tests::register', '--nocapture'],
-    { timeout: 10000, env: { ...process.env, REGISTRATION: JSON.stringify(input) } },
+    ['--ignored', '--exact', 'registry::tests::call', '--nocapture'],
+    {
+      timeout: 10000,
+      env: { ...process.env, REGISTRY_CASE: JSON.stringify({ method, input, merge }) },
+    },
   );
   assert.match(stdout, /test result: ok\. 1 passed;/);
   return JSON.parse(stdout.match(/^result=(.+)$/m)[1]);
@@ -442,14 +465,14 @@ async function checkLocks(client, extension, fresh) {
     [bridge, 'ExclusiveLock', 409],
   ]) {
     await client.query('begin; select pg_advisory_xact_lock(725134,7)');
-    const pending = registerRust(input);
+    const pending = callRust(input);
     await waiting(mode, 2, 1);
     await client.query('commit');
     assert.equal((await pending).status, status);
   }
   // Simulate a concurrent move through other aliases while registration waits.
   await client.query('begin; select pg_advisory_xact_lock(725134,7)');
-  const moved = registerRust(bridge);
+  const moved = callRust(bridge);
   await waiting('ExclusiveLock', 2, 1);
   await client.query('update media_work_aliases set media_ref=$1 where media_ref=$2', [
     target,
@@ -461,7 +484,7 @@ async function checkLocks(client, extension, fresh) {
   // Both callers queue on the same alias. The winner must skip the global lock.
   await client.query('select pg_advisory_lock(725134,7)');
   await client.query("begin; select pg_advisory_xact_lock(hashtext('tmdb:201'))");
-  const callers = [registerRust(fresh), registerRust(fresh)];
+  const callers = [callRust(fresh), callRust(fresh)];
   await waiting('ExclusiveLock', 1, 2);
   await client.query('commit');
   await waiting('ShareLock', 2, 1);
@@ -473,6 +496,88 @@ async function checkLocks(client, extension, fresh) {
   assert.equal(after.media_works.length, before.media_works.length + 1);
   assert.equal(after.media_work_aliases.length, before.media_work_aliases.length + 1);
   console.log('Alias contention, zero/shared/exclusive modes and concurrent registration passed.');
+}
+
+async function historyPlans(db) {
+  const sql = readFileSync('/history.sql', 'utf8');
+  await db.query('begin');
+  try {
+    await db.query(`
+      insert into users(handle,display_name) select 'plan_'||i,'Plan' from generate_series(1,200) i;
+      insert into media_works(media_ref,slug,type)
+        select 'plan_'||i,'plan-'||i,'movie' from generate_series(1,100) i;
+      insert into history_items(user_id,media_ref)
+        select id,media_ref from users cross join media_works where media_ref like 'plan_%';
+      analyze history_items`);
+    for (const [mode, user] of [
+      ['global', null],
+      ['owner', owner],
+    ]) {
+      await db.query('savepoint plan');
+      const { rows } = await db.query('explain (analyze,buffers) ' + sql, [
+        target,
+        ['plan_1'],
+        user,
+      ]);
+      const report = rows.map((row) => row['QUERY PLAN']).join('\n');
+      writeFileSync('/output/history-' + mode + '.txt', report + '\n');
+      assert.match(
+        report,
+        user
+          ? /Index Scan (using|on) history_items_user_id_media_ref_pk/
+          : /Index Scan (using|on) history_items_media_ref_index/,
+      );
+      await db.query('rollback to plan');
+    }
+  } finally {
+    await db.query('rollback');
+  }
+}
+
+async function compareMerges() {
+  await connected('merge_replay', historyPlans);
+  const verified = (ids, type = 'anime', status) => [
+    'resolveOrMergeVerified',
+    { ...bridge, type, ids },
+    status,
+  ];
+  const combined = { ...bridge.ids, tmdb: 31, shikimori: 45 };
+  const mapping = (sourceMediaRef, canonicalMediaRef) => ({ sourceMediaRef, canonicalMediaRef });
+  const personal = {
+    userId: owner,
+    mappings: [mapping(source, target), mapping('third', target), mapping(source, target)],
+  };
+  const operations = [
+    verified(combined, 'anime', 500),
+    verified({ ...combined, tvdb: 18 }, 'anime', 409),
+    verified(bridge.ids, 'movie', 409),
+    verified({ ...bridge.ids, wikidata: 'Q36' }, 'anime', 409),
+    verified({ aniList: 42 }, 'series'),
+    ['canonicalizeUserMedia', personal],
+    ['canonicalizeUserMedia', personal],
+    verified(combined),
+    verified(combined),
+    ['resolve', 'second'],
+    ['resolveRefs', locators],
+    ['resolveRoutes', locators],
+    verified({ tmdb: 32, tvdb: 33 }, 'movie'),
+    verified({ tmdb: 32, kinopoisk: 34 }, 'movie'),
+    ['resolve', 'beta'],
+    ['canonicalizeUserMedia', { mappings: [mapping(target, 'work_b')] }],
+    ['canonicalizeUserMedia', { mappings: [mapping('work_c', 'work_c')] }],
+    ['canonicalizeUserMedia', { mappings: [mapping('work_c', 'cycle1')] }, 409],
+  ];
+  const baseline = await connected('merge_baseline', (db) => record(db, 'nest-merge', operations));
+  const replay = await connected('merge_replay', (db) =>
+    record(db, 'rust-merge', operations, true),
+  );
+  assert.deepEqual(replay[0].before, baseline[0].before);
+  assert.deepEqual(normalize(replay), normalize(baseline));
+  for (const i of [6, 8]) assert.deepEqual(replay[i].before, replay[i].after);
+  assert.equal(replay[7].result.mediaRef, target);
+  assert.equal(replay[12].result.mediaRef, 'work_a');
+  assert.equal(replay[13].result.mediaRef, 'work_c');
+  console.log(operations.length + ' merge operations matched across ' + tables.length + ' tables.');
 }
 
 main();

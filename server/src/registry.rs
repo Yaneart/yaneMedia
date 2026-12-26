@@ -2,8 +2,11 @@ use indexmap::IndexMap;
 use sqlx::{PgPool, Row, postgres::PgRow};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+mod canonicalization;
+pub use canonicalization::{MediaRefMapping, canonicalize_user_media};
+mod merge;
 mod registration;
-pub use registration::{MediaType, Registration, resolve_or_create};
+pub use registration::{MediaType, Registration, resolve_or_create, resolve_or_merge_verified};
 
 #[derive(Debug, thiserror::Error)]
 pub enum RegistryError {

@@ -4,6 +4,20 @@ use serde_json::{Value, json};
 async fn run(pool: &PgPool, case: &Value) -> Result<Value, RegistryError> {
     let input = &case["input"];
     let method = case["method"].as_str().unwrap();
+    if method == "canonicalizeUserMedia" {
+        let mappings = serde_json::from_value(input["mappings"].clone()).unwrap();
+        return Ok(json!(
+            canonicalize_user_media(pool, mappings, input["userId"].as_str()).await?
+        ));
+    }
+    if matches!(method, "resolveOrCreate" | "resolveOrMergeVerified") {
+        let registration = serde_json::from_value(input.clone()).unwrap();
+        return Ok(json!(if method == "resolveOrCreate" {
+            resolve_or_create(pool, &registration).await?
+        } else {
+            resolve_or_merge_verified(pool, &registration).await?
+        }));
+    }
     if method == "resolve" {
         return Ok(json!(resolve(pool, input.as_str().unwrap()).await?));
     }
@@ -74,12 +88,17 @@ async fn reads() -> sqlx::Result<()> {
 
 #[tokio::test]
 #[ignore = "run.sh --rust-registry supplies an isolated writable database"]
-async fn register() -> sqlx::Result<()> {
-    let input = serde_json::from_str(&std::env::var("REGISTRATION").unwrap()).unwrap();
-    let pool = crate::database::connect("postgresql://pilot:pilot@127.0.0.1:5432/replay")
+async fn call() -> sqlx::Result<()> {
+    let case: Value = serde_json::from_str(&std::env::var("REGISTRY_CASE").unwrap()).unwrap();
+    let db = if case["merge"] == true {
+        "merge_replay"
+    } else {
+        "replay"
+    };
+    let pool = crate::database::connect(&format!("postgresql://pilot:pilot@127.0.0.1:5432/{db}"))
         .await
         .unwrap();
-    let result = match resolve_or_create(&pool, &input).await {
+    let result = match run(&pool, &case).await {
         Ok(work) => json!(work),
         Err(RegistryError::Database(sqlx::Error::Database(e)))
             if e.message() == "fixture failure" =>
