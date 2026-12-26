@@ -146,3 +146,38 @@ async fn call() -> sqlx::Result<()> {
     println!("result={result}");
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "run.sh --rust-registry supplies a copy after NestJS merges"]
+async fn handover() {
+    use crate::{Mode, config::Config};
+    let mode = match std::env::var("PROBE_MODE").unwrap().as_str() {
+        "home" => Mode::Home,
+        "public" => Mode::Public,
+        _ => panic!("unknown mode"),
+    };
+    let config = Config::load(mode).unwrap();
+    let url = config.database_url.unwrap();
+    assert_eq!(url, "postgresql://pilot:pilot@127.0.0.1:5432/from_nest");
+    let pool = crate::database::connect(&url).await.unwrap();
+    let cases: Vec<Value> =
+        serde_json::from_slice(&std::fs::read("/output/handover.json").unwrap()).unwrap();
+    let mut samples = Vec::new();
+    for i in 0..220 {
+        let start = std::time::Instant::now();
+        for case in &cases {
+            assert_eq!(run(&pool, case).await.unwrap(), case["result"]);
+        }
+        if i >= 20 {
+            samples.push(start.elapsed().as_secs_f64() * 1000.);
+        }
+    }
+    println!("samples={samples:?}");
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let peak = status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmHWM:"))
+        .unwrap();
+    println!("peak={}", peak.split_whitespace().next().unwrap());
+    pool.close().await;
+}

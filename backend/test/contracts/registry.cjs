@@ -579,6 +579,17 @@ async function compareMerges() {
   assert.equal(replay[7].result.mediaRef, target);
   assert.equal(replay[12].result.mediaRef, 'work_a');
   assert.equal(replay[13].result.mediaRef, 'work_c');
+  await require('./handover.cjs')({
+    connected,
+    snapshot,
+    // Reuse the post-merge reads and repeat the already committed merge.
+    cases: [
+      ...baseline.filter(({ method }) =>
+        ['resolve', 'resolveRefs', 'resolveRoutes'].includes(method),
+      ),
+      baseline[8],
+    ],
+  });
   console.log(operations.length + ' merge operations matched across ' + tables.length + ' tables.');
 }
 

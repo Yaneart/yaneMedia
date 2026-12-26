@@ -3,7 +3,11 @@ const assert = require('node:assert/strict');
 const { existsSync } = require('node:fs');
 assert.equal(existsSync('.env'), false);
 assert.equal(process.env.NODE_ENV, 'test');
-assert.equal(process.env.DATABASE_URL, 'postgresql://pilot:pilot@127.0.0.1:5432/pilot');
+const registry = process.argv[3] === '--registry';
+assert.equal(
+  process.env.DATABASE_URL,
+  'postgresql://pilot:pilot@127.0.0.1:5432/' + (registry ? 'from_rust' : 'pilot'),
+);
 assert.equal(process.env.MEDIA_ASSETS_ROOT, '/fixture/media');
 assert.equal(process.env.TORRENT_STREAMING_ENABLED, 'false');
 
@@ -42,4 +46,9 @@ disable(
   'onApplicationBootstrap',
 );
 if (mode === 'public') disable(require(src + 'rooms/rooms.service').RoomsService, 'onModuleInit');
-require(src + (mode === 'home' ? 'main' : 'main.public'));
+if (registry) {
+  module.exports =
+    mode === 'home'
+      ? require(src + 'app.module').AppModule
+      : require(src + 'app.public.module').PublicAppModule;
+} else require(src + (mode === 'home' ? 'main' : 'main.public'));
