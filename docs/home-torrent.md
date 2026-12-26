@@ -7,6 +7,7 @@ Matroska Cues и кеш проверенных offsets с bounded scan/cancellat
 
 Серверный просмотр в Home использует `backend/src/torrent`, адаптер frontend
 и TorrServer. Оба режима запускаются из одной рабочей копии проекта.
+Для Public с HTTPS и Caddy см. [развёртывание на сервере](./deployment.md).
 
 ## Переключение
 
