@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useLayoutEffect, useState } from 'react';
 
 export function remember(key: string, value: string) {
   try {
@@ -34,31 +34,58 @@ export function keyName(value: string) {
     .replace('Numpad', 'Num ')
     .replaceAll('+', ' + ');
 }
-export function useVoiceShortcut(enabled: boolean, toggle: () => void) {
+export function useVoiceShortcut(enabled: boolean, toggle: () => void, canTalk = false) {
   const [key, setKey] = useState(() => {
     const saved = preference('shortcut', 'Shift+KeyV');
     return /^Key[A-Z]$/.test(saved) ? 'Shift+' + saved : saved.replace(/^code:/, '');
   });
-  const [recording, record] = useState(false);
-  function assign(value: string) {
-    setKey(value);
-    remember('shortcut', value ? 'code:' + value : '');
-    record(false);
-  }
-  useEffect(() => {
-    if (!recording && (!enabled || !key)) return;
+  const [talkKey, setTalkKey] = useState(() =>
+    preference('talkShortcut', key === 'KeyV' ? 'KeyT' : 'KeyV'),
+  );
+  const [recording, record] = useState<'mute' | 'talk' | null>(null);
+  const [held, setHeld] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const assign = useCallback(
+    (action: 'mute' | 'talk', value: string) => {
+      if (value && value === (action === 'mute' ? talkKey : key)) {
+        setConflict(true);
+        return;
+      }
+      if (action === 'mute') {
+        setKey(value);
+        remember('talkShortcut', talkKey);
+        remember('shortcut', value ? 'code:' + value : '');
+      } else {
+        setTalkKey(value);
+        remember('talkShortcut', value);
+      }
+      record(null);
+    },
+    [key, talkKey],
+  );
+  useLayoutEffect(() => {
+    if (!recording && !enabled) return;
+    function release() {
+      setHeld(false);
+    }
+    function keyUp(e: KeyboardEvent) {
+      const modifier = e.code.replace(/(Left|Right)$/, '').replace(/^Control$/, 'Ctrl');
+      if (talkKey.split('+').some((part) => part === e.code || part === modifier)) release();
+    }
     function handle(e: KeyboardEvent) {
       if (e.isComposing || e.defaultPrevented || e.code === 'Tab') return;
       const value = binding(e);
       if (recording) {
         e.preventDefault();
         e.stopImmediatePropagation();
-        if (e.code === 'Escape') record(false);
-        else if (value && !e.repeat) assign(value);
+        if (e.code === 'Escape') record(null);
+        else if (value && !e.repeat) assign(recording, value);
         return;
       }
+      const talk = canTalk && value === talkKey;
       if (
-        value !== key ||
+        !value ||
+        (!talk && value !== key) ||
         e
           .composedPath()
           .some(
@@ -80,10 +107,34 @@ export function useVoiceShortcut(enabled: boolean, toggle: () => void) {
           break;
         }
       }
-      if (!e.repeat) toggle();
+      if (!e.repeat) {
+        if (talk) setHeld(true);
+        else toggle();
+      }
     }
     window.addEventListener('keydown', handle, true);
-    return () => window.removeEventListener('keydown', handle, true);
-  }, [enabled, key, recording, toggle]);
-  return { label: keyName(key), recording, record, clear: () => assign('') };
+    window.addEventListener('keyup', keyUp, true);
+    window.addEventListener('blur', release);
+    document.addEventListener('visibilitychange', release);
+    return () => {
+      window.removeEventListener('keydown', handle, true);
+      window.removeEventListener('keyup', keyUp, true);
+      window.removeEventListener('blur', release);
+      document.removeEventListener('visibilitychange', release);
+      release();
+    };
+  }, [enabled, key, talkKey, recording, toggle, canTalk, assign]);
+  function shortcut(action: 'mute' | 'talk', value: string) {
+    return {
+      label: keyName(value),
+      recording: recording === action,
+      conflict: recording === action && conflict,
+      record(start: boolean) {
+        setConflict(false);
+        record(start ? action : null);
+      },
+      clear: () => assign(action, ''),
+    };
+  }
+  return { ...shortcut('mute', key), talk: shortcut('talk', talkKey), held };
 }

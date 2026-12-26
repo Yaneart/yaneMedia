@@ -2,7 +2,7 @@ import { afterAll, expect, mock, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 GlobalRegistrator.register();
 afterAll(() => GlobalRegistrator.unregister());
-const mute = mock(() => {}),
+const mute = mock((_value: boolean, _silent?: boolean) => {}),
   stop = mock(() => {});
 const joined: WebSocket[] = [];
 mock.module('../src/features/rooms/voice', () => ({
@@ -15,11 +15,7 @@ mock.module('../src/features/rooms/voice', () => ({
 const { render, fireEvent, screen } = await import('@testing-library/react');
 const { RoomVoice } = await import('../src/features/rooms/RoomVoice');
 test('voice shortcut respects typing and repeat, mute suppresses the local ring, leave releases the call', () => {
-  Object.assign(window, { RTCPeerConnection: class {}, AudioContext: class {} });
-  Object.defineProperty(navigator, 'mediaDevices', {
-    configurable: true,
-    value: { getUserMedia: () => {} },
-  });
+  setupVoice();
   let current: WebSocket | undefined = {} as WebSocket;
   const view = render(
     <>
@@ -31,15 +27,16 @@ test('voice shortcut respects typing and repeat, mute suppresses the local ring,
   );
   fireEvent.click(screen.getByLabelText('Войти в голосовой чат'));
   screen.getByText('speaking');
+  mute.mockClear();
   const key = { code: 'KeyV', shiftKey: true };
   fireEvent.keyDown(screen.getByRole('textbox'), key);
   fireEvent.keyDown(window, { ...key, repeat: true });
   expect(mute).not.toHaveBeenCalled();
   fireEvent.keyDown(window, key);
-  expect(mute).toHaveBeenCalledWith(true);
+  expect(mute).toHaveBeenCalledWith(true, false);
   screen.getByText('silent');
   fireEvent.click(screen.getByLabelText('Включить микрофон'));
-  expect(mute).toHaveBeenCalledWith(false);
+  expect(mute).toHaveBeenCalledWith(false, false);
   fireEvent.click(screen.getByLabelText('Выйти из голосового чата'));
   fireEvent.keyDown(window, key);
   expect(mute).toHaveBeenCalledTimes(2);
@@ -115,5 +112,90 @@ test('custom shortcuts keep exact modifiers, survive a remount and can be cancel
   fireEvent.keyDown(window, { code: 'F8', ctrlKey: true, altKey: true });
   expect(toggle).toHaveBeenCalledTimes(2);
   second.unmount();
+  localStorage.clear();
+});
+
+test('radio requires a fresh hold after release, blur, manual mute or reconnect', () => {
+  setupVoice();
+  localStorage.setItem('yaneMedia.voice.radio', 'on');
+  localStorage.setItem('yaneMedia.voice.talkShortcut', 'Ctrl+KeyB');
+  const view = render(
+    <>
+      <textarea />
+      <RoomVoice getVoiceSocket={() => ({}) as WebSocket} room={{ id: 'r', members: [] }}>
+        {(list) => <span>{list[0]?.speaking ? 'speaking' : 'silent'}</span>}
+      </RoomVoice>
+    </>,
+  );
+  const key = { code: 'KeyB', ctrlKey: true };
+  const press = () => fireEvent.keyDown(window, key);
+  const lock = () => fireEvent.keyDown(window, { code: 'KeyV', shiftKey: true });
+  fireEvent.click(screen.getByLabelText('Войти в голосовой чат'));
+  expect(mute).toHaveBeenLastCalledWith(true, true);
+  fireEvent.keyDown(screen.getByRole('textbox'), key);
+  screen.getByText('silent');
+  press();
+  expect(mute).toHaveBeenLastCalledWith(false, true);
+  screen.getByText('speaking');
+  fireEvent.keyUp(window, { code: 'ControlLeft' });
+  expect(mute).toHaveBeenLastCalledWith(true, true);
+  fireEvent.keyDown(window, { ...key, repeat: true });
+  screen.getByText('silent');
+  press();
+  fireEvent.keyUp(screen.getByRole('textbox'), { code: 'KeyB' });
+  screen.getByText('silent');
+  press();
+  fireEvent.blur(window);
+  screen.getByText('silent');
+  press();
+  lock();
+  press();
+  screen.getByText('silent');
+  lock();
+  screen.getByText('silent');
+  press();
+  screen.getByText('speaking');
+  fireEvent.click(screen.getByLabelText('Выйти из голосового чата'));
+  fireEvent.click(screen.getByLabelText('Войти в голосовой чат'));
+  screen.getByText('silent');
+  view.unmount();
+  localStorage.clear();
+});
+
+function setupVoice() {
+  Object.assign(window, { RTCPeerConnection: class {}, AudioContext: class {} });
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: { getUserMedia: () => {} },
+  });
+}
+
+test('radio binding rejects mute conflicts and persists assignment and clearing', () => {
+  const toggle = mock(() => {});
+  function Fixture() {
+    const { talk } = useVoiceShortcut(false, toggle);
+    return (
+      <>
+        <button onClick={() => talk.record(true)}>
+          {talk.conflict ? 'conflict' : talk.label || 'none'}
+        </button>
+        <button onClick={talk.clear}>clear</button>
+      </>
+    );
+  }
+  const first = render(<Fixture />);
+  fireEvent.click(screen.getByText('V'));
+  fireEvent.keyDown(window, { code: 'KeyV', shiftKey: true });
+  screen.getByText('conflict');
+  fireEvent.keyDown(window, { code: 'KeyB', ctrlKey: true });
+  first.unmount();
+  const second = render(<Fixture />);
+  screen.getByText('Ctrl + B');
+  fireEvent.click(screen.getByText('clear'));
+  second.unmount();
+  const third = render(<Fixture />);
+  screen.getByText('none');
+  expect(toggle).not.toHaveBeenCalled();
+  third.unmount();
   localStorage.clear();
 });

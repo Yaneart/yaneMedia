@@ -6,7 +6,7 @@ import { Button, Feedback } from '@/shared';
 import { IconButton } from '@/shared/ui/IconButton';
 import { SettingsPopover } from '@/shared/ui/SettingsPopover';
 
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Room } from './useRooms';
 import { joinVoice, type Speaker } from './voice';
 
@@ -51,7 +51,8 @@ export function RoomVoice({
   const timer = useRef<number | undefined>(undefined);
   const call = useRef<ReturnType<typeof joinVoice> | null>(null);
   const [active, setActive] = useState(false);
-  const [muted, setMuted] = useState(false);
+  const [radio, setRadio] = useState(() => preference('radio') === 'on');
+  const [locked, setLocked] = useState(false);
   const [speakers, setSpeakers] = useState<Speaker[]>([]);
   const [error, setError] = useState('');
   useEffect(
@@ -86,7 +87,7 @@ export function RoomVoice({
     setBusy(false);
     setNotice('');
     setSpeakers([]);
-    setMuted(false);
+    setLocked(false);
     setError(message);
   }
   function join() {
@@ -110,6 +111,7 @@ export function RoomVoice({
         leave,
         device,
         sounds,
+        radio,
       );
       setError('');
       setActive(true);
@@ -120,23 +122,36 @@ export function RoomVoice({
 
   const ready = speakers.length > 0;
   const toggle = useCallback(() => {
-    call.current?.mute(!muted);
-    setMuted(!muted);
-    setNotice(muted ? 'Микрофон включён' : 'Микрофон выключен');
+    setLocked(!locked);
+    setNotice(!locked ? 'Микрофон выключен' : radio ? 'Рация готова' : 'Микрофон включён');
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setNotice(''), 1400);
-  }, [muted]);
-  const shortcut = useVoiceShortcut(ready, toggle);
+  }, [locked, radio]);
+  const shortcut = useVoiceShortcut(ready, toggle, radio && !locked);
+  const muted = locked || (radio && !shortcut.held);
+  useLayoutEffect(() => {
+    if (active) call.current?.mute(muted, radio);
+  }, [active, muted, radio]);
   const keyLabel = shortcut.label;
   const label = ready
-    ? muted
-      ? 'Включить микрофон'
-      : 'Выключить микрофон'
+    ? radio
+      ? locked
+        ? 'Разблокировать рацию'
+        : 'Заблокировать рацию'
+      : locked
+        ? 'Включить микрофон'
+        : 'Выключить микрофон'
     : active
       ? 'Отменить подключение'
       : 'Войти в голосовой чат';
   const visible = speakers.map((s, i) => (i ? s : { ...s, muted, speaking: !muted && s.speaking }));
-  const hint = label + (ready && keyLabel ? ' · ' + keyLabel : '');
+  const instruction = shortcut.talk.label
+    ? 'Удерживайте ' + shortcut.talk.label
+    : 'Назначьте клавишу рации';
+  const hint =
+    (ready && radio && !locked ? instruction + ' · ' : '') +
+    label +
+    (ready && keyLabel ? ' · ' + keyLabel : '');
   const talking = visible
     .filter((s) => s.speaking)
     .map((s) => room.members.find((p) => p.userId === s.id)?.displayName ?? 'Участник')
@@ -155,6 +170,7 @@ export function RoomVoice({
               data-muted={muted}
               data-yp-control=""
               aria-label={label}
+              aria-description={hint}
               data-tooltip={hint}
               onClick={toggle}
             >
@@ -198,6 +214,7 @@ export function RoomVoice({
           variant="bare"
           size="custom"
           aria-label={label}
+          aria-description={hint}
           data-hint={hint}
           className={
             'h-8.5 flex-1 rounded-full! text-sm hover:bg-interactive-hover ' +
@@ -273,6 +290,12 @@ export function RoomVoice({
             changeDevice={changeDevice}
             busy={busy || (active && !ready)}
             shortcut={shortcut}
+            radio={radio}
+            onRadio={() => {
+              setNotice('');
+              setRadio(!radio);
+              remember('radio', radio ? 'off' : 'on');
+            }}
             sounds={sounds}
             onSounds={() => {
               call.current?.setSounds(!sounds);

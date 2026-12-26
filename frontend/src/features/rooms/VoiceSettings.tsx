@@ -16,6 +16,8 @@ type Settings = {
   changeDevice: (id: string) => void;
   busy: boolean;
   shortcut: ReturnType<typeof useVoiceShortcut>;
+  radio: boolean;
+  onRadio: () => void;
   sounds: boolean;
   onSounds: () => void;
 };
@@ -28,6 +30,8 @@ export function VoiceSettings({
   changeDevice,
   busy,
   shortcut,
+  radio,
+  onRadio,
   sounds,
   onSounds,
 }: Settings) {
@@ -141,32 +145,67 @@ export function VoiceSettings({
             />
           </fieldset>
         </div>
-        <div className="flex items-center gap-1">
-          <span className="mr-auto">Клавиша мута</span>
-          <Button
-            size="small"
-            variant="secondary"
-            className="max-w-[55%] break-words"
-            onClick={() => shortcut.record(!shortcut.recording)}
-            onBlur={() => shortcut.record(false)}
-          >
-            {shortcut.recording ? 'Нажмите клавишу' : shortcut.label || 'Назначить'}
-          </Button>
-          {shortcut.label && (
-            <IconButton
-              size="small"
-              variant="ghost"
-              aria-label="Убрать сочетание"
-              onClick={shortcut.clear}
-            >
-              <CloseIcon className="size-4" />
-            </IconButton>
+        <ShortcutRow title="Клавиша мута" shortcut={shortcut} />
+        <div>
+          <ShortcutRow title="Клавиша рации" shortcut={shortcut.talk} />
+          {radio && (
+            <p className="mt-1 text-caption text-text-secondary">
+              {shortcut.talk.label
+                ? 'Удерживайте клавишу, чтобы говорить.'
+                : 'Назначьте клавишу, чтобы говорить.'}
+            </p>
           )}
         </div>
+        <SettingsSwitch checked={radio} onToggle={onRadio}>
+          Режим рации
+        </SettingsSwitch>
         <SettingsSwitch checked={sounds} onToggle={onSounds}>
           Звуки звонка
         </SettingsSwitch>
       </div>
+    </>
+  );
+}
+
+function ShortcutRow({
+  title,
+  shortcut,
+}: {
+  title: string;
+  shortcut: Settings['shortcut']['talk'];
+}) {
+  const label = shortcut.recording ? 'Нажмите клавишу' : shortcut.label || 'Назначить';
+  return (
+    <>
+      <div className="flex items-center gap-1">
+        <span className="mr-auto">{title}</span>
+        <Button
+          aria-label={title + ' · ' + label}
+          size="small"
+          variant="secondary"
+          className="max-w-[55%] break-words"
+          onClick={() => shortcut.record(!shortcut.recording)}
+          onBlur={() => shortcut.record(false)}
+        >
+          {label}
+        </Button>
+        {shortcut.label && (
+          <IconButton
+            size="small"
+            variant="ghost"
+            aria-label={'Убрать сочетание · ' + title}
+            onClick={shortcut.clear}
+          >
+            <CloseIcon className="size-4" />
+          </IconButton>
+        )}
+      </div>
+
+      {shortcut.conflict && (
+        <p role="alert" className="text-caption text-error">
+          Сочетание уже занято. Нажмите другое.
+        </p>
+      )}
     </>
   );
 }

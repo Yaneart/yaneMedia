@@ -31,11 +31,13 @@ test('a delayed end cannot stop the next microphone on the same socket', async (
     close = closePeer;
   }
   Object.assign(globalThis, { AudioContext: Context, RTCPeerConnection: Connection });
+  const microphones: { enabled: boolean }[] = [];
   Object.defineProperty(navigator, 'mediaDevices', {
     configurable: true,
     value: {
       async getUserMedia() {
-        const tracks = [{ stop }];
+        const tracks = [{ stop, enabled: true }];
+        microphones.push(tracks[0]);
         return { getTracks: () => tracks, getAudioTracks: () => tracks };
       },
     },
@@ -55,8 +57,8 @@ test('a delayed end cannot stop the next microphone on the same socket', async (
     });
     socket.dispatchEvent(new MessageEvent('message', { data }));
   }
-  async function join() {
-    const call = joinVoice(socket as unknown as WebSocket, 'r', () => {}, fail, '', false);
+  async function join(radio = false) {
+    const call = joinVoice(socket as unknown as WebSocket, 'r', () => {}, fail, '', false, radio);
     await Promise.resolve();
     const { type, attempt } = sent.at(-1)!;
     expect(type).toBe('join');
@@ -65,13 +67,21 @@ test('a delayed end cannot stop the next microphone on the same socket', async (
   const first = await join();
   receive('ready', first.attempt);
   first.stop();
-  const next = await join();
+  expect(microphones[0].enabled).toBe(true);
+  const next = await join(true);
+  expect(microphones[1].enabled).toBe(false);
+  next.mute(false, true);
+  expect(microphones[1].enabled).toBe(true);
+  next.mute(true, true);
+  expect(microphones[1].enabled).toBe(false);
+  await next.switchDevice('other');
+  expect(microphones[2].enabled).toBe(false);
   receive('ended', first.attempt);
   receive('ready', next.attempt);
   receive('denied', first.attempt);
   expect(fail).not.toHaveBeenCalled();
   expect(next.attempt).not.toBe(first.attempt);
-  expect(stop).toHaveBeenCalledTimes(1);
+  expect(stop).toHaveBeenCalledTimes(2);
   expect(close).toHaveBeenCalledTimes(1);
   receive('offerTo', next.attempt, 'remote');
   await Promise.resolve();
@@ -92,6 +102,6 @@ test('a delayed end cannot stop the next microphone on the same socket', async (
   await join();
   socket.dispatchEvent(new Event('close'));
   expect(fail).toHaveBeenCalledTimes(2);
-  expect(stop).toHaveBeenCalledTimes(4);
+  expect(stop).toHaveBeenCalledTimes(5);
   expect(close).toHaveBeenCalledTimes(4);
 });

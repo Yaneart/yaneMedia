@@ -59,6 +59,7 @@ export function joinVoice(
   fail: (message: string) => void,
   device: string,
   sounds: boolean,
+  muted = false,
 ) {
   const attempt = crypto.randomUUID();
   const context = new AudioContext();
@@ -69,7 +70,6 @@ export function joinVoice(
   let previous: Speaker[] = [];
   let stopped = false;
   let joined = false;
-  let muted = false;
   let pending: MediaStream | undefined;
   function tone(...notes: number[]) {
     if (!sounds || context.state !== 'running') return;
@@ -245,6 +245,7 @@ export function joinVoice(
     .then((stream) => {
       if (stopped) return stream.getTracks().forEach((track) => track.stop());
       local = stream;
+      stream.getAudioTracks()[0].enabled = !muted;
       stream.getAudioTracks()[0].onended = error;
       meter = monitor(context, stream, false);
       joined = true;
@@ -308,12 +309,13 @@ export function joinVoice(
         old.getTracks().forEach((t) => t.stop());
       }
     },
-    mute(value: boolean) {
+    mute(value: boolean, silent = false) {
+      if (muted === value) return;
       muted = value;
       if (pending) pending.getAudioTracks()[0].enabled = !muted;
       if (local) local.getAudioTracks()[0].enabled = !muted;
       for (const peer of peers.values()) state(peer.status);
-      tone(muted ? 370 : 740);
+      if (!silent) tone(muted ? 370 : 740);
     },
   };
 }
