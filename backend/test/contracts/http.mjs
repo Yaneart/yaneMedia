@@ -8,7 +8,8 @@ const args = process.argv.slice(2);
 const axum = args.at(-1) === '--axum';
 if (axum) args.pop();
 const [target, option] = args;
-const origin = 'http://localhost:5173';
+const pilot = process.env.PILOT_OWNER;
+const origin = process.env.PILOT_ORIGIN ?? 'http://localhost:5173';
 const missing = '0'.repeat(64) + '.png';
 const invalid = 'A'.repeat(64) + '.png';
 
@@ -73,10 +74,11 @@ async function check(path, method, status, bytes, headers, request = {}) {
   const label = method + ' ' + path + ' ' + (request['If-None-Match'] ?? '');
   assert.equal(response.status, status, label + ' status ' + response.status);
   const preflight = method === 'OPTIONS';
+  const original = /^media\/assets\/(poster|backdrop)\/[a-f0-9]{64}\.(jpg|png|webp)$/.test(path);
   const expected = {
     'content-type': null,
     // Hyper omits Content-Length on 204 per RFC 9110 §8.6. Keep Nest's exact baseline.
-    'content-length': preflight ? (axum ? null : '0') : String(bytes.length),
+    'content-length': preflight ? (axum || pilot ? null : '0') : String(bytes.length),
     'cache-control': null,
     etag: null,
     'x-content-type-options': null,
@@ -87,7 +89,13 @@ async function check(path, method, status, bytes, headers, request = {}) {
     'access-control-allow-methods': preflight ? 'GET,HEAD,PUT,PATCH,POST,DELETE' : null,
     'access-control-allow-headers': preflight ? 'If-None-Match' : null,
     'set-cookie': null,
+    'x-robots-tag': pilot ? 'noindex' : null,
+    'x-pilot-owner': (pilot && (original && !preflight ? pilot : 'nest')) || null,
     ...headers,
+    // Caddy strips representation headers and varies on negotiated encoding.
+    ...(pilot && status === 304
+      ? { 'content-type': null, 'content-length': null, vary: 'Origin, Accept-Encoding' }
+      : {}),
   };
   for (const [key, value] of Object.entries(expected)) {
     const actual = response.headers.get(key);

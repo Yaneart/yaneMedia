@@ -1,0 +1,55 @@
+{
+	auto_https off
+}
+
+(nest) {
+	reverse_proxy 127.0.0.1:3100 {
+		header_down X-Pilot-Owner nest
+	}
+}
+
+(axum) {
+	@original {
+		method GET HEAD
+		path_regexp original ^/api/v1/media/assets/(poster|backdrop)/[a-f0-9]{64}[.](jpg|png|webp)$
+	}
+	handle @original {
+		reverse_proxy 127.0.0.1:3200 {
+			header_down X-Pilot-Owner axum
+		}
+	}
+	handle {
+		import nest
+	}
+}
+
+http://:18180 {
+	bind 127.0.0.1 unix//bridge/api|0666
+	root * /srv
+	encode zstd gzip
+
+	@api path /api/v1 /api/v1/*
+	handle @api {
+		header X-Robots-Tag "noindex"
+		import {$PILOT:nest}
+	}
+
+	@static path /assets/* /reactions/* /favicon.png /manifest.webmanifest /notification-icon.png /notification-badge.png
+	handle @static {
+		file_server
+	}
+	handle {
+		import nest
+	}
+}
+
+http://:15173 {
+	bind unix//bridge/web|0666
+	root * /srv
+	file_server
+}
+
+http://127.0.0.1:8081 {
+	root * /srv
+	file_server /index.html
+}

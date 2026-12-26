@@ -8,6 +8,7 @@ use axum::{
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::get,
+    serve::ListenerExt,
 };
 use config::Config;
 pub use config::Mode;
@@ -33,6 +34,12 @@ pub async fn run(mode: Mode) -> Result<(), Box<dyn std::error::Error>> {
         listener.local_addr()?,
         config.media_root
     );
+    // Send small streamed bodies without waiting for an ACK of the headers.
+    let listener = listener.tap_io(|stream| {
+        if let Err(error) = stream.set_nodelay(true) {
+            eprintln!("TCP_NODELAY failed: {error}");
+        }
+    });
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown())
         .await?;

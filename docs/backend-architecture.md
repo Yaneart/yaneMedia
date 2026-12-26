@@ -2,7 +2,7 @@
 
 Backend — модульное NestJS-приложение. Публичный API принадлежит yaneMedia и не раскрывает внутренние типы, идентификаторы и служебные данные внешних провайдеров.
 
-Отдельный [пилот Axum](../backend/test/contracts/README.md#пилот-axum) в [server](../server/src/lib.rs) запускается только на loopback. У него собственный health, рабочие маршруты обслуживает NestJS.
+Отдельный [пилот Axum](../backend/test/contracts/README.md#пилот-axum) в [server](../server/src/lib.rs) запускается только на loopback. У него собственный health, рабочие маршруты обслуживает NestJS. [Переключение оригиналов и откат](../backend/test/contracts/README.md#переключение-на-стенде-b01-06) выполняются только на изолированном стенде.
 
 ## Модули
 

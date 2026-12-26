@@ -127,3 +127,71 @@ TORRENT_STREAMING_ENABLED или значение false и отклоняет д
 и отсутствие варианта card. На разреженном файле 128 МиБ проверяет через
 /proc позицию чтения во время передачи и закрытие файла после отмены.
 Варианты, внешний artwork, генерация и очистка остаются у NestJS.
+
+## Переключение на стенде B01-06
+
+Из корня на Linux нужны инструменты пилота, Docker, Chromium Playwright
+и свободные порты 15173 и 18180 на 127.0.0.1. Укажите в TMPDIR короткий
+абсолютный путь к приватному каталогу задачи для сокетов и профилей.
+Подготовка при отсутствии образов и браузера, затем запуск одной командой
+с автоматическим откатом и удалением стенда.
+
+```bash
+docker build --target source -t yanemedia-contracts:source backend
+docker build -t yanemedia-contracts:web frontend
+: "${TMPDIR:?Set TMPDIR to a private task directory}"
+npm install --prefix "$TMPDIR" playwright-core@1.65.1
+node "$TMPDIR/node_modules/playwright-core/cli.js" install chromium
+export PLAYWRIGHT_MODULE="$TMPDIR/node_modules/playwright-core/index.mjs"
+./backend/test/contracts/switch.sh
+```
+
+[Сценарий](switch.sh) берёт бинарник из caddy:2.11.9. Можно указать
+CADDY_IMAGE с тем же /usr/bin/caddy и WEB_IMAGE из [Dockerfile Web](../../../frontend/Dockerfile)
+с текущим bun.lock. Для каждого режима Vite собирает Web один раз с
+VITE_SERVER_TORRENT_ENABLED=true в Home и false в Public. Одна и та же
+сборка открывается с http://127.0.0.1:15173 и http://127.0.0.1:18180.
+API всегда на http://127.0.0.1:18180/api/v1. Два локальных TCP-порта
+связаны с Unix-сокетами Caddy. PostgreSQL и серверы изолированы через
+--network none. Не используйте на общем хосте с недоверенными пользователями.
+
+[Конфигурация стенда](Caddyfile) повторяет API, сжатие, статику и SEO
+[рабочего Caddy](../../../deploy/laptop/Caddyfile) без доменов и TLS.
+По умолчанию маршруты обслуживает NestJS. [Управление](switch.mjs)
+выполняет внутри тестового контейнера из /backend следующие команды
+для переключения и отката соответственно.
+
+```bash
+PILOT=axum caddy reload --config test/contracts/Caddyfile
+PILOT=nest caddy reload --config test/contracts/Caddyfile
+```
+
+Меняется только владелец GET и HEAD оригиналов с допустимым ключом.
+Для проверки отказа сценарий останавливает Axum до отката. Ожидаем 502
+для оригинала и 200 для карточки и health. После отката повторяем весь
+набор через Caddy с остановленным Axum. При нарушении контракта или
+порогов прерываем пилот, возвращаем NestJS и удаляем тестовые контейнеры.
+
+- [Фикстура](switch-fixture.cjs) задаёт две карточки каталога, тестовую
+  сессию WS, отключает рассылку присутствия и подаёт два события SSE.
+  Настоящие обработчики проверяются через /robots.txt, friends/live
+  (101, ping/pong) и availability/stream. Реальные аккаунты и провайдеры
+  не участвуют. Проверяем новые подключения в каждой фазе.
+- Chromium без кеша сверяет currentSrc, загрузку и X-Pilot-Owner для
+  оригиналов poster и backdrop и вложенного card-v1. Сверяем лог Axum
+  именно за время открытия страницы. [HTTP](http.mjs) проверяет те же
+  байты и CORS напрямую и за прокси. Caddy добавляет X-Robots-Tag noindex,
+  опускает Content-Length для 204, а для 304 убирает Content-Type и
+  Content-Length и дополняет Vary значением Accept-Encoding.
+- [Замер](probe.mjs) для каждой фазы внутри стенда через Caddy по HTTP/1.1
+  прогревает 20 GET и измеряет три серии по 200 последовательных чтений
+  JPEG 2×3 до последнего байта. Для порога берём p95 по всем 600 ответам
+  (570-е время в отсортированной выборке), отдельно выводим p95 каждой серии. RSS
+  процессов backend из /proc после серии в МиБ. Для Axum и отката предел
+  относительно исходной фазы NestJS того же режима и origin составляет
+  +max(50%, 2 мс) для p95 и +64 МиБ для суммы RSS. Допускается ноль
+  неожиданных HTTP-ошибок и расхождений доступа, байтов или владельца.
+  После инициализации БД журнал PostgreSQL должен содержать только
+  четыре стартовых select 1.
+  Это проверка регрессии на малом файле, результаты зависят от нагрузки
+  хоста и сборки мусора Node. Запускайте отдельно от других проверок.

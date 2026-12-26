@@ -17,7 +17,8 @@ function disable(provider, method) {
 
 const src = '../../src/';
 disable(require(src + 'media/releases/releases.service').ReleasesService, 'startWarmup');
-disable(require(src + 'friends/friends.socket').FriendsSocket, 'onModuleInit');
+if (process.argv[3] === '--switch') require('./switch-fixture.cjs');
+else disable(require(src + 'friends/friends.socket').FriendsSocket, 'onModuleInit');
 disable(
   require(src + 'profile/profile-asset-cleanup.service').ProfileAssetCleanupService,
   'onModuleInit',
