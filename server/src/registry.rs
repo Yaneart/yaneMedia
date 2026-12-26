@@ -2,12 +2,23 @@ use indexmap::IndexMap;
 use sqlx::{PgPool, Row, postgres::PgRow};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+mod registration;
+pub use registration::{MediaType, Registration, resolve_or_create};
+
 #[derive(Debug, thiserror::Error)]
 pub enum RegistryError {
     #[error("Cyclic media redirect")]
     Cycle,
     #[error("Media redirect target is unavailable")]
     MissingTarget,
+    #[error("Media identity is unavailable")]
+    Unavailable,
+    #[error("Conflicting media aliases")]
+    AliasConflict,
+    #[error("Conflicting media type")]
+    TypeConflict,
+    #[error("Could not allocate a media route")]
+    RouteConflict,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }
@@ -29,22 +40,28 @@ pub struct Identity {
     pub aliases: Vec<String>,
 }
 
+const NAMESPACES: [&str; 9] = [
+    "imdb",
+    "tmdb",
+    "kinopoisk",
+    "tvdb",
+    "wikidata",
+    "shikimori",
+    "myAnimeList",
+    "aniList",
+    "worldArt",
+];
+
 fn parse_alias(locator: &str) -> Option<(&'static str, String)> {
     let (name, raw) = locator.split_once(':')?;
     let name = name.to_lowercase();
-    let namespace = [
-        "imdb",
-        "tmdb",
-        "kinopoisk",
-        "tvdb",
-        "wikidata",
-        "shikimori",
-        "myAnimeList",
-        "aniList",
-        "worldArt",
-    ]
-    .into_iter()
-    .find(|n| n.eq_ignore_ascii_case(&name))?;
+    let namespace = NAMESPACES
+        .into_iter()
+        .find(|n| n.eq_ignore_ascii_case(&name))?;
+    Some((namespace, normalize_id(namespace, raw)?))
+}
+
+fn normalize_id(namespace: &str, raw: &str) -> Option<String> {
     // ECMAScript trim includes BOM but excludes NEXT LINE.
     let value = raw.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'));
     if value.is_empty() || value.len() > 128 {
@@ -76,7 +93,7 @@ fn parse_alias(locator: &str) -> Option<(&'static str, String)> {
             id.to_owned()
         }
     };
-    Some((namespace, normalized))
+    Some(normalized)
 }
 
 // Resolve roots and all hops in one PostgreSQL statement per batch.
@@ -120,9 +137,15 @@ pub async fn resolve(pool: &PgPool, locator: &str) -> Result<Option<Identity>, R
     let Some(work) = rows.first() else {
         return Ok(None);
     };
+    identity(route(work)?, work.try_get("kind")?, &rows)
+        .map(Some)
+        .map_err(Into::into)
+}
+
+fn identity(route: MediaRoute, kind: String, rows: &[PgRow]) -> sqlx::Result<Identity> {
     let mut ids = BTreeMap::new();
     let mut aliases = Vec::new();
-    for row in &rows {
+    for row in rows {
         if let Some(namespace) = row.try_get::<Option<String>, _>("namespace")? {
             let value: String = row.try_get("value")?;
             aliases.push(format!("{namespace}:{value}"));
@@ -130,12 +153,12 @@ pub async fn resolve(pool: &PgPool, locator: &str) -> Result<Option<Identity>, R
         }
     }
     aliases.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
-    Ok(Some(Identity {
-        route: route(work)?,
-        r#type: work.try_get("kind")?,
+    Ok(Identity {
+        route,
+        r#type: kind,
         ids,
         aliases,
-    }))
+    })
 }
 
 pub async fn resolve_routes<'a>(

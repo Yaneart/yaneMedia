@@ -71,3 +71,27 @@ async fn reads() -> sqlx::Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "run.sh --rust-registry supplies an isolated writable database"]
+async fn register() -> sqlx::Result<()> {
+    let input = serde_json::from_str(&std::env::var("REGISTRATION").unwrap()).unwrap();
+    let pool = crate::database::connect("postgresql://pilot:pilot@127.0.0.1:5432/replay")
+        .await
+        .unwrap();
+    let result = match resolve_or_create(&pool, &input).await {
+        Ok(work) => json!(work),
+        Err(RegistryError::Database(sqlx::Error::Database(e)))
+            if e.message() == "fixture failure" =>
+        {
+            json!({"status":500,"message":e.message()})
+        }
+        Err(RegistryError::Database(e)) => return Err(e),
+        Err(error) => {
+            json!({"status": if matches!(error,RegistryError::Unavailable) {404} else {409}, "message": error.to_string()})
+        }
+    };
+    pool.close().await;
+    println!("result={result}");
+    Ok(())
+}
