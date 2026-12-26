@@ -16,6 +16,7 @@ import {
   type YanePlayerElement,
 } from '@yaneart/yaneplayer';
 import '@yaneart/yaneplayer';
+import { bindAutomaticPictureInPicture } from '../model/automaticPictureInPicture';
 import { createTorrentStream } from '../model/torrentStream';
 import { useAniLibertyPlaybackUrl } from '../model/useAniLibertyPlaybackUrl';
 import {
@@ -727,6 +728,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
       },
     };
     containerRef.current!.append(player);
+    const unbindPictureInPicture = bindAutomaticPictureInPicture(player);
     // yanePlayer's shortcut rule only covers buttons inside its shadow tree.
     if (player.shadowRoot) {
       const style = document.createElement('style');
@@ -740,6 +742,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
     window.addEventListener('pagehide', flush);
     return () => {
       disposed = true;
+      unbindPictureInPicture?.();
       propsRef.current.onAdActive?.(false);
       propsRef.current.playbackAds?.midroll?.clock.suspend();
       flush();

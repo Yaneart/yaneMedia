@@ -11,6 +11,7 @@ class FakePlayer extends HTMLElement {
   options: any;
   snapshot: any;
   runtime = { getSnapshot: () => this.snapshot };
+  requestPictureInPicture = mock(async () => {});
   setSource = mock((descriptor: any, options: any) => {
     this.descriptor = descriptor;
     this.options = options;
@@ -46,6 +47,65 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 afterAll(() => GlobalRegistrator.unregister());
+
+test('browser PiP action follows current playback and is removed with the player', async () => {
+  const original = Object.getOwnPropertyDescriptor(navigator, 'mediaSession');
+  const setActionHandler = mock((_action: string, _handler: (() => Promise<void>) | null) => {});
+  Object.defineProperty(navigator, 'mediaSession', {
+    configurable: true,
+    value: { setActionHandler },
+  });
+  try {
+    const view = render(
+      <MediaPlayer
+        mediaTitle="Fixture"
+        source={{
+          sourceRef: 'direct',
+          provider: 'fixture',
+          kind: 'mp4',
+          label: 'Direct',
+          url: 'https://example.org/video.mp4',
+          availability: 'available',
+          browserSupported: true,
+        }}
+        isStarted
+        shouldAutoPlay
+        initialPositionSeconds={0}
+        status="ready"
+        onStart={() => {}}
+        onReady={() => {}}
+        onError={() => {}}
+        onPlay={() => {}}
+        onPause={() => {}}
+        onProgress={() => {}}
+      />,
+    );
+    player = view.container.querySelector('yane-player') as FakePlayer;
+    const [action, enter] = setActionHandler.mock.calls[0]!;
+    expect(action).toBe('enterpictureinpicture');
+    player.snapshot = {
+      playback: 'paused',
+      intent: 'playing',
+      capabilities: { pictureInPicture: true },
+      platform: { mediaSessionActive: true, pictureInPicture: false },
+    };
+    await enter!();
+    player.snapshot.playback = 'playing';
+    player.snapshot.platform.pictureInPicture = true;
+    await enter!();
+    expect(player.requestPictureInPicture).not.toHaveBeenCalled();
+    player.snapshot.platform.pictureInPicture = false;
+    player.requestPictureInPicture.mockRejectedValueOnce(new Error('Denied'));
+    await enter!();
+    await enter!();
+    expect(player.requestPictureInPicture).toHaveBeenCalledTimes(2);
+    view.unmount();
+    expect(setActionHandler).toHaveBeenLastCalledWith(action, null);
+  } finally {
+    if (original) Object.defineProperty(navigator, 'mediaSession', original);
+    else Reflect.deleteProperty(navigator, 'mediaSession');
+  }
+});
 
 test.each([
   ['ended', 'paused', true, 'playing'],
