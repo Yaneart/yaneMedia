@@ -149,4 +149,3 @@ export const moderationEvents = pgTable(
 );
 
 export type ContentReport = typeof contentReports.$inferSelect;
-export type NewContentReport = typeof contentReports.$inferInsert;

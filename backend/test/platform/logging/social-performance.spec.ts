@@ -4,7 +4,7 @@ import type { AppLogger, PerformanceEvent } from '../../../src/platform/logging/
 import { socialPerformanceMiddleware } from '../../../src/platform/http/social-performance/social-performance';
 
 describe('social HTTP performance instrumentation', () => {
-  function capture(path: string, method: string, statusCode: number) {
+  function capture(path: string, method: string, statusCode: number, length?: string | number) {
     const events: PerformanceEvent[] = [];
     const logger = {
       logPerformance: jest.fn((event: PerformanceEvent) => events.push(event)),
@@ -17,7 +17,7 @@ describe('social HTTP performance instrumentation', () => {
     } as Request;
     const response = Object.assign(new EventEmitter(), {
       statusCode,
-      getHeader: () => '123',
+      getHeader: (name: string) => (name === 'Content-Length' ? length : undefined),
     }) as unknown as Response;
 
     socialPerformanceMiddleware(logger)(request, response, (() => {}) as NextFunction);
@@ -25,11 +25,28 @@ describe('social HTTP performance instrumentation', () => {
     return events;
   }
 
+  it.each([
+    [123, 123],
+    [undefined, 0],
+    ['invalid', 0],
+    [-1, 0],
+    ['Infinity', 0],
+  ] as const)('records response size for Content-Length %s', (length, expected) => {
+    const [event] = capture(
+      '/api/v1/reviews/review_00000000-0000-4000-8000-000000000001',
+      'PATCH',
+      200,
+      length,
+    );
+    expect(event).toMatchObject({ responseBytes: expected });
+  });
+
   it('uses bounded route labels and never records identifiers, queries, or bodies', () => {
     const events = capture(
       '/api/v1/reviews/review_00000000-0000-4000-8000-000000000001',
       'PATCH',
       200,
+      '123',
     );
 
     expect(events).toHaveLength(1);

@@ -29,6 +29,3 @@ export const mediaWorkAliases = pgTable(
     index('media_work_aliases_media_ref_index').on(table.mediaRef),
   ],
 );
-
-export type MediaWork = typeof mediaWorks.$inferSelect;
-export type MediaWorkAlias = typeof mediaWorkAliases.$inferSelect;

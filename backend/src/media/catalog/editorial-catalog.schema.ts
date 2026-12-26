@@ -201,9 +201,5 @@ export const mediaCollectionItems = pgTable(
 
 export type MediaAsset = typeof mediaAssets.$inferSelect;
 export type NewMediaAsset = typeof mediaAssets.$inferInsert;
-export type MediaCatalogItem = typeof mediaCatalogItems.$inferSelect;
 export type NewMediaCatalogItem = typeof mediaCatalogItems.$inferInsert;
-export type MediaCatalogIdentity = typeof mediaCatalogIdentities.$inferSelect;
-export type NewMediaCatalogIdentity = typeof mediaCatalogIdentities.$inferInsert;
-export type MediaCollection = typeof mediaCollections.$inferSelect;
 export type NewMediaCollection = typeof mediaCollections.$inferInsert;

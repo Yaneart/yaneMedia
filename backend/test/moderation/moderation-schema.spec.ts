@@ -55,6 +55,8 @@ describe('moderation schema', () => {
       'profile_identity_grant',
       'profile_identity_unlimited',
       'profile_change_request_reject',
+      'sponsor_grant',
+      'sponsor_remove',
     ]);
     expect(getTableConfig(moderationEvents).columns.map(({ name }) => name)).toEqual([
       'id',

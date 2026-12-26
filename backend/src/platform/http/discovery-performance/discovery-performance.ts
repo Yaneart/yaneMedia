@@ -7,6 +7,7 @@ import {
 import type { NextFunction, Request, Response } from 'express';
 import { tap, type Observable } from 'rxjs';
 import { AppLogger, type DiscoveryHttpPerformanceEvent } from '../../logging/app-logger';
+import { responseBytes } from '../response-bytes';
 
 type DiscoverySource = DiscoveryHttpPerformanceEvent['source'];
 
@@ -95,13 +96,6 @@ export class DiscoveryResponseMetricsInterceptor implements NestInterceptor {
       }),
     );
   }
-}
-
-function responseBytes(response: Response): number {
-  const header = response.getHeader('Content-Length');
-  const parsed = typeof header === 'string' || typeof header === 'number' ? Number(header) : 0;
-
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
 }
 
 export function discoveryPerformanceMiddleware(logger: AppLogger) {

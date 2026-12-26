@@ -28,5 +28,4 @@ export const emailVerificationTokens = pgTable(
   ],
 );
 
-export type EmailVerificationToken = typeof emailVerificationTokens.$inferSelect;
 export type NewEmailVerificationToken = typeof emailVerificationTokens.$inferInsert;

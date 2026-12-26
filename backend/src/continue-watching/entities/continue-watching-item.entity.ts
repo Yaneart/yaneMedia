@@ -34,5 +34,4 @@ export const continueWatchingItems = pgTable(
   ],
 );
 
-export type ContinueWatchingItem = typeof continueWatchingItems.$inferSelect;
 export type NewContinueWatchingItem = typeof continueWatchingItems.$inferInsert;

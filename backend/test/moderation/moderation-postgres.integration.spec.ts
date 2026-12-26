@@ -281,7 +281,7 @@ describePostgres('reports and moderation with PostgreSQL', () => {
     });
     await workspace.setAccountBan(userId, adminId, ban);
     await workspace.setAccountBan(userId, adminId, ban);
-    expect(await workspace.getUser(userId)).toMatchObject({ bannedAt: expect.any(Date) });
+    expect((await workspace.getUser(userId)).bannedAt).toBeInstanceOf(Date);
     expect(
       await database.db.select().from(sessions).where(eq(sessions.userId, userId)),
     ).toHaveLength(0);
@@ -330,6 +330,29 @@ describePostgres('reports and moderation with PostgreSQL', () => {
     await expect(auth.findUserBySessionHash(old.tokenHash)).resolves.toBeUndefined();
   });
 
+  it('checks command shape before user lookup but validates edit values after it', async () => {
+    const requests = new ProfileChangeRequestsRepository({
+      db: drizzle(client),
+    } as unknown as DatabaseService);
+    const admin = userIds[2];
+    const base = { field: 'handle', decision: 'Проверка' } as const;
+    for (const input of [
+      { action: 'edit' },
+      { action: 'grant' },
+      { action: 'reject' },
+      { action: 'unlimited', attempts: 1 },
+      { action: 'grant', attempts: 1, value: 'extra' },
+    ] as const) {
+      await expect(requests.decide(admin, admin, { ...base, ...input })).rejects.toMatchObject({
+        status: 400,
+        message: 'Параметры не подходят для выбранного действия.',
+      });
+    }
+    await expect(
+      requests.decide(admin, admin, { ...base, action: 'edit', value: '!' }),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
   it('processes profile requests with independent grants, manual edits and account-wide unlimited changes', async () => {
     const database = { db: drizzle(client) } as unknown as DatabaseService;
     const requests = new ProfileChangeRequestsRepository(database);
@@ -368,8 +391,36 @@ describePostgres('reports and moderation with PostgreSQL', () => {
       requestId: nameRequest.id,
       decision: 'Две смены',
     } as const;
-    await requests.decide(userId, adminId, grant);
-    await expect(requests.decide(userId, adminId, grant)).rejects.toMatchObject({ status: 409 });
+    const second = new Client({ connectionString: process.env.DATABASE_URL });
+    await second.connect();
+    try {
+      const other = new ProfileChangeRequestsRepository({
+        db: drizzle(second),
+      } as unknown as DatabaseService);
+      const results = await Promise.allSettled([
+        requests.decide(userId, adminId, grant),
+        other.decide(userId, adminId, grant),
+      ]);
+      expect(results).toContainEqual({ status: 'fulfilled', value: undefined });
+      expect(results.find((result) => result.status === 'rejected')).toMatchObject({
+        reason: { status: 409 },
+      });
+    } finally {
+      await second.end();
+    }
+    const events = await database.db
+      .select()
+      .from(moderationEvents)
+      .where(eq(moderationEvents.entityId, nameRequest.id));
+    expect(events).toHaveLength(1);
+    await expect(
+      requests.decide(userId, adminId, {
+        ...grant,
+        action: 'edit',
+        attempts: undefined,
+        value: '',
+      }),
+    ).rejects.toMatchObject({ status: 409 });
     expect((await workspace.getUser(userId)).remainingChanges).toEqual({
       displayName: 2,
       handle: 0,

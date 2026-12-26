@@ -19,6 +19,3 @@ export const favorites = pgTable(
     index('favorites_media_ref_index').on(table.mediaRef),
   ],
 );
-
-export type Favorite = typeof favorites.$inferSelect;
-export type NewFavorite = typeof favorites.$inferInsert;

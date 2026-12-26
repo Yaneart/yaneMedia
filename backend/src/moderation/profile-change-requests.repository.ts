@@ -4,14 +4,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { plainToInstance } from 'class-transformer';
-import { validateSync } from 'class-validator';
 import { and, desc, eq } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
-import { UpdateProfileDto } from '../profile/dto/update-profile.dto';
 import { rethrowProfileWriteError } from '../profile/profile-write-error';
 import { users } from '../users/entities/user.entity';
-import { remainingIdentityChanges, type ProfileIdentityField } from '../users/profile-identity';
+import { remainingIdentityChanges } from '../users/profile-identity';
 import type {
   AdminProfileIdentityDto,
   CreateProfileChangeRequestDto,
@@ -19,6 +16,7 @@ import type {
 import { moderationEvents } from './entities/moderation.entity';
 import { profileChangeRequests } from './entities/profile-change-request.entity';
 import type { ModerationTransaction } from './moderation-targets';
+import { validateIdentityValue, validateProfileDecision } from './profile-change-validation';
 
 const fieldLabels = { displayName: 'Имя', handle: 'Адрес профиля' };
 const actions = {
@@ -91,13 +89,7 @@ export class ProfileChangeRequestsRepository {
 
   async decide(userId: string, administratorUserId: string, input: AdminProfileIdentityDto) {
     const { action, field, requestId, decision, attempts } = input;
-    if (
-      (action === 'edit') !== (input.value !== undefined) ||
-      (action === 'grant') !== (attempts !== undefined) ||
-      (action === 'reject' && !requestId)
-    ) {
-      throw new BadRequestException('Параметры не подходят для выбранного действия.');
-    }
+    validateProfileDecision(input);
     try {
       await this.database.db.transaction(async (tx) => {
         const user = await lockUser(tx, userId);
@@ -179,16 +171,4 @@ async function lockUser(tx: ModerationTransaction, userId: string) {
   const [user] = await tx.select().from(users).where(eq(users.id, userId)).for('update');
   if (!user) throw new NotFoundException('Пользователь не найден');
   return user;
-}
-
-function validateIdentityValue(field: ProfileIdentityField, value: string | undefined): string {
-  const normalized = plainToInstance(UpdateProfileDto, { [field]: value });
-  if (normalized[field] === undefined || validateSync(normalized).length) {
-    throw new BadRequestException(
-      field === 'handle'
-        ? 'Введите незарезервированный адрес из 3–30 латинских букв, цифр или знаков подчёркивания.'
-        : 'Введите имя от 2 до 50 символов без угловых скобок, эмодзи.',
-    );
-  }
-  return normalized[field];
 }

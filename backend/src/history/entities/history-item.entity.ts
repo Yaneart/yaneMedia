@@ -19,6 +19,3 @@ export const historyItems = pgTable(
     index('history_items_media_ref_index').on(table.mediaRef),
   ],
 );
-
-export type HistoryItem = typeof historyItems.$inferSelect;
-export type NewHistoryItem = typeof historyItems.$inferInsert;

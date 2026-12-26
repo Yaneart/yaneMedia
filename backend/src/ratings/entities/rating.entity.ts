@@ -34,4 +34,3 @@ export const ratings = pgTable(
 );
 
 export type Rating = typeof ratings.$inferSelect;
-export type NewRating = typeof ratings.$inferInsert;
