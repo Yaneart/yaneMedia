@@ -1,3 +1,4 @@
+mod assets;
 mod config;
 
 use axum::{
@@ -16,8 +17,11 @@ pub async fn run(mode: Mode) -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::load(mode)?;
     let listener = TcpListener::bind(("127.0.0.1", config.port)).await?;
     let origin = config.origin;
+    let root = std::sync::Arc::new(std::fs::File::open(&config.media_root)?);
     let app = Router::new()
         .route("/api/v1/health", get(health))
+        .route("/api/v1/media/assets/{kind}/{key}", get(assets::original))
+        .with_state(root)
         .fallback(not_found)
         .method_not_allowed_fallback(not_found)
         .layer(middleware::from_fn(move |req, next| {
@@ -56,12 +60,13 @@ async fn health() -> impl IntoResponse {
     ([(CONTENT_TYPE, JSON)], r#"{"data":{"status":"ok"}}"#)
 }
 
-async fn not_found() -> impl IntoResponse {
+async fn not_found() -> Response {
     (
         StatusCode::NOT_FOUND,
         [(CONTENT_TYPE, JSON)],
         r#"{"error":{"code":"RESOURCE_NOT_FOUND","message":"Not Found"}}"#,
     )
+        .into_response()
 }
 
 async fn http(req: Request, next: Next, origin: HeaderValue) -> Response {

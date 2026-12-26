@@ -4,13 +4,14 @@ cd "$(dirname "$0")/../../.."
 
 cargo build --locked -p yanemedia-server --bins
 work=$(mktemp -d "${TMPDIR:?Set TMPDIR to a private task directory}/axum.XXXXXXXX")
-mkdir "$work/media"
+work=$(realpath "$work")
 pid=
 cleanup() {
   if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; fi
   rm -rf "$work"
 }
 trap cleanup EXIT
+node backend/test/contracts/http.mjs seed "$work/media"
 
 settings=(PORT=3100 FRONTEND_ORIGIN=http://localhost:5173 MEDIA_ASSETS_ROOT="$work/media")
 reject() {
@@ -47,7 +48,8 @@ for mode in home public; do
     sleep 0.05
   done
   grep "Axum ${mode^} listening" "$work/log" || { cat "$work/log"; exit 1; }
-  node backend/test/contracts/http.mjs http://127.0.0.1:3100 --errors --axum
+  node backend/test/contracts/http.mjs http://127.0.0.1:3100 --axum
+  node backend/test/contracts/axum-files.mjs "$work" "$pid"
   for path in ready ready/torrent; do
     [[ $(curl -sS --noproxy "*" --max-time 3 -o /dev/null -w "%{http_code}" "http://127.0.0.1:3100/api/v1/health/$path") == 404 ]]
   done
