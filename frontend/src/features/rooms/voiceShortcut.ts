@@ -72,6 +72,14 @@ export function useVoiceShortcut(enabled: boolean, toggle: () => void) {
         return;
       e.preventDefault();
       e.stopImmediatePropagation();
+      // The player never receives this keydown. Reuse its shortcut state so
+      // it can restore the ring on Tab, pointerdown or a focus change.
+      for (const node of e.composedPath()) {
+        if (node instanceof HTMLElement && node.matches('.yp-player')) {
+          node.setAttribute('data-shortcut-focus', '');
+          break;
+        }
+      }
       if (!e.repeat) toggle();
     }
     window.addEventListener('keydown', handle, true);

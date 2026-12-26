@@ -56,6 +56,32 @@ test('voice shortcut respects typing and repeat, mute suppresses the local ring,
 });
 
 const { useVoiceShortcut } = await import('../src/features/rooms/voiceShortcut');
+test('voice shortcut preserves player focus and uses the player shortcut ring policy', () => {
+  const toggle = mock(() => {});
+  function Fixture() {
+    useVoiceShortcut(true, toggle);
+    return (
+      <div className="yp-player" tabIndex={0}>
+        <button>Fullscreen</button>
+      </div>
+    );
+  }
+  const view = render(<Fixture />);
+  const button = screen.getByText('Fullscreen');
+  const region = button.parentElement!;
+  for (const target of [region, button]) {
+    target.focus();
+    fireEvent.keyDown(target, { code: 'Tab' });
+    expect(region.hasAttribute('data-shortcut-focus')).toBe(false);
+    fireEvent.keyDown(target, { code: 'KeyV', shiftKey: true });
+    expect(region.hasAttribute('data-shortcut-focus')).toBe(true);
+    expect(document.activeElement).toBe(target);
+    region.removeAttribute('data-shortcut-focus');
+  }
+  expect(toggle).toHaveBeenCalledTimes(2);
+  view.unmount();
+});
+
 test('custom shortcuts keep exact modifiers, survive a remount and can be cancelled or cleared', () => {
   const toggle = mock(() => {});
   function Fixture() {

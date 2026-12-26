@@ -727,6 +727,16 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
       },
     };
     containerRef.current!.append(player);
+    // yanePlayer's shortcut rule only covers buttons inside its shadow tree.
+    if (player.shadowRoot) {
+      const style = document.createElement('style');
+      style.textContent = `
+        [data-shortcut-focus] slot[name="controls"]::slotted([data-yp-control]:focus-visible) {
+          outline: none !important;
+        }
+      `;
+      player.shadowRoot.append(style);
+    }
     window.addEventListener('pagehide', flush);
     return () => {
       disposed = true;
