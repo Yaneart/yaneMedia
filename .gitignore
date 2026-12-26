@@ -4,3 +4,4 @@
 /.tools/
 /.playwright-mcp/
 AGENTS.md
+/target/

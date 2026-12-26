@@ -65,3 +65,48 @@ If-None-Match, включая элемент списка, даёт 304 с те�
 в pipeline и затем ERR_HTTP_HEADERS_SENT в фильтре ошибок. В проверенных
 случаях клиент получил все байты. Проверка HTTP не гарантирует отсутствие
 ошибок в серверном журнале. В B01-05 отдельно проверить обрыв потока.
+
+## Пилот Axum
+
+Запуск из корня на Linux с rustup, системным линкером C, Bash, GNU coreutils,
+curl и Node 24+. Версию Rust задаёт [rust-toolchain.toml](../../../rust-toolchain.toml),
+версии зависимостей — [Cargo.lock](../../../Cargo.lock). Укажите в TMPDIR
+абсолютный путь к приватному временному каталогу задачи. Порт 3100 должен быть свободен.
+
+```bash
+cargo build --locked -p yanemedia-server --bin yanemedia-home
+cargo build --locked -p yanemedia-server --bin yanemedia-public
+./backend/test/contracts/axum.sh
+cargo fmt -p yanemedia-server --check
+cargo clippy --locked -p yanemedia-server --bins -- -D warnings
+```
+
+[Сценарий](axum.sh) собирает оба бинарника, проверяет отказы при старте,
+запускает их по очереди с чистым окружением и пустым каталогом, проверяет
+HTTP и завершение по SIGTERM. Docker, БД, NestJS и TorrServer не нужны.
+Для ручного запуска выберите бинарник нужного режима и остановите его Ctrl-C.
+
+```bash
+mkdir -p "${TMPDIR:?}/pilot-media"
+env -i PORT=3100 FRONTEND_ORIGIN=http://localhost:5173 MEDIA_ASSETS_ROOT="$TMPDIR/pilot-media" \
+  "${CARGO_TARGET_DIR:-target}/debug/yanemedia-public"
+# В другом терминале
+node backend/test/contracts/http.mjs http://127.0.0.1:3100 --errors --axum
+```
+
+Режим задаёт точка входа. Обязательны PORT от 1 до 65535, канонический
+HTTP(S) origin без пути и доступный для чтения каталог MEDIA_ASSETS_ROOT.
+Приложение слушает только 127.0.0.1. Public допускает только отсутствие
+TORRENT_STREAMING_ENABLED или значение false и отклоняет даже пустые
+переменные с префиксом `TORRSERVER_` и TORRENT_IDEMPOTENCY_SECRET_FILE.
+Это строже NestJS для таймаутов TorrServer. В Home флаг true допустим, движок пока
+не подключается. Health показывает только работоспособность процесса Axum.
+Оба адреса readiness возвращают 404.
+
+Поднабор `--errors` проверяет health и все ответы 404 без sharp и реальных
+файлов. Пока это проверка общей обработки ошибок. Выдачу и защиту файлов
+проверяем полным набором на этапе B01-05. Флаг `--axum` в конце команды
+меняет одно ожидание. Для OPTIONS 204 Hyper исключает Content-Length
+по [RFC 9110 §8.6](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.6).
+У NestJS по-прежнему проверяется значение 0. При переключении GET/HEAD
+на стенде обработка OPTIONS останется у NestJS.

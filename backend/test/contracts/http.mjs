@@ -4,7 +4,10 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-const [target, option] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const axum = args.at(-1) === '--axum';
+if (axum) args.pop();
+const [target, option] = args;
 const origin = 'http://localhost:5173';
 const missing = '0'.repeat(64) + '.png';
 const invalid = 'A'.repeat(64) + '.png';
@@ -38,7 +41,7 @@ if (target === 'seed') {
 
 const base = new URL(target);
 assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(base.hostname) && base.origin === target);
-assert.ok([undefined, '--nest-home', '--nest-public', '--health'].includes(option));
+assert.ok([undefined, '--nest-home', '--nest-public', '--health', '--errors'].includes(option));
 if (option?.startsWith('--nest-')) {
   for (let i = 0; i < 60; i++) {
     try {
@@ -72,7 +75,8 @@ async function check(path, method, status, bytes, headers, request = {}) {
   const preflight = method === 'OPTIONS';
   const expected = {
     'content-type': null,
-    'content-length': preflight ? '0' : String(bytes.length),
+    // Hyper omits Content-Length on 204 per RFC 9110 §8.6. Keep Nest's exact baseline.
+    'content-length': preflight ? (axum ? null : '0') : String(bytes.length),
     'cache-control': null,
     etag: null,
     'x-content-type-options': null,
@@ -122,7 +126,7 @@ await notFound('pilot-missing');
 
 if (option !== '--health') {
   const assets = 'media/assets/';
-  const files = await fixtures();
+  const files = option === '--errors' ? [] : await fixtures();
   for (const { kind, key, bytes, type, etag } of files) {
     const path = assets + kind + '/' + key;
     const headers = {
@@ -141,14 +145,15 @@ if (option !== '--health') {
       await check(path, 'GET', 200, bytes, headers, { 'If-None-Match': tag });
     }
   }
+  const poster = files[0]?.key ?? '1'.repeat(64) + '.jpg';
   for (const path of [
     'poster/' + missing,
     'backdrop/' + missing,
     'poster/' + invalid,
     'poster/short.jpg',
     'poster/..%2F..%2Foutside.png',
-    'other/' + files[0].key,
-    'backdrop/' + files[0].key,
+    'other/' + poster,
+    'backdrop/' + poster,
   ]) {
     await notFound(assets + path);
   }

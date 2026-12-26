@@ -1,0 +1,103 @@
+mod config;
+
+use axum::{
+    Router,
+    extract::Request,
+    http::{Method, StatusCode, header::*},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use config::Config;
+pub use config::Mode;
+use tokio::{net::TcpListener, signal};
+
+pub async fn run(mode: Mode) -> Result<(), Box<dyn std::error::Error>> {
+    let config = Config::load(mode)?;
+    let listener = TcpListener::bind(("127.0.0.1", config.port)).await?;
+    let origin = config.origin;
+    let app = Router::new()
+        .route("/api/v1/health", get(health))
+        .fallback(not_found)
+        .method_not_allowed_fallback(not_found)
+        .layer(middleware::from_fn(move |req, next| {
+            http(req, next, origin.clone())
+        }));
+
+    eprintln!(
+        "Axum {mode:?} listening on {} media={:?}",
+        listener.local_addr()?,
+        config.media_root
+    );
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown())
+        .await?;
+    eprintln!("Axum {mode:?} stopped");
+    Ok(())
+}
+
+async fn shutdown() {
+    #[cfg(unix)]
+    {
+        let mut term =
+            signal::unix::signal(signal::unix::SignalKind::terminate()).expect("SIGTERM");
+        tokio::select! {
+            _ = signal::ctrl_c() => (),
+            _ = term.recv() => (),
+        }
+    }
+    #[cfg(not(unix))]
+    signal::ctrl_c().await.expect("Ctrl-C");
+}
+
+const JSON: &str = "application/json; charset=utf-8";
+
+async fn health() -> impl IntoResponse {
+    ([(CONTENT_TYPE, JSON)], r#"{"data":{"status":"ok"}}"#)
+}
+
+async fn not_found() -> impl IntoResponse {
+    (
+        StatusCode::NOT_FOUND,
+        [(CONTENT_TYPE, JSON)],
+        r#"{"error":{"code":"RESOURCE_NOT_FOUND","message":"Not Found"}}"#,
+    )
+}
+
+async fn http(req: Request, next: Next, origin: HeaderValue) -> Response {
+    let method = req.method().clone();
+    let path = req.uri().path().to_owned();
+    let mut response = if method == Method::OPTIONS {
+        let mut res = StatusCode::NO_CONTENT.into_response();
+        let headers = res.headers_mut();
+        headers.insert(
+            VARY,
+            HeaderValue::from_static("Origin, Access-Control-Request-Headers"),
+        );
+        headers.insert(
+            ACCESS_CONTROL_ALLOW_METHODS,
+            HeaderValue::from_static("GET,HEAD,PUT,PATCH,POST,DELETE"),
+        );
+        if let Some(value) = req.headers().get(ACCESS_CONTROL_REQUEST_HEADERS) {
+            headers.insert(ACCESS_CONTROL_ALLOW_HEADERS, value.clone());
+        }
+        res
+    } else {
+        let mut res = next.run(req).await;
+        res.headers_mut()
+            .append(VARY, HeaderValue::from_static("Origin"));
+        res
+    };
+    let headers = response.headers_mut();
+    headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+    headers.insert(
+        ACCESS_CONTROL_ALLOW_CREDENTIALS,
+        HeaderValue::from_static("true"),
+    );
+    headers.insert(
+        ACCESS_CONTROL_EXPOSE_HEADERS,
+        HeaderValue::from_static("Retry-After,ETag,Content-Location,X-YaneMedia-Subtitle-End"),
+    );
+    eprintln!("Axum {method} {path} {}", response.status());
+    response
+}

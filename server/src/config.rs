@@ -1,0 +1,59 @@
+use axum::http::HeaderValue;
+use std::{env, path::PathBuf};
+use url::Url;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Mode {
+    Home,
+    Public,
+}
+
+pub struct Config {
+    pub port: u16,
+    pub origin: HeaderValue,
+    pub media_root: PathBuf,
+}
+
+impl Config {
+    pub fn load(mode: Mode) -> Result<Self, &'static str> {
+        match env::var("TORRENT_STREAMING_ENABLED") {
+            Err(env::VarError::NotPresent) => {}
+            Ok(value) if value == "false" => {}
+            Ok(value) if value == "true" && mode == Mode::Home => {}
+            _ => return Err("invalid TORRENT_STREAMING_ENABLED for this build"),
+        }
+        if mode == Mode::Public
+            && env::vars_os().any(|(key, _)| {
+                key.as_encoded_bytes().starts_with(b"TORRSERVER_")
+                    || key == "TORRENT_IDEMPOTENCY_SECRET_FILE"
+            })
+        {
+            return Err("Public cannot use server torrent settings");
+        }
+
+        let port = env::var("PORT")
+            .ok()
+            .and_then(|s| s.parse::<u16>().ok())
+            .filter(|&p| p != 0)
+            .ok_or("invalid PORT")?;
+        let invalid = "invalid FRONTEND_ORIGIN";
+        let value = env::var("FRONTEND_ORIGIN").map_err(|_| invalid)?;
+        let url = Url::parse(&value).map_err(|_| invalid)?;
+        if !matches!(url.scheme(), "http" | "https")
+            || value.contains('*')
+            || url.origin().ascii_serialization() != value
+        {
+            return Err(invalid);
+        }
+        let origin = value.parse().map_err(|_| invalid)?;
+        let media_root =
+            PathBuf::from(env::var_os("MEDIA_ASSETS_ROOT").ok_or("missing MEDIA_ASSETS_ROOT")?);
+        std::fs::read_dir(&media_root)
+            .map_err(|_| "MEDIA_ASSETS_ROOT must be a readable directory")?;
+        Ok(Self {
+            port,
+            origin,
+            media_root,
+        })
+    }
+}
