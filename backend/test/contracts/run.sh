@@ -14,6 +14,19 @@ for ((i=0; i<30; i++)); do
 done
 docker exec "$db" pg_isready -h 127.0.0.1 -U pilot -d pilot
 
+if [[ ${1:-} == --registry ]]; then
+  output=$(mktemp -d "${TMPDIR:?Set TMPDIR to a private task directory}/registry.XXXXXXXX")
+  echo "Registry artifacts: $output"
+  docker run --rm --network "container:$db" \
+    -v "$PWD/src:/backend/src:ro" -v "$PWD/test:/backend/test:ro" \
+    -v "$PWD/drizzle:/backend/drizzle:ro" -v "$PWD/drizzle.config.ts:/backend/drizzle.config.ts:ro" \
+    -v "$PWD/package.json:/backend/package.json:ro" -v "$PWD/bun.lock:/current.lock:ro" \
+    -v "$output:/output" "$image" env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp \
+    NODE_ENV=test DATABASE_URL=postgresql://pilot:pilot@127.0.0.1:5432/pilot \
+    sh -ec 'cmp bun.lock /current.lock && test ! -e .env && node -r ts-node/register/transpile-only test/contracts/registry.cjs'
+  exit
+fi
+
 for mode in home public; do
   echo "Checking NestJS $mode on isolated loopback"
   docker run --rm --network "container:$db" --tmpfs /fixture \
