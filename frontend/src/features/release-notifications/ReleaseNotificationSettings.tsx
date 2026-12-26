@@ -3,7 +3,12 @@ import { useId } from 'react';
 import { accountQueryKey } from '@/entities/auth';
 import { CheckIcon } from '@/shared/ui/Icons';
 import { Button, Feedback, Skeleton } from '@/shared';
-import { getReleaseNotificationSetting, setReleaseNotificationSetting } from './api';
+import { NotificationChannels } from './NotificationChannels';
+import {
+  setNotificationChannel,
+  getReleaseNotificationSetting,
+  setReleaseNotificationSetting,
+} from './api';
 import { PushNotificationSettings } from './PushNotificationSettings';
 import { TelegramBotSettings } from './TelegramBotSettings';
 
@@ -15,6 +20,12 @@ export function ReleaseNotificationSettings({ accountKey }: { accountKey: string
     queryKey,
     queryFn: ({ signal }) => getReleaseNotificationSetting(signal),
     retry: false,
+  });
+  const change = useMutation({
+    mutationFn: setNotificationChannel,
+    onSuccess: (value) => {
+      if (queryClient.getQueryState(queryKey)) queryClient.setQueryData(queryKey, value);
+    },
   });
   const update = useMutation({
     mutationFn: setReleaseNotificationSetting,
@@ -61,9 +72,10 @@ export function ReleaseNotificationSettings({ accountKey }: { accountKey: string
                   type="checkbox"
                   className="peer size-6 cursor-pointer appearance-none rounded-full border border-border bg-control outline-none transition-colors checked:border-action checked:bg-action motion-reduce:transition-none"
                   checked={update.isPending ? update.variables : (setting.data?.enabled ?? false)}
-                  aria-disabled={update.isPending || undefined}
+                  aria-disabled={update.isPending || change.isPending || undefined}
                   onChange={(event) => {
-                    if (!update.isPending) update.mutate(event.currentTarget.checked);
+                    if (!update.isPending && !change.isPending)
+                      update.mutate(event.currentTarget.checked);
                   }}
                 />
                 <span className="pointer-events-none absolute inset-0 grid place-items-center text-action-text opacity-0 transition-opacity peer-checked:opacity-100 motion-reduce:transition-none">
@@ -79,6 +91,18 @@ export function ReleaseNotificationSettings({ accountKey }: { accountKey: string
           )}
           <PushNotificationSettings key={accountKey} accountKey={accountKey} />
         </div>
+        {setting.data && (
+          <NotificationChannels
+            muted={setting.data.muted ?? []}
+            pending={change.isPending ? change.variables : undefined}
+            onChange={(value) => {
+              if (!update.isPending) change.mutate(value);
+            }}
+          />
+        )}
+        {change.isError && (
+          <Feedback tone="error">Не удалось сохранить каналы уведомлений.</Feedback>
+        )}
         <TelegramBotSettings
           accountKey={accountKey}
           releaseEnabled={setting.data?.enabled ?? false}

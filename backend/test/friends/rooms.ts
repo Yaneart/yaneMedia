@@ -61,6 +61,21 @@ export function roomTests(
     if (room) await request(a, room + '/end', {});
   });
 
+  it('sends one notification for a pending invitation even if the owner retries', async () => {
+    const events = app().get(FriendsService).notices;
+    const received = jest.fn();
+    events.on('room', received);
+    try {
+      await create({ ...movie, title: 'Фильм' });
+      const ticket = await invite(b);
+      expect(await post(a, 'invite', { userId: b.id })).toMatchObject(ticket);
+      expect(received).toHaveBeenCalledTimes(1);
+      expect(received).toHaveBeenCalledWith(b.id, a.id, 'invite', 'Фильм', expect.any(Number));
+    } finally {
+      events.off('room', received);
+    }
+  });
+
   it('keeps a stable short code for members without granting access by code', async () => {
     await create();
     const ticket = await invite(b);

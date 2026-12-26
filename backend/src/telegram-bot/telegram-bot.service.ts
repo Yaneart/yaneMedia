@@ -279,7 +279,7 @@ export class TelegramBotService {
         chatId,
         feature === 'continue'
           ? 'Подключи аккаунт yaneMedia, чтобы вернуться к просмотру с места остановки.'
-          : 'Подключи аккаунт yaneMedia, чтобы получать уведомления о релизах из избранного.',
+          : 'Подключи аккаунт yaneMedia, чтобы получать личные уведомления и напоминания о релизах.',
       );
     if (feature === 'continue') return this.continueWatching(account.userId, chatId);
     return this.sendSettings(account.userId, chatId, account.mode);
@@ -584,7 +584,7 @@ export class TelegramBotService {
     buttons.push([{ text: 'Настройки профиля', url: this.bot.siteUrl(profilePath) }], [menuButton]);
     return this.bot.send(
       chatId,
-      'Уведомления о релизах\n\nСразу — отдельное сообщение о каждом релизе.\nСводка — после 20:00 МСК. В неё входят завтрашние серии из избранного.\n\nО фильмах напомню в день премьеры. Включи уведомления о релизах в профиле.',
+      'Уведомления yaneMedia\n\nЗаявки в друзья, ответы на комментарии и приглашения приходят сразу в обоих режимах.\n\nСразу — отдельное сообщение о каждом релизе. Сводка — после 20:00 МСК. О фильме напомню за три дня и в день премьеры, о серии — накануне.\n\nВыбери события в настройках профиля.',
       buttons,
       messageId,
     );

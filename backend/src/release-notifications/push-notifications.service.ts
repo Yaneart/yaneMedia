@@ -15,10 +15,20 @@ import { DatabaseService } from '../database/database.service';
 import { artworkUrl, ExternalArtworkService } from '../media/assets/external-artwork.service';
 
 type Subscription = { endpoint: string; auth: string; p256dh: string };
+export function releaseBody(message: Pick<Delivery, 'event' | 'episode' | 'season'>) {
+  if (message.event === 'movie-soon') return 'Премьера через три дня';
+  if (message.event === 'movie-today') return 'Сегодня премьера фильма';
+  const episode = message.episode ? `${message.episode}-я серия` : 'новая серия';
+  const season = message.season ? ` ${message.season}-го сезона` : '';
+  return `Завтра выйдет ${episode}${season}`;
+}
+
+type Social = { id: string; title: string; body: string; path: string; ttl: number };
 type Delivery = Subscription & {
   id: string;
   sessionHash: string;
   slug: string;
+  event: string;
   title: string;
   season: number | null;
   episode: number | null;
@@ -152,12 +162,13 @@ export class PushNotificationsService implements OnApplicationBootstrap, OnModul
         where (d.notification_id, d.session_hash) = (due.notification_id, due.session_hash)
         returning d.*
       )
-      select n.id, d.session_hash as "sessionHash", p.endpoint, p.auth, p.p256dh, w.slug,
+      select n.id, d.session_hash as "sessionHash", p.endpoint, p.auth, p.p256dh, w.slug, n.event,
         n.title, n.season, n.episode, n.poster_url as "posterUrl", artwork.source_url as "backdropUrl",
         d.release_date::text as "releaseDate",
-        greatest(0, floor(extract(epoch from ((d.release_date::timestamp at time zone 'Europe/Moscow') - now()))))::int as ttl,
+        greatest(0, floor(extract(epoch from (((d.release_date + case n.event when 'movie-today' then 1 when 'movie-soon' then -2 else 0 end)::timestamp at time zone 'Europe/Moscow') - now()))))::int as ttl,
         (s.expires_at > now() and p.vapid_public_key = ${this.publicKey}
           and u.push_notifications_enabled and u.release_notifications_enabled
+          and not ('release.push' = any(u.muted_notifications))
           and (u.banned_at is null or u.banned_until <= now()) and n.release_date = d.release_date
           and n.cleared_at is null and w.redirect_media_ref is null
           and exists (select 1 from favorites f where f.user_id = u.id and f.media_ref = n.media_ref)) as "canSend"
@@ -199,18 +210,43 @@ export class PushNotificationsService implements OnApplicationBootstrap, OnModul
     }
   }
 
+  async sendSocial(user: string, notice: Social) {
+    if (!this.publicKey) return;
+    const { rows } = await this.database.db.execute<Subscription & { sessionHash: string }>(sql`
+      select p.session_hash as "sessionHash", p.endpoint, p.auth, p.p256dh from push_subscriptions p
+      join sessions s on s.token_hash = p.session_hash
+      join users u on u.id = s.user_id
+      where s.user_id = ${user} and s.expires_at > now() and u.push_notifications_enabled
+        and p.vapid_public_key = ${this.publicKey} and (u.banned_at is null or u.banned_until <= now())
+    `);
+    const { id: tag, title, body, path } = notice;
+    await Promise.all(
+      rows
+        .filter((row) => isPushEndpoint(row.endpoint))
+        .map((row) =>
+          this.transmit({ ...row, ...notice }, JSON.stringify({ tag, title, body, path })),
+        ),
+    );
+  }
+
   private async send(message: Delivery) {
     if (!message.canSend || message.ttl < 30 || !isPushEndpoint(message.endpoint)) return;
-    const { endpoint, auth, p256dh, id, sessionHash } = message;
-    const episode = message.episode ? `${message.episode}-я серия` : 'новая серия';
-    const season = message.season ? ` ${message.season}-го сезона` : '';
+    const { id } = message;
     const payload = JSON.stringify({
       tag: id,
       title: message.title,
-      body: `Завтра выйдет ${episode}${season}`,
+      body: releaseBody(message),
       path: `/media/${encodeURIComponent(message.slug)}`,
       image: this.imageFor(message),
     });
+    await this.transmit(message, payload);
+  }
+
+  private async transmit(
+    message: Delivery | (Subscription & Social & { sessionHash: string }),
+    payload: string,
+  ) {
+    const { endpoint, auth, p256dh, id, sessionHash } = message;
     try {
       await sendNotification({ endpoint, keys: { auth, p256dh } }, payload, {
         vapidDetails: this.vapid,
@@ -226,7 +262,7 @@ export class PushNotificationsService implements OnApplicationBootstrap, OnModul
         `);
       } else {
         // A timeout can follow successful delivery, so only a clear rate-limit rejection is retried.
-        if (status === 429 && message.ttl > 300) {
+        if ('releaseDate' in message && status === 429 && message.ttl > 300) {
           await this.database.db.execute(sql`
             insert into push_deliveries (notification_id, session_hash, release_date, available_at)
             select n.id, p.session_hash, n.release_date, now() + interval '5 minutes'

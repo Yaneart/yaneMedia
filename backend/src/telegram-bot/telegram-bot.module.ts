@@ -26,6 +26,7 @@ import { TelegramBotService } from './telegram-bot.service';
     FavoritesModule,
     ThrottlerModule.forRoot({ throttlers: [{ limit: 5, ttl: 60_000 }] }),
   ],
+  exports: [TelegramBotApi],
   controllers: [TelegramBotSettingsController, TelegramBotWebhookController],
   providers: [
     TelegramBotAccounts,

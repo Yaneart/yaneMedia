@@ -24,6 +24,7 @@ import { MediaCommentsService } from './media-comments.service';
     DatabaseModule,
     ThrottlerModule.forRoot({ throttlers: [{ limit: 10, ttl: 60_000 }] }),
   ],
+  exports: [MediaCommentsRepository],
   controllers: [MediaCommentsController, MediaCommentActionsController],
   providers: [
     MediaCommentsRepository,

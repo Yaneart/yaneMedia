@@ -11,7 +11,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsIn, IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
 import type { AuthenticatedUser } from '../auth/auth-request';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { CsrfGuard } from '../auth/guards/csrf.guard';
@@ -19,6 +19,16 @@ import { SessionGuard } from '../auth/guards/session.guard';
 import { ReleaseNotificationsService } from './release-notifications.service';
 
 class ReleaseNotificationSettingsDto {
+  @IsBoolean()
+  enabled!: boolean;
+}
+
+const channels = ['request', 'accept', 'reply', 'invite', 'join', 'release'].flatMap((kind) =>
+  ['site', 'push', 'telegram'].map((channel) => kind + '.' + channel),
+);
+class ChannelDto {
+  @IsIn(channels)
+  channel!: string;
   @IsBoolean()
   enabled!: boolean;
 }
@@ -53,6 +63,11 @@ export class ReleaseNotificationsController {
     @Body() settings: ReleaseNotificationSettingsDto,
   ) {
     return this.notifications.setSetting(user.id, settings.enabled);
+  }
+
+  @Patch('channels')
+  changeChannel(@CurrentUser() user: AuthenticatedUser, @Body() body: ChannelDto) {
+    return this.notifications.setChannel(user.id, body.channel, body.enabled);
   }
 
   @Post('read')

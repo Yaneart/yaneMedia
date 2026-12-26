@@ -16,7 +16,7 @@ export class ReleaseNotificationsService {
 
   async getSetting(userId: string) {
     const [setting] = await this.database.db
-      .select({ enabled: users.releaseNotificationsEnabled })
+      .select({ enabled: users.releaseNotificationsEnabled, muted: users.mutedNotifications })
       .from(users)
       .where(eq(users.id, userId));
     if (!setting) throw new NotFoundException();
@@ -28,7 +28,18 @@ export class ReleaseNotificationsService {
       .update(users)
       .set({ releaseNotificationsEnabled: enabled })
       .where(eq(users.id, userId));
-    return { enabled };
+    return this.getSetting(userId);
+  }
+
+  async setChannel(userId: string, channel: string, enabled: boolean) {
+    const muted = sql`array_remove(${users.mutedNotifications}, ${channel}::text)`;
+    await this.database.db
+      .update(users)
+      .set({
+        mutedNotifications: enabled ? muted : sql`array_append(${muted}, ${channel}::text)`,
+      })
+      .where(eq(users.id, userId));
+    return this.getSetting(userId);
   }
 
   async list(userId: string, before?: string) {

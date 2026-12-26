@@ -33,6 +33,16 @@ function between(first: string, second: string) {
 
 @Injectable()
 export class FriendsService {
+  readonly notices = new EventEmitter<{
+    friend: [recipient: string, sender: string, kind: 'request' | 'accept'];
+    room: [
+      recipient: string,
+      sender: string,
+      kind: 'invite' | 'join',
+      title: string,
+      expiresAt: number,
+    ];
+  }>();
   readonly accessRevoked = new EventEmitter<{ pair: [string, string, 'block' | 'remove'] }>();
 
   constructor(
@@ -331,6 +341,8 @@ export class FriendsService {
               .where(action === 'remove' ? and(pair, isNotNull(f.acceptedAt)) : pending);
       if (!result.rowCount) throw new NotFoundException('Заявка или дружба не найдена');
     });
+    if (action === 'request' || action === 'accept')
+      this.notices.emit('friend', target, id, action);
     if (action === 'block' || action === 'remove')
       this.accessRevoked.emit('pair', id, target, action);
     this.live.notify(id);

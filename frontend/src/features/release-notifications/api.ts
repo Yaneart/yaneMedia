@@ -30,10 +30,13 @@ export const getReleaseInbox = (before: string | null, signal: AbortSignal) =>
   });
 
 export const getReleaseNotificationSetting = (signal: AbortSignal) =>
-  apiRequest<{ enabled: boolean }>(`${path}/settings`, { credentials: 'include', signal });
+  apiRequest<{ enabled: boolean; muted: string[] }>(`${path}/settings`, {
+    credentials: 'include',
+    signal,
+  });
 
 export function setReleaseNotificationSetting(enabled: boolean) {
-  return apiRequest<{ enabled: boolean }>(`${path}/settings`, {
+  return apiRequest<{ enabled: boolean; muted: string[] }>(`${path}/settings`, {
     method: 'PATCH',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json', 'X-YaneMedia-CSRF': '1' },
@@ -54,3 +57,12 @@ export const markReleaseNotificationRead = (id?: string) =>
 export const clearReleaseNotifications = () => post<{ token: string }>('clear');
 export const undoReleaseNotificationClear = (token: string) =>
   post<void>(`clear/${encodeURIComponent(token)}/undo`);
+
+export function setNotificationChannel(change: { channel: string; enabled: boolean }) {
+  return apiRequest<{ enabled: boolean; muted: string[] }>(`${path}/channels`, {
+    method: 'PATCH',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', 'X-YaneMedia-CSRF': '1' },
+    body: JSON.stringify(change),
+  });
+}

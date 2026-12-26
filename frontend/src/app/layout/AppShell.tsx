@@ -1,7 +1,7 @@
 import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import { RoomLink } from '@/features/rooms/RoomInvites';
 import { useRooms } from '@/features/rooms/useRooms';
-import { Outlet, useLocation } from 'react-router';
+import { Outlet, useLocation, useNavigate } from 'react-router';
 import { routePaths } from '@/shared/routing/routes';
 import {
   mobileNavigationItems,
@@ -32,6 +32,7 @@ import {
   WatchingContext,
 } from '@/features/friends/WatchingContext';
 import { useFriendInbox, useFriendsLive } from '@/features/friends/useFriends';
+import { NotificationToasts } from '@/features/release-notifications/NotificationToasts';
 import { ReleaseNotificationBell } from '@/features/release-notifications/ReleaseNotificationBell';
 import { ReleaseNotificationsPanel } from '@/features/release-notifications/ReleaseNotificationsPanel';
 import { useCommentReplies } from '@/features/release-notifications/useCommentReplies';
@@ -87,7 +88,11 @@ export function AppShell() {
   const unreadFriends = friends.data?.items.filter((item) => !item.read) ?? [];
   const [notificationsAccount, setNotificationsAccount] = useState('');
   if (notificationsAccount && notificationsAccount !== accountKey) setNotificationsAccount('');
-  const notificationsOpen = Boolean(accountKey && notificationsAccount === accountKey);
+  const navigate = useNavigate();
+  const linkedInbox = hash === '#notifications';
+  const notificationsOpen = Boolean(
+    accountKey && (linkedInbox || notificationsAccount === accountKey),
+  );
   const firstInboxPage = inbox.data?.pages[0];
   const latestDelivery = firstInboxPage?.latestDelivery;
   const bellProps = {
@@ -121,7 +126,7 @@ export function AppShell() {
   const [companionOpen, setCompanionOpen] = useState(false);
   const supportCardRef = useRef<HTMLButtonElement>(null);
   const [supportSource, setSupportSource] = useState<SupportSource | null>(() =>
-    !hash.startsWith('#join=') && shouldShowSupport() ? 'first-visit' : null,
+    !linkedInbox && !hash.startsWith('#join=') && shouldShowSupport() ? 'first-visit' : null,
   );
 
   const { cancelPendingRestoration, contentRef, mainRef, rowScrollRestoration, saveMainPosition } =
@@ -156,13 +161,23 @@ export function AppShell() {
     <div className="relative isolate flex h-dvh overflow-hidden bg-background wide:wide-screen-scale">
       {!SERVER_TORRENT_ENABLED && <RoomLink authenticated={!!accountKey} />}
       {accountKey && (
+        <NotificationToasts
+          key={'toasts-' + accountKey}
+          accountKey={accountKey}
+          openInbox={bellProps.onClick}
+        />
+      )}
+      {accountKey && (
         <ReleaseNotificationsPanel
           key={accountKey}
           inbox={inbox}
           replies={replies}
           friends={friends}
           open={notificationsOpen}
-          onClose={() => setNotificationsAccount('')}
+          onClose={() => {
+            setNotificationsAccount('');
+            if (linkedInbox) void navigate(pathname, { replace: true });
+          }}
         />
       )}
       <SupportDialog

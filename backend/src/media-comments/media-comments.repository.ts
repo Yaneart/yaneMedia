@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { Injectable } from '@nestjs/common';
 import { alias } from 'drizzle-orm/pg-core';
 import { userBlocks } from '../friends/friendship.entity';
@@ -24,6 +25,7 @@ export interface PublicMediaCommentRow extends MediaComment {
 
 @Injectable()
 export class MediaCommentsRepository {
+  readonly notices = new EventEmitter<{ reply: [recipient: string, commentId: string] }>();
   constructor(private readonly databaseService: DatabaseService) {}
 
   async mediaExists(mediaRef: string): Promise<boolean> {
@@ -58,7 +60,8 @@ export class MediaCommentsRepository {
     body: string,
     requestedParentId?: string,
   ): Promise<MediaComment | undefined> {
-    return this.databaseService.db.transaction(async (transaction) => {
+    let notify: string | undefined;
+    const created = await this.databaseService.db.transaction(async (transaction) => {
       await requirePostingAllowed(transaction, userId);
       const [media] = await transaction
         .select({ mediaRef: mediaWorks.mediaRef })
@@ -105,16 +108,20 @@ export class MediaCommentsRepository {
           .from(userBlocks)
           .where(blockedPair(userId, recipientId))
           .limit(1);
-        if (!blocked.length)
+        if (!blocked.length) {
           await transaction
             .insert(commentReplies)
             .values({ commentId: comment.commentId, targetId: requestedParentId, recipientId });
+          notify = recipientId;
+        }
       }
       return comment;
     });
+    if (created && notify) this.notices.emit('reply', notify, created.commentId);
+    return created;
   }
 
-  async replies(userId: string) {
+  async replies(userId: string, onlyId?: string) {
     const db = this.databaseService.db;
     const target = alias(mediaComments, 'target');
     const root = alias(mediaComments, 'root');
@@ -138,6 +145,7 @@ export class MediaCommentsRepository {
       .where(
         and(
           eq(commentReplies.recipientId, userId),
+          onlyId ? eq(mediaComments.commentId, onlyId) : undefined,
           eq(target.userId, userId),
           isNull(mediaWorks.redirectMediaRef),
           ...[mediaComments, target, root].map((c) =>

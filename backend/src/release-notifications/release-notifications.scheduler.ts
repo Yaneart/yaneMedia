@@ -12,7 +12,8 @@ import type { FavoriteRelease } from '../media/releases/favorite-release';
 import { ReleasesService } from '../media/releases/releases.service';
 import { releaseNotificationChecks } from './release-notification.entity';
 import { getReleaseReminder } from './release-reminder';
-import { PushNotificationsService } from './push-notifications.service';
+import { FriendsSocket } from '../friends/friends.socket';
+import { releaseBody, PushNotificationsService } from './push-notifications.service';
 
 type TrackedRelease = {
   mediaRef: string;
@@ -36,6 +37,7 @@ export class ReleaseNotificationsScheduler implements OnApplicationBootstrap, On
     private readonly database: DatabaseService,
     private readonly releases: ReleasesService,
     private readonly push: PushNotificationsService,
+    private readonly live: FriendsSocket,
   ) {}
 
   onApplicationBootstrap() {
@@ -135,13 +137,15 @@ export class ReleaseNotificationsScheduler implements OnApplicationBootstrap, On
     const reminder = release && getReleaseReminder(release, now);
     const db = this.database.db;
     if (reminder) {
-      await db.transaction(async (tx) => {
+      const notices = await db.transaction(async (tx) => {
         await lockUserMedia(tx, 'write');
-        const { rowCount } = await tx.execute(sql`
-          select 1 from media_works where media_ref = ${mediaRef} and redirect_media_ref is null for share
+        const {
+          rows: [work],
+        } = await tx.execute<{ slug: string }>(sql`
+          select slug from media_works where media_ref = ${mediaRef} and redirect_media_ref is null for share
         `);
-        if (!rowCount) return;
-        await tx.execute(sql`
+        if (!work) return [];
+        const { rows } = await tx.execute<{ id: string; userId: string; popup: boolean }>(sql`
         with inserted as (
         insert into release_notifications (user_id, media_ref, event, event_key, title, poster_url, release_date, season, episode)
         select u.id, f.media_ref, ${reminder.event}, ${reminder.eventKey}, ${reminder.title},
@@ -150,29 +154,55 @@ export class ReleaseNotificationsScheduler implements OnApplicationBootstrap, On
         where f.media_ref = ${mediaRef} and u.release_notifications_enabled
           and (u.banned_at is null or u.banned_until <= now())
         order by u.id for share of u
-        on conflict (user_id, media_ref, event_key) do nothing
-        returning id, user_id, event, release_date
+        on conflict (user_id, media_ref, event_key) do update set
+          release_date = excluded.release_date, title = excluded.title, poster_url = excluded.poster_url,
+          created_at = now(), read_at = null, cleared_at = null, clear_batch = null
+        where release_notifications.release_date <> excluded.release_date
+        returning id, user_id, release_date
+        ), queued as (
+          insert into push_deliveries (notification_id, session_hash, release_date, available_at)
+          select i.id, p.session_hash, i.release_date, clock_timestamp() + interval '5 seconds'
+          from inserted i join users u on u.id = i.user_id
+          join sessions s on s.user_id = i.user_id and s.expires_at > now()
+          join push_subscriptions p on p.session_hash = s.token_hash
+          where p.vapid_public_key = ${this.push.publicKey} and u.push_notifications_enabled
+            and not ('release.push' = any(u.muted_notifications))
+          for key share of p
+          on conflict (notification_id, session_hash) do update set
+            release_date = excluded.release_date, available_at = excluded.available_at
         )
-        insert into push_deliveries (notification_id, session_hash, release_date)
-        select i.id, p.session_hash, i.release_date
+        select i.id, i.user_id as "userId", not ('release.site' = any(u.muted_notifications)) as popup
         from inserted i join users u on u.id = i.user_id
-        join sessions s on s.user_id = i.user_id and s.expires_at > now()
-        join push_subscriptions p on p.session_hash = s.token_hash
-        where p.vapid_public_key = ${this.push.publicKey} and u.push_notifications_enabled
-          and i.event = 'episode-tomorrow'
-        for key share of p
         `);
-        await tx.execute(sql`
-          update release_notifications n
-          set release_date = ${reminder.date}, title = ${reminder.title},
-            poster_url = ${reminder.posterUrl}, created_at = now(), read_at = null,
-            cleared_at = null, clear_batch = null
-          from favorites f join users u on u.id = f.user_id
-          where f.media_ref = ${mediaRef} and n.user_id = u.id and n.media_ref = f.media_ref
-            and n.event_key = ${reminder.eventKey} and n.release_date <> ${reminder.date}::date
-            and u.release_notifications_enabled and (u.banned_at is null or u.banned_until <= now())
-        `);
+        return rows.map((row) => ({ ...row, slug: work.slug }));
       });
+      // Queue first so a restart before the live receipt still leaves a Push delivery.
+      const active = await Promise.all(
+        notices.map(async ({ id, userId, popup, slug }) => {
+          this.live.notify(userId, 'releases');
+          const received = await this.live.showNotice(
+            userId,
+            id,
+            popup
+              ? {
+                  title: reminder.title,
+                  detail: releaseBody(reminder),
+                  path: '/media/' + encodeURIComponent(slug),
+                }
+              : null,
+          );
+          return received ? id : null;
+        }),
+      );
+      const ids = active.filter((id) => id !== null);
+      if (ids.length)
+        await db.execute(sql`
+        delete from push_deliveries where notification_id in (${sql.join(
+          ids.map((id) => sql`${id}`),
+          sql`, `,
+        )})
+          and release_date = ${reminder.date}
+      `);
     }
     const pastMovie =
       release?.type === 'movie' &&

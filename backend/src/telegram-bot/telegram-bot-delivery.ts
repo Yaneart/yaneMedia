@@ -15,7 +15,7 @@ type Release = {
   mediaRef: string;
   slug: string;
   title: string;
-  event: 'episode-tomorrow' | 'movie-today';
+  event: 'episode-tomorrow' | 'movie-today' | 'movie-soon';
   episode: number | null;
   season: number | null;
 };
@@ -26,6 +26,7 @@ const eligibleRelease = (day: ReturnType<typeof sql>) => sql`
   join media_works w on w.media_ref = n.media_ref and w.redirect_media_ref is null
   where n.user_id = a.user_id and (
     (n.event = 'episode-tomorrow' and n.release_date = ${day} + 1)
+    or (n.event = 'movie-soon' and n.release_date = ${day} + 3)
     or (n.event = 'movie-today' and n.release_date between
       ${day} - case when a.mode = 'daily' then 1 else 0 end and ${day})
   )
@@ -72,7 +73,7 @@ export class TelegramBotDelivery implements OnApplicationBootstrap, OnModuleDest
     const day = sql`${moscow}::date`;
     const eligibility = eligibleRelease(day);
     const canDeliver = sql`
-      a.chat_id is not null and u.release_notifications_enabled
+      a.chat_id is not null and u.release_notifications_enabled and not ('release.telegram' = any(u.muted_notifications))
       and (u.banned_at is null or u.banned_until <= now())
       and (a.mode = 'instant' or (a.mode = 'daily'
         and a.last_digest_on is distinct from ${day} and ${moscow}::time >= time '20:00'))
@@ -126,7 +127,9 @@ export class TelegramBotDelivery implements OnApplicationBootstrap, OnModuleDest
         const label =
           release.event === 'episode-tomorrow'
             ? `завтра выйдет серия ${release.episode}`
-            : 'дата премьеры';
+            : release.event === 'movie-soon'
+              ? 'скоро премьера'
+              : 'дата премьеры';
         return `${title} · ${label} · ${release.releaseDate.split('-').reverse().join('.')}`;
       });
       if (daily) {

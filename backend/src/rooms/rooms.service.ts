@@ -176,6 +176,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     for (const other of this.requests.values())
       if (other.sender === sender && other.owner === req.owner) throw new ConflictException();
     this.requests.set(req.id, req);
+    this.friends.notices.emit('room', req.owner, sender, 'join', req.title, req.expiresAt);
     this.friends.refreshRooms(req.owner);
     this.friends.refreshRooms(sender);
   }
@@ -562,6 +563,14 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     if (pending && pending.expiresAt > Date.now()) return pending;
     const invite = { invitationId: randomUUID(), expiresAt: Date.now() + inviteLifetime };
     room.invitations.set(user, invite);
+    this.friends.notices.emit(
+      'room',
+      user,
+      owner,
+      'invite',
+      room.title ?? room.mediaRef,
+      invite.expiresAt,
+    );
     room.outcomes.delete(user);
     this.friends.refreshRooms(owner);
     this.friends.refreshRooms(user);

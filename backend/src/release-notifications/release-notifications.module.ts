@@ -1,3 +1,7 @@
+import { FriendsModule } from '../friends/friends.module';
+import { MediaCommentsModule } from '../media-comments/media-comments.module';
+import { TelegramBotModule } from '../telegram-bot/telegram-bot.module';
+import { NotificationDelivery } from './notification-delivery';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { AppConfigModule } from '../config/config.module';
@@ -10,8 +14,21 @@ import { ReleaseNotificationsScheduler } from './release-notifications.scheduler
 import { ReleaseNotificationsService } from './release-notifications.service';
 
 @Module({
-  imports: [AppConfigModule, AuthModule, DatabaseModule, MediaModule],
+  imports: [
+    AppConfigModule,
+    AuthModule,
+    DatabaseModule,
+    MediaModule,
+    FriendsModule,
+    MediaCommentsModule,
+    TelegramBotModule,
+  ],
   controllers: [ReleaseNotificationsController, PushNotificationsController],
-  providers: [ReleaseNotificationsService, ReleaseNotificationsScheduler, PushNotificationsService],
+  providers: [
+    NotificationDelivery,
+    ReleaseNotificationsService,
+    ReleaseNotificationsScheduler,
+    PushNotificationsService,
+  ],
 })
 export class ReleaseNotificationsModule {}

@@ -1,3 +1,12 @@
+import { FriendsSocket } from '../../src/friends/friends.socket';
+import { MediaCommentsRepository } from '../../src/media-comments/media-comments.repository';
+import { NotificationDelivery } from '../../src/release-notifications/notification-delivery';
+import { ReleaseNotificationsService } from '../../src/release-notifications/release-notifications.service';
+import type { PushNotificationsService } from '../../src/release-notifications/push-notifications.service';
+import type { TelegramBotApi } from '../../src/telegram-bot/telegram-bot-api';
+import { telegramBotAccounts } from '../../src/telegram-bot/telegram-bot.schema';
+import { mediaWorks } from '../../src/media/registry/media-registry.schema';
+import { eq } from 'drizzle-orm';
 import { UsersRepository } from '../../src/users/users.repository';
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -234,6 +243,83 @@ const url = process.env.FRIENDS_TEST_DATABASE_URL;
       origin,
       headers: { cookie: cookie(account) },
     });
+
+  it('routes new events to one visible tab or Push, and independently to the linked bot', async () => {
+    const tab = connect(b),
+      other = connect(b);
+    await Promise.all([tab, other].map((socket) => once(socket, 'open')));
+    const comments = new MediaCommentsRepository(db);
+    const settings = new ReleaseNotificationsService(db);
+    const send = jest.fn(),
+      sendSocial = jest.fn<void, [string, { path: string; body: string }]>();
+    const delivery = new NotificationDelivery(
+      db,
+      friends,
+      comments,
+      app.get(FriendsSocket),
+      { sendSocial } as unknown as PushNotificationsService,
+      { enabled: true, send, siteUrl: (path: string) => path } as unknown as TelegramBotApi,
+    );
+    const mediaRef = 'work_' + randomUUID();
+    const notices: string[] = [];
+    const background: string[] = [];
+    tab.on('message', (data) => {
+      if (!Buffer.isBuffer(data) || !data.toString().startsWith('notice:')) return;
+      const notice = JSON.parse(data.toString().slice(7)) as { id: string; title: string };
+      notices.push(notice.title);
+      tab.send('received:' + notice.id);
+    });
+    other.on('message', (data) => {
+      if (Buffer.isBuffer(data) && data.toString().startsWith('notice:'))
+        background.push(data.toString());
+    });
+    delivery.onModuleInit();
+    try {
+      await db.db
+        .insert(telegramBotAccounts)
+        .values({ userId: b.id, chatId: '12345678', mode: 'daily' });
+      await db.db
+        .insert(mediaWorks)
+        .values({ mediaRef, slug: 'notice-' + randomUUID(), type: 'movie' });
+      other.send('visible');
+      tab.send('focused');
+      const waitUntil = async (done: () => boolean) => {
+        for (let i = 0; i < 100 && !done(); i++)
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(done()).toBe(true);
+      };
+      expect(await act(a, b, 'request')).toBe(204);
+      await waitUntil(() => notices.length === 1);
+      expect(notices).toEqual(['Заявка в друзья']);
+      expect(background).toEqual([]);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(sendSocial).not.toHaveBeenCalled();
+      tab.send('hidden');
+      other.send('hidden');
+      await act(b, a, 'accept');
+      await waitUntil(() => sendSocial.mock.calls.length === 1);
+      expect(sendSocial).toHaveBeenCalledWith(
+        a.id,
+        expect.objectContaining({ title: 'Заявка в друзья принята' }),
+      );
+      await settings.setChannel(b.id, 'reply.telegram', false);
+      const root = await comments.create(mediaRef, b.id, 'Root');
+      await comments.create(mediaRef, b.id, 'Self', root!.commentId);
+      const reply = await comments.create(mediaRef, a.id, 'Hello', root!.commentId);
+      await waitUntil(() => sendSocial.mock.calls.length === 2);
+      const [recipient, payload] = sendSocial.mock.calls[1];
+      expect(recipient).toBe(b.id);
+      expect(payload.path).toContain('#comment-' + reply!.commentId);
+      expect(payload.body).toContain('Hello');
+      expect(send).toHaveBeenCalledTimes(1);
+      expect((await comments.replies(b.id)).count).toBe(1);
+    } finally {
+      delivery.onModuleDestroy();
+      tab.close();
+      other.close();
+      await db.db.delete(mediaWorks).where(eq(mediaWorks.mediaRef, mediaRef));
+    }
+  });
 
   it('rejects invalid origin and absent sessions', async () => {
     await expect(once(connect(a, 'https://other.example'), 'open')).rejects.toThrow('403');

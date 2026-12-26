@@ -20,6 +20,9 @@ type Connection = {
   socket: WebSocket;
   hash: string;
   alive: boolean;
+  visible?: boolean;
+  focused?: boolean;
+  receipts?: Map<string, () => void>;
   watching?: Watching;
   grace?: NodeJS.Timeout;
 };
@@ -100,7 +103,12 @@ export class FriendsSocket implements OnModuleInit, OnModuleDestroy {
             if (++count > 150) return ws.close(1008);
             if (!binary && ws.readyState === WebSocket.OPEN && Buffer.isBuffer(data)) {
               const message = data.toString();
-              if (message.startsWith('watching:')) {
+              if (message === 'focused' || message === 'visible' || message === 'hidden') {
+                peer.visible = message !== 'hidden';
+                peer.focused = message === 'focused';
+              } else if (message.startsWith('received:')) {
+                peer.receipts?.get(message.slice(9))?.();
+              } else if (message.startsWith('watching:')) {
                 // Keep the legacy title-only message. Room ID and solo content stay private.
                 const [name, roomId, content] = message.slice(9).split('\n');
                 const title = name.trim();
@@ -194,6 +202,27 @@ export class FriendsSocket implements OnModuleInit, OnModuleDestroy {
 
   online(id: string) {
     return this.peers.has(id);
+  }
+
+  async showNotice(id: string, tag: string, notice: object | null) {
+    const visible = [...(this.peers.get(id) ?? [])].filter(
+      (peer) => peer.visible && peer.socket.readyState === WebSocket.OPEN,
+    );
+    const peer = visible.find((peer) => peer.focused) ?? visible[0];
+    if (!peer) return false;
+    if (!notice) return true;
+    // A sleeping tab may still have an open connection. Fall back to Push without a receipt.
+    return new Promise<boolean>((resolve) => {
+      const finish = (received: boolean) => {
+        clearTimeout(timer);
+        peer.receipts?.delete(tag);
+        resolve(received);
+      };
+      const timer = setTimeout(() => finish(false), 2000);
+      peer.receipts ??= new Map();
+      peer.receipts.set(tag, () => finish(true));
+      peer.socket.send('notice:' + JSON.stringify({ ...notice, id: tag }));
+    });
   }
 
   notify(id: string, event = 'refresh') {

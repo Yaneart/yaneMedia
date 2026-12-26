@@ -8,7 +8,7 @@ import { actionLink, Button, Feedback, Select } from '@/shared';
 const modes = [
   { value: 'off', label: 'Выключены' },
   { value: 'instant', label: 'Сразу при появлении напоминания' },
-  { value: 'daily', label: 'Сводка после 20:00 МСК' },
+  { value: 'daily', label: 'Релизы в сводке после 20:00 МСК' },
 ] as const;
 type Mode = (typeof modes)[number]['value'];
 type Settings = { available: boolean; connected: boolean; mode: Mode; botUrl?: string };
@@ -105,7 +105,7 @@ export function TelegramBotSettings({
                 ? 'Чат подключён'
                 : linkUrl
                   ? 'Нажмите «Запустить». Ссылка действует 10 минут.'
-                  : 'Поиск тайтлов и уведомления о релизах в личном чате.'}
+                  : 'Поиск тайтлов и уведомления в личном чате.'}
             </p>
           </div>
         </div>
@@ -193,7 +193,7 @@ export function TelegramBotSettings({
           </fieldset>
           {!releaseEnabled && settings.data.mode !== 'off' && (
             <p className="text-sm text-text-secondary">
-              Включите уведомления о релизах из избранного выше.
+              Релизы из избранного отключены. Личные уведомления будут приходить сразу.
             </p>
           )}
         </>

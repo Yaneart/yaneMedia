@@ -124,6 +124,10 @@ export function useFriendsLive(accountKey: string, title?: string, target?: stri
     const sync = () => {
       void client.invalidateQueries({ queryKey });
     };
+    function reportVisibility() {
+      if (socket.readyState === WebSocket.OPEN)
+        socket.send(document.hidden ? 'hidden' : document.hasFocus() ? 'focused' : 'visible');
+    }
     async function reconnect() {
       // Another tab may have logged out or switched accounts while offline.
       const session = await me().catch(() => undefined);
@@ -139,6 +143,7 @@ export function useFriendsLive(accountKey: string, title?: string, target?: stri
       liveSocket.current = socket;
 
       socket.onopen = () => {
+        reportVisibility();
         if (watching.current) socket.send('watching:' + watching.current);
         delay = 1000;
         sync();
@@ -146,7 +151,19 @@ export function useFriendsLive(accountKey: string, title?: string, target?: stri
         void client.invalidateQueries({ queryKey: ['account', accountKey, 'chat'] });
       };
       socket.onmessage = ({ data }) => {
-        if (typeof data === 'string' && data.startsWith('{')) return;
+        if (stopped || typeof data !== 'string' || data.startsWith('{')) return;
+        if (data === 'replies' || data === 'releases') {
+          const key = data === 'replies' ? 'comment-replies' : 'release-notifications';
+          void client.invalidateQueries({ queryKey: ['account', accountKey, key] });
+          return;
+        }
+        if (data.startsWith('notice:')) {
+          if (document.hidden) return;
+          const notice = JSON.parse(data.slice(7)) as { id: string };
+          window.dispatchEvent(new CustomEvent('yane-notice', { detail: { accountKey, notice } }));
+          socket.send('received:' + notice.id);
+          return;
+        }
         if (typeof data === 'string' && data.startsWith('reaction:')) {
           const [, room, emoji] = data.split(':');
           window.dispatchEvent(new CustomEvent('room-reaction:' + room, { detail: emoji }));
@@ -168,7 +185,13 @@ export function useFriendsLive(accountKey: string, title?: string, target?: stri
       };
     }
     connect();
+    document.addEventListener('visibilitychange', reportVisibility);
+    window.addEventListener('focus', reportVisibility);
+    window.addEventListener('blur', reportVisibility);
     return () => {
+      document.removeEventListener('visibilitychange', reportVisibility);
+      window.removeEventListener('focus', reportVisibility);
+      window.removeEventListener('blur', reportVisibility);
       stopped = true;
       window.clearTimeout(timer);
       liveSocket.current = undefined;
