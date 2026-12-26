@@ -1,6 +1,7 @@
 mod assets;
 mod config;
 mod database;
+pub mod registry;
 
 use axum::{
     Router,

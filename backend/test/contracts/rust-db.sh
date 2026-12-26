@@ -6,11 +6,6 @@ sql() {
 }
 
 cargo build --locked -p yanemedia-server --bins
-test_bin=$(cargo test --locked -p yanemedia-server --lib --no-run --message-format=json |
-  node -e 'for (const line of require("fs").readFileSync(0,"utf8").trim().split("\n")) {
-    const {executable} = JSON.parse(line);
-    if (executable) console.log(executable);
-  }')
 url=postgresql://pilot:pilot@127.0.0.1:5432/pilot
 network=(--network "container:$db")
 clean=(env -i PATH=/usr/local/bin:/usr/bin:/bin PORT=3100 MEDIA_ASSETS_ROOT=/tmp FRONTEND_ORIGIN=http://localhost:5173)

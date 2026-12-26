@@ -57,6 +57,9 @@ async function prepare() {
   assert.equal(report.numPassedTestSuites, 2);
   assert.ok(report.numPassedTests > 0 && report.numPassedTests === report.numTotalTests);
   await connected('fixture', (db) => db.query(readFileSync(__dirname + '/registry.sql', 'utf8')));
+  if (process.argv[2] === '--rust-registry') {
+    await connected('fixture', (db) => db.query(readFileSync(__dirname + '/routes.sql', 'utf8')));
+  }
   await connected('postgres', async (db) => {
     await db.query('create database baseline template fixture');
     await db.query('create database replay template fixture');
@@ -122,6 +125,22 @@ async function clock(client) {
   ).rows[0].us;
 }
 
+async function invoke(registry, method, input, status, db) {
+  let result;
+  try {
+    const value =
+      method === 'canonicalizeUserMedia'
+        ? await canonicalizeUserMedia(db, input.mappings, input.userId)
+        : await registry[method](input);
+    result = value instanceof Map ? [...value] : (value ?? null);
+    assert.equal(status, undefined);
+  } catch (error) {
+    if (!status || error.getStatus?.() !== status) throw error;
+    result = { status, message: error.message };
+  }
+  return result;
+}
+
 async function record(client, name) {
   const db = drizzle(client);
   const registry = new MediaRegistryService({ db });
@@ -129,18 +148,7 @@ async function record(client, name) {
   let before = await snapshot(client);
   for (const [method, input, status] of steps) {
     const start = await clock(client);
-    let result;
-    try {
-      const value =
-        method === 'canonicalizeUserMedia'
-          ? await canonicalizeUserMedia(db, input.mappings, input.userId)
-          : await registry[method](input);
-      result = value instanceof Map ? [...value] : (value ?? null);
-      assert.equal(status, undefined);
-    } catch (error) {
-      if (!status || error.getStatus?.() !== status) throw error;
-      result = { status, message: error.message };
-    }
+    const result = await invoke(registry, method, input, status, db);
     const end = await clock(client);
     const after = await snapshot(client);
     if (status || ['resolve', 'resolveRoutes', 'resolveRefs'].includes(method))
@@ -224,6 +232,7 @@ function comparable(trace) {
 
 async function main() {
   await prepare();
+  if (process.argv[2] === '--rust-registry') return compareReads();
   const baseline = await connected('baseline', (client) => record(client, 'baseline'));
   await connected('replay', async (client) => {
     const replay = await record(client, 'replay');
@@ -239,4 +248,80 @@ async function main() {
     );
   });
 }
+async function compareReads() {
+  const keys = [
+    ...locators,
+    target,
+    'old',
+    'old-slug',
+    'middle',
+    'bare',
+    '',
+    ' second ',
+    'Second',
+    'tvdb:005',
+    'tmdb:77',
+    'TMDB: 00077 ',
+    'WikiData:q7',
+    'MYANIMELIST:09',
+    'WorldART:8',
+    'SHIKIMORI:\uFEFF12\u00a0',
+    'aniList:42',
+    'aniList:000042',
+    'kinopoisk:' + '9'.repeat(128),
+    'kinopoisk:0' + '9'.repeat(128),
+    'tmdb:0',
+    'tmdb:000',
+    'tmdb:-77',
+    'tmdb:+77',
+    'tmdb:７７',
+    'tmdb:77:1',
+    'tmdb:\u008577',
+    ' tmdb:77',
+    'imdb:tt123456',
+    'wikidata:Q07',
+    'unknown:42',
+  ];
+  const hundred = ['old', ...Array.from({ length: 98 }, (_, i) => 'skip-' + i), 'second'];
+  const batches = [[], keys, hundred, [...hundred, 'old'], [...hundred, 'old', 'first']];
+  const errors = [
+    ['loop-first', 409],
+    ['gone', 404],
+  ];
+  const cases = [
+    ...keys.map((key) => ['resolve', key]),
+    ...errors.map(([key, status]) => ['resolve', key, status]),
+  ];
+  for (const method of ['resolveRoutes', 'resolveRefs']) {
+    for (const batch of batches) cases.push([method, batch]);
+    for (const [key, status] of errors) {
+      cases.push([method, ['old', 'missing', key], status], [method, [...hundred, key], status]);
+    }
+  }
+  const before = await connected('baseline', async (client) => {
+    const registry = new MediaRegistryService({ db: drizzle(client) });
+    const initial = await snapshot(client);
+    const trace = [];
+    for (const [method, input, status] of cases) {
+      const result = await invoke(registry, method, input, status);
+      trace.push({ method, input, result });
+    }
+    assert.deepEqual(await snapshot(client), initial);
+    writeFileSync('/output/routes.json', JSON.stringify(trace, null, 2));
+    return initial;
+  });
+  await connected('replay', async (client) => {
+    assert.deepEqual(await snapshot(client), before);
+    await client.query('alter database replay set default_transaction_read_only = on');
+    const report = execFileSync('/probe', ['--ignored', '--exact', 'registry::tests::reads'], {
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+    console.log(report);
+    assert.match(report, /test result: ok\. 1 passed;/);
+    assert.deepEqual(await snapshot(client), before);
+    console.log(cases.length + ' registry reads matched, ' + tables.length + ' tables unchanged.');
+  });
+}
+
 main();

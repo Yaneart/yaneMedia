@@ -1431,8 +1431,12 @@ name = "yanemedia-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "indexmap",
  "rustix",
+ "serde",
+ "serde_json",
  "sqlx",
+ "thiserror",
  "tokio",
  "tokio-util",
  "url",

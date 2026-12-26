@@ -6,12 +6,26 @@ cd "$(dirname "$0")/../.."
 image=yanemedia-contracts:source
 docker image inspect "$image" >/dev/null
 auth=()
+pg_args=()
+probe=()
+if [[ ${1:-} == --rust-db || ${1:-} == --rust-registry ]]; then
+  test_bin=$(cd .. && cargo test --locked -p yanemedia-server --lib --no-run --message-format=json |
+  node -e 'for (const line of require("fs").readFileSync(0,"utf8").trim().split("\n")) {
+    const {executable} = JSON.parse(line);
+    if (executable) console.log(executable);
+  }')
+  test -x "$test_bin"
+  if [[ $1 == --rust-registry ]]; then
+    pg_args=(-c shared_preload_libraries=pg_stat_statements)
+    probe=(-v "$test_bin:/probe:ro")
+  fi
+fi
 if [[ ${1:-} == --rust-db ]]; then
   auth=(-e POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256)
 fi
 db=$(docker run --rm -d --network none --tmpfs /var/lib/postgresql \
   "${auth[@]}" \
-  -e POSTGRES_USER=pilot -e POSTGRES_PASSWORD=pilot -e POSTGRES_DB=pilot postgres:18.6-alpine)
+  -e POSTGRES_USER=pilot -e POSTGRES_PASSWORD=pilot -e POSTGRES_DB=pilot postgres:18.6-alpine "${pg_args[@]}")
 trap 'docker rm -f "$db" >/dev/null' EXIT
 for ((i=0; i<30; i++)); do
   if docker exec "$db" pg_isready -h 127.0.0.1 -U pilot -d pilot >/dev/null; then break; fi
@@ -24,16 +38,16 @@ if [[ ${1:-} == --rust-db ]]; then
   exit
 fi
 
-if [[ ${1:-} == --registry ]]; then
+if [[ ${1:-} == --registry || ${1:-} == --rust-registry ]]; then
   output=$(mktemp -d "${TMPDIR:?Set TMPDIR to a private task directory}/registry.XXXXXXXX")
   echo "Registry artifacts: $output"
   docker run --rm --network "container:$db" \
     -v "$PWD/src:/backend/src:ro" -v "$PWD/test:/backend/test:ro" \
     -v "$PWD/drizzle:/backend/drizzle:ro" -v "$PWD/drizzle.config.ts:/backend/drizzle.config.ts:ro" \
     -v "$PWD/package.json:/backend/package.json:ro" -v "$PWD/bun.lock:/current.lock:ro" \
-    -v "$output:/output" "$image" env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp \
+    "${probe[@]}" -v "$output:/output" "$image" env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp \
     NODE_ENV=test DATABASE_URL=postgresql://pilot:pilot@127.0.0.1:5432/pilot \
-    sh -ec 'cmp bun.lock /current.lock && test ! -e .env && node -r ts-node/register/transpile-only test/contracts/registry.cjs'
+    sh -ec 'cmp bun.lock /current.lock && test ! -e .env && node -r ts-node/register/transpile-only test/contracts/registry.cjs "$1"' sh "$1"
   exit
 fi
 
