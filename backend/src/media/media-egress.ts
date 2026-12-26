@@ -11,6 +11,8 @@ type ConnectCallback = (error: Error | null, data: Dispatcher.ConnectData) => vo
 type ResolveAddresses = (hostname: string) => Promise<LookupAddress[]>;
 
 const HAPP_RESPONSE_TIMEOUT_MS = 900;
+// A 49-result Shikimori GraphQL page regularly takes over 900 ms just for headers.
+const SHIKIMORI_RESPONSE_TIMEOUT_MS = 1_500;
 const HAPP_STREAMING_RESPONSE_TIMEOUT_MS = 1_900;
 const HAPP_RETRY_INTERVAL_MS = 15_000;
 const MAX_TRACKED_ORIGINS = 64;
@@ -129,7 +131,7 @@ export class MediaEgress implements OnModuleDestroy {
   async fetch(
     input: string | URL,
     init?: RequestInit,
-    happResponseTimeoutMs = HAPP_RESPONSE_TIMEOUT_MS,
+    happResponseTimeoutMs?: number,
   ): Promise<Response> {
     if (!this.proxy) return fetch(input, init);
     const method = init?.method?.toUpperCase() ?? 'GET';
@@ -138,10 +140,18 @@ export class MediaEgress implements OnModuleDestroy {
       return fetchThrough(this.proxy, input, init);
     }
 
-    const { origin } = new URL(input);
-    if ((this.retryProxyAt.get(origin) ?? 0) <= Date.now()) {
+    const { origin, hostname } = new URL(input);
+    // Direct connections to Shikimori often reset. Bound each attempt so stalled requests release download slots.
+    const shikimori = hostname === 'shikimori.io' || hostname === 'shikimori.one';
+    const attempts = shikimori ? 3 : 1;
+    const timeout = shikimori
+      ? Math.min(happResponseTimeoutMs ?? Infinity, SHIKIMORI_RESPONSE_TIMEOUT_MS)
+      : (happResponseTimeoutMs ?? HAPP_RESPONSE_TIMEOUT_MS);
+    for (let i = 0; i < attempts; i++) {
+      if ((this.retryProxyAt.get(origin) ?? 0) > Date.now()) break;
+      init?.signal?.throwIfAborted();
       const budget = new AbortController();
-      const timer = setTimeout(() => budget.abort(), happResponseTimeoutMs);
+      const timer = setTimeout(() => budget.abort(), timeout);
       const signal = init?.signal ? AbortSignal.any([init.signal, budget.signal]) : budget.signal;
       try {
         const response = await fetchThrough(this.proxy, input, { ...init, signal });

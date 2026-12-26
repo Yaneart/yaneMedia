@@ -37,7 +37,8 @@ const VARIANTS = {
 >;
 const MAX_DOWNLOADS = 6;
 const MAX_PENDING = MAX_DOWNLOADS + 48;
-const MAX_CACHED_ORIGINALS = 64;
+const MAX_CACHED_ORIGINALS = 256;
+const ORIGINAL_CACHE_BYTES = 64 * 1024 * 1024;
 const ARTWORK_HAPP_TIMEOUT_MS = 3_000;
 type Original = { bytes: Buffer; contentType: string };
 type Download = { request: Promise<Original>; cancel: AbortController; users: number };
@@ -70,6 +71,7 @@ export class ExternalArtworkService {
   private readonly variants = new Map<string, { bytes: Buffer; expiresAt: number }>();
   private readonly pendingVariants = new Map<string, Promise<Buffer>>();
 
+  private originalBytes = 0;
   private readonly originals = new Map<string, Original & { expiresAt: number }>();
   private readonly retryAt = new Map<string, number>();
   private readonly downloads = new Map<string, Download>();
@@ -182,7 +184,14 @@ export class ExternalArtworkService {
     signal?.throwIfAborted();
     const key = url.href;
     const cached = this.originals.get(key);
-    if (cached && cached.expiresAt > Date.now()) return cached;
+    if (cached) {
+      this.originals.delete(key);
+      if (cached.expiresAt > Date.now()) {
+        this.originals.set(key, cached);
+        return cached;
+      }
+      this.originalBytes -= cached.bytes.length;
+    }
     let task = this.downloads.get(key);
     if (!task) {
       if (this.downloads.size >= MAX_PENDING)
@@ -246,9 +255,17 @@ export class ExternalArtworkService {
       if (!size) throw new Error('Empty artwork');
       const image = { bytes: Buffer.concat(chunks, size), contentType };
       if (size <= 1024 * 1024) {
-        this.originals.delete(url.href);
-        const [oldest] = this.originals.keys();
-        if (oldest && this.originals.size >= MAX_CACHED_ORIGINALS) this.originals.delete(oldest);
+        for (const [key, oldest] of this.originals) {
+          if (
+            this.originals.size < MAX_CACHED_ORIGINALS &&
+            this.originalBytes + size <= ORIGINAL_CACHE_BYTES
+          )
+            break;
+          this.originals.delete(key);
+          this.originalBytes -= oldest.bytes.length;
+        }
+        const previous = this.originals.get(url.href);
+        this.originalBytes += size - (previous?.bytes.length ?? 0);
         this.originals.set(url.href, { ...image, expiresAt: Date.now() + VARIANT_CACHE_MS });
       }
       return image;

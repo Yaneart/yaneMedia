@@ -175,3 +175,75 @@ it('preserves streaming redirect limits and strips credentials on cross-origin r
     await egress.onModuleDestroy();
   }
 });
+
+it.each([
+  ['https://shikimori.io/uploads/poster/animes/1/a.jpg', undefined],
+  [
+    'https://shikimori.one/api/graphql',
+    { method: 'POST', body: JSON.stringify({ query: '{ animes { id } }' }) },
+  ],
+] as const)(
+  'retries a stalled Shikimori request through Happ before direct fallback: %s',
+  async (url, init) => {
+    const egress = new MediaEgress({ get: (key: string) => '/' + key } as ConfigService);
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValueOnce(new TypeError('network'))
+      .mockResolvedValueOnce(new Response('ok'));
+    try {
+      expect(await (await egress.fetch(url, init)).text()).toBe('ok');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(Reflect.get(fetchMock.mock.calls[1][1]!, 'dispatcher')).toBe(
+        Reflect.get(fetchMock.mock.calls[0][1]!, 'dispatcher'),
+      );
+    } finally {
+      fetchMock.mockRestore();
+      await egress.onModuleDestroy();
+    }
+  },
+);
+
+it('bounds Shikimori retries and returns rate limits without replaying them', async () => {
+  const egress = new MediaEgress({ get: (key: string) => '/' + key } as ConfigService);
+  const request = jest
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response(null, { status: 429 }))
+    .mockRejectedValue(new TypeError('network'));
+  try {
+    const url = 'https://shikimori.io/api/animes';
+    expect((await egress.fetch(url)).status).toBe(429);
+    expect(request).toHaveBeenCalledTimes(1);
+    request.mockClear();
+    await expect(egress.fetch(url)).rejects.toThrow('network');
+    expect(request).toHaveBeenCalledTimes(4);
+    const routes = request.mock.calls.map(([, init]) => Reflect.get(init!, 'dispatcher'));
+    expect(routes[2]).toBe(routes[0]);
+    expect(routes[3]).not.toBe(routes[0]);
+  } finally {
+    request.mockRestore();
+    await egress.onModuleDestroy();
+  }
+});
+
+it('allows a full Shikimori search page to take one second without restarting it', async () => {
+  const egress = new MediaEgress({ get: (key: string) => '/' + key } as ConfigService);
+  jest.useFakeTimers();
+  const request = jest.spyOn(globalThis, 'fetch').mockImplementation(async (_, init) => {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    init?.signal?.throwIfAborted();
+    return new Response('ok');
+  });
+  try {
+    const response = egress.fetch('https://shikimori.io/api/graphql', {
+      method: 'POST',
+      body: JSON.stringify({ query: 'query { animes(limit: 49) { id } }' }),
+    });
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect((await response).status).toBe(200);
+  } finally {
+    request.mockRestore();
+    jest.useRealTimers();
+    await egress.onModuleDestroy();
+  }
+});

@@ -258,3 +258,16 @@ it('logs rate limits without URLs and does not cache the error', async () => {
     clock.mockRestore();
   }
 });
+
+it('keeps frequently used posters across multiple catalog pages and evicts the least recently used', async () => {
+  const { artwork, fetch } = fixture();
+  fetch.mockImplementation(async () => imageResponse());
+  const load = (i: number) => artwork.getOriginal(poster + '?i=' + i);
+  for (let i = 0; i < 256; i++) await load(i);
+  await load(0);
+  await load(256);
+  await load(0);
+  expect(fetch).toHaveBeenCalledTimes(257);
+  await load(1);
+  expect(fetch).toHaveBeenCalledTimes(258);
+});
