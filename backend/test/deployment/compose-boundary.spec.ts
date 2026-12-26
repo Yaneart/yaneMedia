@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
+import { devNull } from 'node:os';
 import { resolve } from 'node:path';
 
 const root = resolve(__dirname, '../../..');
@@ -132,4 +133,68 @@ describeCompose('Home/Public deployment configuration (Docker Compose CLI requir
       expect(result.stderr).toMatch(/COMPOSE_PROFILES|home-torrent/);
     },
   );
+});
+
+describeCompose('Public development stack', () => {
+  it('isolates data, secrets and ports and waits for the API before serving Web', () => {
+    const dev = JSON.parse(
+      execFileSync(
+        'docker',
+        [
+          'compose',
+          '--env-file',
+          devNull,
+          '-p',
+          'yanemedia-dev',
+          '-f',
+          'compose.dev.yaml',
+          'config',
+          '--format',
+          'json',
+        ],
+        {
+          cwd: root,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            COMPOSE_PROJECT_NAME: 'yanemedia',
+            TELEGRAM_BOT_TOKEN: 'forbidden',
+          },
+        },
+      ),
+    );
+    expect(dev.name).toBe('yanemedia-dev');
+    expect(Object.keys(dev.services).sort()).toEqual(['backend', 'frontend', 'postgres']);
+    const { backend, frontend, postgres } = dev.services;
+    expect(postgres.ports).toBeUndefined();
+    expect(frontend.depends_on.backend.condition).toBe('service_healthy');
+    expect(frontend.environment.VITE_SERVER_TORRENT_ENABLED).toBe('false');
+    expect(backend.environment.TORRENT_STREAMING_ENABLED).toBe('false');
+    expect(backend.environment.DATABASE_URL).toBe(
+      'postgresql://dev:dev@postgres:5432/yanemedia_dev',
+    );
+    expect(Object.keys(backend.environment).join(' ')).not.toMatch(
+      /TELEGRAM|SMTP|WEB_PUSH|TORRSERVER/,
+    );
+    for (const [service, port] of [
+      [backend, '3000'],
+      [frontend, '5173'],
+    ] as const) {
+      expect(service.ports).toEqual([
+        expect.objectContaining({ host_ip: '127.0.0.1', published: port }),
+      ]);
+    }
+    for (const service of [backend, frontend, postgres]) {
+      for (const mount of service.volumes) {
+        if (mount.type === 'volume') {
+          expect(dev.volumes[mount.source].name).toBe('yanemedia-dev_' + mount.source);
+        } else {
+          expect(mount.read_only).toBe(true);
+          expect(mount.source.replaceAll('\\', '/')).toMatch(
+            /\/(backend\/(src|drizzle)|frontend\/(src|public|index\.html)|scripts\/dev-catalog\.mjs)$/,
+          );
+        }
+      }
+    }
+  });
 });
