@@ -1,10 +1,11 @@
 import {
   BadGatewayException,
   Injectable,
+  Optional,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { Readable } from 'node:stream';
+import { AppLogger } from '../../platform/logging/app-logger';
 import sharp from 'sharp';
 import { MediaEgress, redirectLocation } from '../media-egress';
 import type { MediaDetailsDto } from '../dto/media-details.dto';
@@ -34,6 +35,13 @@ const VARIANTS = {
   MediaAssetKind,
   { widths: readonly number[]; maxPixels: number; maxBytes: number }
 >;
+const MAX_DOWNLOADS = 6;
+const MAX_PENDING = MAX_DOWNLOADS + 48;
+const MAX_CACHED_ORIGINALS = 64;
+const ARTWORK_HAPP_TIMEOUT_MS = 3_000;
+type Original = { bytes: Buffer; contentType: string };
+type Download = { request: Promise<Original>; cancel: AbortController; users: number };
+
 const VARIANT_CACHE_SIZE = 64;
 const VARIANT_CACHE_MS = 60 * 60_000;
 const VARIANT_MAX_PENDING = 4;
@@ -62,7 +70,16 @@ export class ExternalArtworkService {
   private readonly variants = new Map<string, { bytes: Buffer; expiresAt: number }>();
   private readonly pendingVariants = new Map<string, Promise<Buffer>>();
 
-  constructor(private readonly egress: MediaEgress) {}
+  private readonly originals = new Map<string, Original & { expiresAt: number }>();
+  private readonly retryAt = new Map<string, number>();
+  private readonly downloads = new Map<string, Download>();
+  private readonly waiting = new Set<() => void>();
+  private active = 0;
+
+  constructor(
+    private readonly egress: MediaEgress,
+    @Optional() private readonly logger?: AppLogger,
+  ) {}
 
   publicUrl(source: string): string {
     const url = this.egress.enabled && artworkUrl(source);
@@ -127,7 +144,7 @@ export class ExternalArtworkService {
     const request = this.resizeArtwork(kind, url.href, width)
       .then((bytes) => {
         this.variants.delete(key);
-        const oldest = this.variants.keys().next().value;
+        const [oldest] = this.variants.keys();
         if (this.variants.size >= VARIANT_CACHE_SIZE && oldest !== undefined)
           this.variants.delete(oldest);
         this.variants.set(key, { bytes, expiresAt: Date.now() + VARIANT_CACHE_MS });
@@ -143,17 +160,10 @@ export class ExternalArtworkService {
     source: string,
     width: number,
   ): Promise<Buffer> {
-    const { body } = await this.open(source, AbortSignal.timeout(15_000));
+    const { bytes } = await this.getOriginal(source);
     const { maxPixels, maxBytes } = VARIANTS[kind];
     try {
-      const chunks: Buffer[] = [];
-      let bytes = 0;
-      for await (const chunk of Readable.from(body)) {
-        bytes += chunk.length;
-        if (bytes > EXTERNAL_ARTWORK_MAX_BYTES) throw new Error('Artwork exceeds size limit');
-        chunks.push(chunk);
-      }
-      const artwork = await sharp(Buffer.concat(chunks, bytes), { limitInputPixels: maxPixels })
+      const artwork = await sharp(bytes, { limitInputPixels: maxPixels })
         .rotate()
         .resize({ width, height: width * 2, fit: 'inside', withoutEnlargement: true })
         .webp({ quality: 78, effort: 2 })
@@ -161,7 +171,112 @@ export class ExternalArtworkService {
       if (artwork.length > maxBytes) throw new Error('Converted artwork exceeds size limit');
       return artwork;
     } catch {
+      this.originals.delete(source);
       throw new BadGatewayException(`External ${kind} unavailable`);
+    }
+  }
+
+  async getOriginal(source: string, signal?: AbortSignal): Promise<Original> {
+    const url = this.egress.enabled && artworkUrl(source);
+    if (!url) throw new NotFoundException('External artwork not found');
+    signal?.throwIfAborted();
+    const key = url.href;
+    const cached = this.originals.get(key);
+    if (cached && cached.expiresAt > Date.now()) return cached;
+    let task = this.downloads.get(key);
+    if (!task) {
+      if (this.downloads.size >= MAX_PENDING)
+        throw new ServiceUnavailableException('Artwork queue full');
+      const cancel = new AbortController();
+      const deadline = AbortSignal.any([cancel.signal, AbortSignal.timeout(15_000)]);
+      const request = this.download(url, deadline).finally(() => {
+        if (this.downloads.get(key)?.cancel === cancel) this.downloads.delete(key);
+      });
+      task = { request, cancel, users: 0 };
+      this.downloads.set(key, task);
+    }
+    const shared = task;
+    shared.users++;
+    const release = () => {
+      if (--shared.users === 0 && this.downloads.get(key) === shared) {
+        this.downloads.delete(key);
+        shared.cancel.abort();
+      }
+    };
+    signal?.addEventListener('abort', release, { once: true });
+    try {
+      return await shared.request;
+    } finally {
+      signal?.removeEventListener('abort', release);
+      if (!signal?.aborted) release();
+    }
+  }
+
+  private async download(url: URL, signal: AbortSignal): Promise<Original> {
+    if (this.active >= MAX_DOWNLOADS) {
+      await new Promise<void>((resolve, reject) => {
+        const abort = () => {
+          this.waiting.delete(start);
+          reject(new ServiceUnavailableException('Artwork queue timeout'));
+        };
+        const start = () => {
+          signal.removeEventListener('abort', abort);
+          resolve();
+        };
+        this.waiting.add(start);
+        signal.addEventListener('abort', abort, { once: true });
+      });
+    } else {
+      this.active++;
+    }
+    const started = performance.now();
+    let reason = 'body';
+    try {
+      const { body, contentType } = await this.open(url.href, signal);
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      for await (const chunk of body as AsyncIterable<Uint8Array>) {
+        size += chunk.length;
+        if (size > EXTERNAL_ARTWORK_MAX_BYTES) {
+          reason = 'size';
+          throw new Error('Artwork exceeds size limit');
+        }
+        chunks.push(chunk);
+      }
+      if (!size) throw new Error('Empty artwork');
+      const image = { bytes: Buffer.concat(chunks, size), contentType };
+      if (size <= 1024 * 1024) {
+        this.originals.delete(url.href);
+        const [oldest] = this.originals.keys();
+        if (oldest && this.originals.size >= MAX_CACHED_ORIGINALS) this.originals.delete(oldest);
+        this.originals.set(url.href, { ...image, expiresAt: Date.now() + VARIANT_CACHE_MS });
+      }
+      return image;
+    } catch (error) {
+      if (
+        error instanceof NotFoundException ||
+        error instanceof BadGatewayException ||
+        error instanceof ServiceUnavailableException
+      )
+        throw error;
+      if (
+        signal.aborted &&
+        signal.reason instanceof DOMException &&
+        signal.reason.name === 'AbortError'
+      )
+        throw error;
+      this.logger?.logArtworkFailure({
+        host: url.hostname,
+        reason: signal.aborted ? 'timeout' : reason,
+        durationMs: Math.round(performance.now() - started),
+      });
+      throw new BadGatewayException('External artwork unavailable');
+    } finally {
+      const [next] = this.waiting;
+      if (next) {
+        this.waiting.delete(next);
+        next();
+      } else this.active--;
     }
   }
 
@@ -169,9 +284,30 @@ export class ExternalArtworkService {
     let url = this.egress.enabled ? artworkUrl(source) : undefined;
     if (!url) throw new NotFoundException('External artwork not found');
 
+    const started = performance.now();
+    let host = url.hostname;
+    let status: number | undefined;
+    let reason = 'redirect';
     try {
       for (let redirects = 0; ; redirects += 1) {
-        const response = await this.egress.fetch(url, { signal, redirect: 'manual' });
+        host = url.hostname;
+        if ((this.retryAt.get(host) ?? 0) > Date.now()) {
+          throw new ServiceUnavailableException('Artwork provider rate limited');
+        }
+        const response = await this.egress.fetch(
+          url,
+          { signal, redirect: 'manual' },
+          ARTWORK_HAPP_TIMEOUT_MS,
+        );
+        status = response.status;
+        if (status === 429) {
+          const header = response.headers.get('retry-after')?.trim() ?? '';
+          const delay = /^\d+$/.test(header)
+            ? Number(header) * 1000
+            : Date.parse(header) - Date.now();
+          const cooldown = delay > 0 ? Math.min(delay, 60_000) : 5_000;
+          this.retryAt.set(host, Math.max(this.retryAt.get(host) ?? 0, Date.now() + cooldown));
+        }
         const location = redirectLocation(response);
         if (location) {
           await response.body?.cancel();
@@ -196,12 +332,38 @@ export class ExternalArtworkService {
           return { body: response.body, contentType };
         }
         await response.body?.cancel();
+        reason = !response.ok
+          ? 'http'
+          : size > EXTERNAL_ARTWORK_MAX_BYTES
+            ? 'size'
+            : 'invalid_image';
         if (response.status === 404) throw new NotFoundException('External artwork not found');
         break;
       }
     } catch (error) {
-      if (error instanceof NotFoundException) throw error;
+      if (error instanceof NotFoundException || error instanceof ServiceUnavailableException)
+        throw error;
+      if (
+        signal.aborted &&
+        signal.reason instanceof DOMException &&
+        signal.reason.name === 'AbortError'
+      )
+        throw error;
+      const cause = error instanceof Error ? error.cause : undefined;
+      const code = cause && typeof cause === 'object' && 'code' in cause ? cause.code : undefined;
+      reason = signal.aborted
+        ? 'timeout'
+        : code === 'ENOTFOUND' || code === 'EAI_AGAIN'
+          ? 'dns'
+          : 'network';
+      status = undefined;
     }
+    this.logger?.logArtworkFailure({
+      host,
+      status,
+      reason,
+      durationMs: Math.round(performance.now() - started),
+    });
     throw new BadGatewayException('External artwork unavailable');
   }
 }

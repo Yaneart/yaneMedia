@@ -6,9 +6,15 @@ import { join } from 'node:path';
 import type { ConfigService } from '@nestjs/config';
 import { MediaEgress } from '../../src/media/media-egress';
 
+function socketPath(dir: string, name: string) {
+  return process.platform === 'win32'
+    ? '\\\\.\\pipe\\' + dir.slice(-6) + '-' + name
+    : join(dir, name);
+}
+
 it('tunnels public addresses over the configured socket and rejects private ones', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'media-egress-'));
-  const path = join(dir, 'proxy.sock');
+  const path = socketPath(dir, 'proxy.sock');
   const targets: string[] = [];
   const server = createServer();
   server.on('connect', (request, socket) => {
@@ -41,8 +47,8 @@ it.each(['missing', 'silent', 'stalled-tunnel'])(
   'uses direct egress when Happ is %s and probes Happ again after recovery',
   async (failure) => {
     const dir = await mkdtemp(join(tmpdir(), 'media-egress-'));
-    const happPath = join(dir, 'happ.sock');
-    const directPath = join(dir, 'direct.sock');
+    const happPath = socketPath(dir, 'happ.sock');
+    const directPath = socketPath(dir, 'direct.sock');
     let healthy = false;
     let directRequests = 0;
     const sockets = new Set<Socket>();
@@ -114,7 +120,7 @@ it.each(['missing', 'silent', 'stalled-tunnel'])(
 
 it('keeps a streaming lookup on Happ past the metadata fallback deadline', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'media-egress-'));
-  const path = join(dir, 'proxy.sock');
+  const path = socketPath(dir, 'proxy.sock');
   const server = createServer();
   server.on('connect', (_request, socket) => {
     socket.on('error', () => socket.destroy());
@@ -129,7 +135,7 @@ it('keeps a streaming lookup on Happ past the metadata fallback deadline', async
   await new Promise<void>((resolve) => server.listen(path, resolve));
   const paths: Record<string, string> = {
     MEDIA_EGRESS_SOCKET: path,
-    MEDIA_EGRESS_DIRECT_SOCKET: join(dir, 'missing.sock'),
+    MEDIA_EGRESS_DIRECT_SOCKET: socketPath(dir, 'missing.sock'),
   };
   const egress = new MediaEgress({ get: (key: string) => paths[key] } as ConfigService);
   try {

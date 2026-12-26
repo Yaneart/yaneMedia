@@ -44,10 +44,23 @@ describe('createMediaEngineCache', () => {
     const options: CacheSetOptions = { staleTtlMs: 1_000 };
 
     await cache.set('details:complete', completeDetails, options);
-    await cache.set('search:result', { results: [] });
+    await cache.set('search:result', { results: [1] });
 
     expect(delegate.set).toHaveBeenNthCalledWith(1, 'details:complete', completeDetails, options);
-    expect(delegate.set).toHaveBeenNthCalledWith(2, 'search:result', { results: [] }, undefined);
+    expect(delegate.set).toHaveBeenNthCalledWith(2, 'search:result', { results: [1] }, undefined);
+  });
+
+  it('never caches degraded empty searches and expires clean misses quickly', async () => {
+    const delegate = createDelegate();
+    const cache = createMediaEngineCache(delegate);
+    await cache.set('search:failed', { results: [], meta: { providers: { failed: [{}] } } });
+    expect(delegate.set).not.toHaveBeenCalled();
+    await cache.set('search:empty', { results: [] });
+    expect(delegate.set).toHaveBeenCalledWith(
+      'search:empty',
+      { results: [] },
+      { ttlMs: 15000, staleTtlMs: 0 },
+    );
   });
 
   it.each([

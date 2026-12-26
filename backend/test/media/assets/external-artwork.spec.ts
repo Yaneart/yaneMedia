@@ -1,4 +1,9 @@
-import { BadGatewayException, type INestApplication, NotFoundException } from '@nestjs/common';
+import {
+  ServiceUnavailableException,
+  BadGatewayException,
+  type INestApplication,
+  NotFoundException,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import sharp from 'sharp';
 import { ExternalArtworkController } from '../../../src/media/assets/external-artwork.controller';
@@ -48,6 +53,19 @@ describe('artwork HTTP errors', () => {
     });
   });
 
+  it('sends the original bytes with caching headers and reuses the download', async () => {
+    fetchImage.mockResolvedValueOnce(imageResponse());
+    const path = url + '/external?url=' + encodeURIComponent(poster + '?v=2');
+    for (let i = 0; i < 2; i++) {
+      const response = await fetch(path);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toBe('image/jpeg');
+      expect(response.headers.get('cache-control')).toBe('public, max-age=3600');
+      expect(await response.bytes()).toEqual(new Uint8Array([7, 20]));
+    }
+    expect(fetchImage).toHaveBeenCalledTimes(1);
+  });
+
   it('reports an unavailable image provider as a public 502', async () => {
     fetchImage.mockResolvedValueOnce(new Response(null, { status: 503 }));
     const response = await fetch(`${url}/external?url=${encodeURIComponent(poster)}`);
@@ -80,7 +98,7 @@ it('streams an allowed image after validating a redirect', async () => {
   const { body, contentType } = await artwork.open(poster, signal);
   expect(contentType).toBe('image/webp');
   expect(await new Response(body).bytes()).toEqual(new Uint8Array([7, 20]));
-  expect(fetch).toHaveBeenLastCalledWith(new URL(redirected), { signal, redirect: 'manual' });
+  expect(fetch).toHaveBeenLastCalledWith(new URL(redirected), { signal, redirect: 'manual' }, 3000);
 });
 
 it('rejects unapproved requests and redirects before making the next request', async () => {
@@ -113,8 +131,10 @@ it('coalesces poster conversion, caches its WebP and keeps the original aspect r
   })
     .png()
     .toBuffer();
-  fetch.mockImplementation(
-    async () => new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } }),
+  fetch.mockImplementation(() =>
+    Promise.resolve(
+      new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } }),
+    ),
   );
   const source = 'https://shikimori.io/uploads/poster/animes/20/poster.png';
   const [first, second] = await Promise.all([
@@ -134,8 +154,8 @@ it('validates poster widths and sources and permits retries after conversion fai
     NotFoundException,
   );
   expect(fetch).not.toHaveBeenCalled();
-  fetch.mockImplementation(
-    async () => new Response('broken', { headers: { 'content-type': 'image/jpeg' } }),
+  fetch.mockImplementation(() =>
+    Promise.resolve(new Response('broken', { headers: { 'content-type': 'image/jpeg' } })),
   );
   await expect(artwork.getPoster(poster, '96')).rejects.toBeInstanceOf(BadGatewayException);
   await expect(artwork.getPoster(poster, '96')).rejects.toBeInstanceOf(BadGatewayException);
@@ -167,4 +187,74 @@ it('resizes 4K backdrops for the player using only allowed widths and artwork ho
   });
   expect(await artwork.getBackdrop(source, '1280')).toBe(backdrop);
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+function imageResponse() {
+  return new Response(new Uint8Array([7, 20]), { headers: { 'content-type': 'image/jpeg' } });
+}
+
+it('shares a download across clients, survives a disconnect and expires the cached original', async () => {
+  const { artwork, fetch } = fixture();
+  fetch.mockImplementation(() => Promise.resolve(imageResponse()));
+  const tab = new AbortController();
+  const first = artwork.getOriginal(poster, tab.signal);
+  const second = artwork.getOriginal(poster);
+  tab.abort();
+  expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(false);
+  await Promise.all([first, second]);
+  expect((await artwork.getOriginal(poster)).bytes).toEqual(Buffer.from([7, 20]));
+  expect(fetch).toHaveBeenCalledTimes(1);
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_001);
+  try {
+    await artwork.getOriginal(poster);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it('queues distinct images, cancels abandoned work and releases slots on failure', async () => {
+  const { artwork, fetch } = fixture();
+  fetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  fetch.mockImplementation(() => Promise.resolve(imageResponse()));
+  const jobs = Array.from({ length: 7 }, (_, i) => artwork.getOriginal(poster + '?i=' + i));
+  const tab = new AbortController();
+  const abandoned = artwork.getOriginal(poster, tab.signal);
+  tab.abort();
+  expect(fetch).toHaveBeenCalledTimes(6);
+  const results = await Promise.allSettled([...jobs, abandoned]);
+  expect(results.map((r) => r.status)).toEqual([
+    'rejected',
+    ...Array<string>(6).fill('fulfilled'),
+    'rejected',
+  ]);
+  expect(fetch).toHaveBeenCalledTimes(7);
+});
+
+it('logs rate limits without URLs and does not cache the error', async () => {
+  const logArtworkFailure = jest.fn();
+  const fetch = jest
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '10' } }))
+    .mockResolvedValueOnce(imageResponse());
+  const artwork = new ExternalArtworkService(
+    { enabled: true, fetch } as unknown as MediaEgress,
+    { logArtworkFailure } as unknown as AppLogger,
+  );
+  const source = poster + '?key=secret';
+  await expect(artwork.getOriginal(source)).rejects.toBeInstanceOf(BadGatewayException);
+  expect(logArtworkFailure).toHaveBeenCalledWith({
+    host: 'image.tmdb.org',
+    reason: 'http',
+    status: 429,
+    durationMs: expect.any(Number) as number,
+  });
+  await expect(artwork.getOriginal(poster)).rejects.toBeInstanceOf(ServiceUnavailableException);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 10_001);
+  try {
+    await expect(artwork.getOriginal(source)).resolves.toMatchObject({ contentType: 'image/jpeg' });
+  } finally {
+    clock.mockRestore();
+  }
 });

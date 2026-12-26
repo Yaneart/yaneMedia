@@ -85,7 +85,7 @@ export function MediaCatalog({ type, title, filters }: MediaCatalogProps) {
   const {
     items: searchItems,
     resultFilters,
-    status: searchStatus,
+    status: queryStatus,
     isPreviousResult: isPreviousQueryResult,
     isUpdating: isQueryUpdating,
     hasRefreshError: hasSearchRefreshError,
@@ -103,6 +103,7 @@ export function MediaCatalog({ type, title, filters }: MediaCatalogProps) {
     0,
   );
 
+  const searchStatus = isSearchDraftPending && queryStatus !== 'success' ? 'loading' : queryStatus;
   const {
     catalog,
     isError,
@@ -111,7 +112,7 @@ export function MediaCatalog({ type, title, filters }: MediaCatalogProps) {
     isPaused,
     pagination: catalogPagination,
     retry,
-  } = useMediaCatalog(type, searchStatus === 'idle');
+  } = useMediaCatalog(type, queryStatus === 'idle');
 
   const isPreviousResult = isPreviousQueryResult || isSearchDraftPending;
   const isSearchUpdating = isQueryUpdating || isSearchDraftPending;
@@ -131,7 +132,7 @@ export function MediaCatalog({ type, title, filters }: MediaCatalogProps) {
 
   const searchNotice = hasSearchRefreshError
     ? 'Не удалось обновить результаты. Показана сохранённая выдача.'
-    : isSearchUpdating && resultFilters
+    : isSearchUpdating && searchItems.length > 0 && resultFilters
       ? isPreviousResult
         ? 'Ищем новые результаты. Пока показана предыдущая выдача.'
         : 'Обновляем результаты поиска…'

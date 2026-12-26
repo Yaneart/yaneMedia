@@ -84,6 +84,15 @@ export class AppLogger {
     this.logger.log(event);
   }
 
+  logArtworkFailure(event: {
+    host: string;
+    reason: string;
+    status?: number;
+    durationMs: number;
+  }): void {
+    if (this.diagnosticsEnabled) this.logger.warn({ event: 'media.artwork_failure', ...event });
+  }
+
   logUnexpectedError(context: string): void {
     this.logger.error('Unexpected application error', context);
   }

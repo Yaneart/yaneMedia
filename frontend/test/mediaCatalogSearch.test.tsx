@@ -4,7 +4,7 @@ import { GlobalRegistrator } from '@happy-dom/global-registrator';
 GlobalRegistrator.register();
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { MemoryRouter, useNavigate } = await import('react-router');
-const { cleanup, fireEvent, render, screen } = await import('@testing-library/react');
+const { cleanup, fireEvent, render, screen, waitFor } = await import('@testing-library/react');
 const api = await import('../src/shared/api');
 const apiRequest = mock(async (path: string, _options: RequestInit) =>
   path.startsWith('/media/search?')
@@ -80,4 +80,19 @@ test('a draft keeps the catalog request active until the URL changes', async () 
   fireEvent.change(input, { target: { value: '' } });
   await screen.findByText('Каталог пока пуст');
   expect(requests()).toEqual(['/media/catalog']);
+});
+
+test('hides an earlier empty result during typing and while the next search is pending', async () => {
+  window.happyDOM.setURL('https://localhost/');
+  openCatalog('/?q=xyz');
+  await screen.findByText('Ничего не найдено');
+  const pending = Promise.withResolvers<never[]>();
+  apiRequest.mockImplementationOnce(() => pending.promise);
+  fireEvent.change(screen.getByLabelText('Поиск: Фильмы'), { target: { value: 'Начало' } });
+  expect(Boolean(screen.queryByText('Ничего не найдено'))).toBe(false);
+  await waitFor(() => expect(requests()).toHaveLength(2));
+  expect(Boolean(screen.queryByText('Ничего не найдено'))).toBe(false);
+  pending.reject(new Error('503'));
+  await screen.findByText('Не удалось выполнить поиск');
+  expect(Boolean(screen.queryByText('Ничего не найдено'))).toBe(false);
 });

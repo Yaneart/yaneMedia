@@ -193,7 +193,11 @@ export class MediaService {
     };
     const response = await this.runMediaEngine('search', () => this.mediaEngine.search(query));
 
-    return this.toMediaSummaries(response.results.map(({ item }) => item));
+    const summaries = await this.toMediaSummaries(response.results.map(({ item }) => item));
+    if (!summaries.length && response.meta?.providers.failed.length) {
+      throw new ServiceUnavailableException('Media providers are temporarily unavailable');
+    }
+    return summaries;
   }
 
   private async toMediaSummaries(items: MediaItem[]): Promise<MediaSummaryDto[]> {

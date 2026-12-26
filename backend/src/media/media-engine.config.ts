@@ -18,7 +18,7 @@ export interface MediaEngineEnvironment {
 }
 
 const PROVIDER_TIMEOUT_MS = 5_000;
-const PRIMARY_METADATA_TIMEOUT_MS = 2_000;
+const PRIMARY_METADATA_TIMEOUT_MS = 3_500;
 const CINEMETA_TIMEOUT_MS = 15_000;
 const STREAMING_PROVIDER_TIMEOUT_MS = 10_000;
 const VIDEOHUB_STREAMING_PROVIDER_TIMEOUT_MS = 20_000;
@@ -138,7 +138,7 @@ export async function createMediaEngine(
     providerTimeouts: {
       'tmdb-official': PRIMARY_METADATA_TIMEOUT_MS,
       'shikimori-graphql': PRIMARY_METADATA_TIMEOUT_MS,
-      tmdb: Math.min(PROVIDER_TIMEOUT_MS, 1_500),
+      tmdb: 3_000,
       cinemeta: CINEMETA_TIMEOUT_MS,
       shikimori: PROVIDER_TIMEOUT_MS,
       anilist: PROVIDER_TIMEOUT_MS,

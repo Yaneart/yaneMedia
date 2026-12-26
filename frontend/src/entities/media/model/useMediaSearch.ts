@@ -109,8 +109,12 @@ export function useMediaSearch(filters: MediaSearchFilters, debounceMs = 300) {
     initialPageParam: 0,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.nextOffset : undefined),
     enabled: enabled && isDebounced,
+    staleTime: (query) => (query.state.data?.pages[0]?.items.length === 0 ? 15_000 : 300_000),
     placeholderData: (previous) =>
-      previous?.pages[0]?.filters.country === normalizedFilters.country ? previous : undefined,
+      previous?.pages[0]?.items.length &&
+      previous.pages[0].filters.country === normalizedFilters.country
+        ? previous
+        : undefined,
   });
 
   const pages = query.data?.pages;
@@ -126,12 +130,14 @@ export function useMediaSearch(filters: MediaSearchFilters, debounceMs = 300) {
 
   if (!enabled) {
     status = 'idle';
-  } else if (pages) {
-    status = items.length > 0 ? 'success' : 'empty';
+  } else if (items.length) {
+    status = 'success';
   } else if (query.isPaused) {
     status = 'paused';
   } else if (query.isError) {
     status = 'error';
+  } else if (pages && isDebounced && !query.isFetching) {
+    status = 'empty';
   }
 
   return {
@@ -140,7 +146,7 @@ export function useMediaSearch(filters: MediaSearchFilters, debounceMs = 300) {
     status,
     isPreviousResult,
     isUpdating: enabled && (!isDebounced || (query.isFetching && !query.isFetchingNextPage)),
-    hasRefreshError: query.isError && pages !== undefined && !query.isFetchNextPageError,
+    hasRefreshError: query.isError && items.length > 0 && !query.isFetchNextPageError,
     pagination: query,
     retry: () => {
       void query.refetch({ cancelRefetch: false });

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { usePosterRetry } from '../model/usePosterRetry';
+import { useState } from 'react';
 import { getWatchPosterSrcSet } from '../model/cardPoster';
 import type { MediaSummary } from '../model/media';
 import { MediaPosterFallback } from './MediaPosterFallback';
@@ -16,27 +17,15 @@ export function ResponsiveMediaPoster({
   loading?: 'lazy' | 'eager';
   fetchPriority?: 'high' | 'low' | 'auto';
 }) {
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!failedUrl) return;
-    const retry = () => setFailedUrl(null);
-    const timer = window.setTimeout(retry, 10_000);
-    window.addEventListener('online', retry);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('online', retry);
-    };
-  }, [failedUrl]);
-
   const poster = media.poster;
+  const { failed, onFailure } = usePosterRetry(poster?.url);
   const srcSet = poster && poster.url !== fallbackUrl ? getWatchPosterSrcSet(poster) : undefined;
 
   return (
     <>
       <MediaPosterFallback mediaRef={media.mediaRef} title={media.title} type={media.type} />
-      {poster && poster.url !== failedUrl && (
+      {poster && !failed && (
         <img
           key={srcSet ? 'responsive' : 'original'}
           sizes={srcSet ? sizes : undefined}
@@ -51,7 +40,7 @@ export function ResponsiveMediaPoster({
           className="absolute inset-0 size-full object-cover"
           onError={() => {
             if (srcSet) setFallbackUrl(poster.url);
-            else setFailedUrl(poster.url);
+            else onFailure();
           }}
         />
       )}

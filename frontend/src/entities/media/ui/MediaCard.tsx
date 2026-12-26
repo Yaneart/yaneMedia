@@ -3,7 +3,8 @@ import { MediaPosterFallback } from './MediaPosterFallback';
 import { MediaLink } from './MediaLink';
 import type { MediaSummary } from '../model/media';
 import { getCardPosterSrcSet, getCardPosterUrl } from '../model/cardPoster';
-import { useEffect, useState, type ReactNode } from 'react';
+import { usePosterRetry } from '../model/usePosterRetry';
+import { useState, type ReactNode } from 'react';
 
 export type MediaCardProps = {
   media: MediaSummary;
@@ -25,16 +26,9 @@ export function MediaCard({
   kids,
 }: MediaCardProps) {
   const [fallbackPosterUrl, setFallbackPosterUrl] = useState<string | null>(null);
-  const [failedPosterUrl, setFailedPosterUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!failedPosterUrl) return;
-    const retry = window.setTimeout(() => setFailedPosterUrl(null), 10_000);
-    return () => window.clearTimeout(retry);
-  }, [failedPosterUrl]);
-
   const poster = media.poster;
-  const canShowPoster = poster !== undefined && poster.url !== failedPosterUrl;
+  const { failed, onFailure } = usePosterRetry(poster?.url);
+  const canShowPoster = poster !== undefined && !failed;
   const srcSet =
     poster && poster.url !== fallbackPosterUrl ? getCardPosterSrcSet(poster) : undefined;
 
@@ -78,7 +72,7 @@ export function MediaCard({
                 if (srcSet && event.currentTarget.currentSrc !== event.currentTarget.src) {
                   setFallbackPosterUrl(poster.url);
                 } else {
-                  setFailedPosterUrl(poster.url);
+                  onFailure();
                 }
               }}
             />
