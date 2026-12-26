@@ -9,6 +9,7 @@ pub enum Mode {
 }
 
 pub struct Config {
+    pub database_url: Option<String>,
     pub port: u16,
     pub origin: HeaderValue,
     pub media_root: PathBuf,
@@ -50,7 +51,11 @@ impl Config {
             PathBuf::from(env::var_os("MEDIA_ASSETS_ROOT").ok_or("missing MEDIA_ASSETS_ROOT")?);
         std::fs::read_dir(&media_root)
             .map_err(|_| "MEDIA_ASSETS_ROOT must be a readable directory")?;
+        let database_url = env::var_os("DATABASE_URL")
+            .map(|url| url.into_string().map_err(|_| "invalid DATABASE_URL"))
+            .transpose()?;
         Ok(Self {
+            database_url,
             port,
             origin,
             media_root,

@@ -5,7 +5,12 @@ cd "$(dirname "$0")/../.."
 # Use only the source stage with dependencies from the current lockfile.
 image=yanemedia-contracts:source
 docker image inspect "$image" >/dev/null
+auth=()
+if [[ ${1:-} == --rust-db ]]; then
+  auth=(-e POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256)
+fi
 db=$(docker run --rm -d --network none --tmpfs /var/lib/postgresql \
+  "${auth[@]}" \
   -e POSTGRES_USER=pilot -e POSTGRES_PASSWORD=pilot -e POSTGRES_DB=pilot postgres:18.6-alpine)
 trap 'docker rm -f "$db" >/dev/null' EXIT
 for ((i=0; i<30; i++)); do
@@ -13,6 +18,11 @@ for ((i=0; i<30; i++)); do
   sleep 1
 done
 docker exec "$db" pg_isready -h 127.0.0.1 -U pilot -d pilot
+
+if [[ ${1:-} == --rust-db ]]; then
+  (source test/contracts/rust-db.sh)
+  exit
+fi
 
 if [[ ${1:-} == --registry ]]; then
   output=$(mktemp -d "${TMPDIR:?Set TMPDIR to a private task directory}/registry.XXXXXXXX")

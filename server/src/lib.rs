@@ -1,5 +1,6 @@
 mod assets;
 mod config;
+mod database;
 
 use axum::{
     Router,
@@ -16,6 +17,20 @@ use tokio::{net::TcpListener, signal};
 
 pub async fn run(mode: Mode) -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::load(mode)?;
+    let pool = match &config.database_url {
+        Some(url) => Some(database::connect(url).await?),
+        None => None,
+    };
+    let result = serve(mode, config).await;
+    if let Some(pool) = pool {
+        pool.close().await;
+    }
+    result?;
+    eprintln!("Axum {mode:?} stopped");
+    Ok(())
+}
+
+async fn serve(mode: Mode, config: Config) -> std::io::Result<()> {
     let listener = TcpListener::bind(("127.0.0.1", config.port)).await?;
     let origin = config.origin;
     let root = std::sync::Arc::new(std::fs::File::open(&config.media_root)?);
@@ -42,9 +57,7 @@ pub async fn run(mode: Mode) -> Result<(), Box<dyn std::error::Error>> {
     });
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown())
-        .await?;
-    eprintln!("Axum {mode:?} stopped");
-    Ok(())
+        .await
 }
 
 async fn shutdown() {
