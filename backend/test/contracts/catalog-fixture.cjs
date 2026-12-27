@@ -9,7 +9,7 @@ const { mediaAssets } = require('../../src/media/catalog/editorial-catalog.schem
 
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const root = '/fixture/originals';
-async function seed(client) {
+async function seed(client, fullStaging = false) {
   const db = drizzle(client);
   const repo = new EditorialCatalogRepository({ db });
   async function asset(kind, width, height, background) {
@@ -67,16 +67,24 @@ async function seed(client) {
   }
   for (const source of ['published', 'staging']) {
     const revision = await repo.createStagingRevision(source);
+    const staging = source === 'staging';
+    if (staging && !fullStaging) {
+      await repo.upsertStagingItems(revision, [{ ...items[0], title: 'Hidden' }]);
+      break;
+    }
+    const cover = staging ? await asset('poster', 600, 900, '#084077') : poster;
     await repo.upsertStagingItems(
       revision,
-      source === 'published' ? items : [{ ...items[0], title: 'Hidden' }],
+      staging
+        ? items.map((item) => ({ ...item, title: 'New ' + item.title, posterAssetId: cover.id }))
+        : items,
     );
-    if (source === 'staging') break;
+    const north = staging ? [alias, 'anilist:991'] : [alias];
     await repo.replaceStagingIdentities(
       revision,
       items.map(({ mediaRef }, i) => ({
         mediaRef,
-        identities: (i ? [mediaRef] : [mediaRef, alias]).map((mediaRef) => ({
+        identities: (i ? [mediaRef] : [mediaRef, ...north]).map((mediaRef) => ({
           mediaRef,
           provenance: 'fixture',
         })),
@@ -99,12 +107,12 @@ async function seed(client) {
           title: stableId,
           active: true,
         },
-        indices
+        (staging ? indices.reverse() : indices)
           .map((i, position) => ({ mediaRef: items[i].mediaRef, position: position + 1 }))
           .reverse(),
       );
     }
-    await repo.publishRevision(revision);
+    if (source === 'published') await repo.publishRevision(revision);
   }
   return { poster: poster.objectKey, backdrop: backdrop.objectKey };
 }

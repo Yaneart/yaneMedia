@@ -6,7 +6,7 @@ assert.equal(process.env.NODE_ENV, 'test');
 const registry = process.argv[3] === '--registry';
 const catalog = process.argv[3] === '--catalog';
 const database = catalog ? process.argv[4] : registry ? 'from_rust' : 'pilot';
-if (catalog) assert.match(database, /^(home|public)_([12]|cache_nest)$/);
+if (catalog) assert.match(database, /^(home|public)_([12]|cache_nest|15173|18180)$/);
 assert.equal(process.env.DATABASE_URL, 'postgresql://pilot:pilot@127.0.0.1:5432/' + database);
 assert.equal(process.env.MEDIA_ASSETS_ROOT, '/fixture/media');
 assert.equal(process.env.TORRENT_STREAMING_ENABLED, 'false');
@@ -50,6 +50,8 @@ if (catalog) {
   Date.now = existsSync('/fixture/clock')
     ? () => Number(require('node:fs').readFileSync('/fixture/clock', 'utf8'))
     : () => Date.parse('2026-01-01T12:30:00Z');
+}
+if (catalog && process.env.SWITCH !== 'catalog') {
   const { Client } = require('pg');
   const { appendFileSync } = require('node:fs');
   const query = Client.prototype.query;

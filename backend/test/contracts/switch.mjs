@@ -4,7 +4,7 @@ import { createServer, connect } from 'node:net';
 import { once } from 'node:events';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE);
-const [app, dir, port, mode] = process.argv.slice(2);
+const [app, dir, port, mode, suite, db] = process.argv.slice(2);
 const origin = 'http://127.0.0.1:' + port;
 const api = 'http://127.0.0.1:18180';
 const docker = (...args) =>
@@ -117,7 +117,7 @@ async function check(owner) {
     process.exitCode = 1;
   }
 }
-try {
+async function runOriginal() {
   console.log(
     inside(
       'env',
@@ -161,6 +161,12 @@ try {
     reload('nest');
   }
   await check('nest');
+}
+try {
+  if (suite === 'catalog') {
+    const { runCatalog } = await import('./switch-catalog.mjs');
+    await runCatalog({ browser, origin, api, app, db, mode, port, inside, docker, reload });
+  } else await runOriginal();
 } finally {
   await browser.close();
   for (const server of servers) server.close();

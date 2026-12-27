@@ -23,6 +23,21 @@
 	}
 }
 
+(catalog) {
+	@editorial {
+		method GET HEAD
+		path_regexp editorial ^/api/v1/media/(home(/featured|/collections)?|catalog(/[^/]+)?|collections/editorial-picks|assets/(poster|backdrop)/[a-f0-9]{64}[.](jpg|png|webp)(/(card|telegram-v1[.]jpg|(card-v1|hero-v1|player-v1)/[0-9]+))?)$
+	}
+	handle @editorial {
+		reverse_proxy 127.0.0.1:3200 {
+			header_down X-Pilot-Owner axum
+		}
+	}
+	handle {
+		import nest
+	}
+}
+
 http://:18180 {
 	bind 127.0.0.1 unix//bridge/api|0666
 	root * /srv
@@ -46,6 +61,7 @@ http://:18180 {
 http://:15173 {
 	bind unix//bridge/web|0666
 	root * /srv
+	try_files {path} /index.html
 	file_server
 }
 
