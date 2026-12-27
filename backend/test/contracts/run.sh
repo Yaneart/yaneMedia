@@ -46,8 +46,9 @@ if [[ ${1:-} == --variants || ${1:-} == --catalog-http ]]; then
   probe=(-v "$bins/yanemedia-home:/home-server:ro" -v "$bins/yanemedia-public:/public-server:ro")
 fi
 
-if [[ ${1:-} == --variants || ${1:-} == --catalog-http || ${1:-} == --registry || ${1:-} == --rust-registry || ${1:-} == --rust-catalog || ${1:-} == --catalog ]]; then
+if [[ ${1:-} == --variants || ${1:-} == --catalog-http || ${1:-} == --registry || ${1:-} == --rust-registry || ${1:-} == --rust-catalog || ${1:-} == --catalog || ${1:-} == --external ]]; then
   suite=registry
+  if [[ $1 == --external ]]; then suite=external; fi
   if [[ $1 == --variants ]]; then suite=variants; fi
   if [[ $1 == --catalog-http ]]; then suite=catalog-http; fi
   if [[ $1 == --catalog ]]; then suite=catalog; fi

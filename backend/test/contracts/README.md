@@ -615,3 +615,52 @@ RSS процессов в МиБ и разности счётчиков pg_stat_
 Служебные проверки реестра и публикация в эти интервалы не входят.
 Стенд не измеряет сохранённый кеш вкладки, нагрузку рабочего сервера,
 TLS и непрерывность открытых соединений при reload.
+
+## Эталон внешних источников B04-01
+
+Из корня с образом `source` из начала документа и приватным каталогом задачи
+в `TMPDIR` выполните
+
+```bash
+./backend/test/contracts/run.sh --external
+```
+
+[Сценарий](external.cjs) создаёт БД с миграциями и опубликованной редакцией,
+детской подборкой и алиасами IMDb, TMDB и Кинопоиска. Каждый из двух запусков
+Home и двух Public получает новый процесс NestJS, клон БД и копию оригиналов.
+[Транспорт](external-fetch.cjs) задаёт только тестовые ключи, фиксирует Date
+на 1 января 2026, 12:30 UTC и заменяет fetch в процессе сервера. Таймауты
+остаются реальными. Контейнеры видят только loopback. Ответы TMDB, Collaps,
+VideoHUB, изображение и шаблон SEO строятся локально. Внешнего доступа нет.
+
+В напечатанном каталоге `external.*` остаются журналы и четыре файла
+`{home,public}_{1,2}.json`. Каждая запись содержит запрос, статус, заголовки
+ответа кроме Date, DTO, текст или SHA-256 изображения. В `calls` записаны
+поставщики в порядке выдачи ответов, параметры без ключей, User-Agent, хеш
+тела, статус и заголовки ответа. Отметки waiting и aborted показывают ожидание
+и отмену. До первого запроса и при изменениях сохраняются связи работ, slug,
+редиректы, алиасы и хеши файлов под MEDIA_ASSETS_ROOT. Служебные даты БД
+и время доступа к файлам исключены. Сравниваем 29 действий во всех четырёх
+запусках и SHA-256 сериализованного эталона. При расхождении сначала сравните
+JSON и проверьте версию образа. Меняйте хеш только после разбора отличий.
+
+| Маршруты под /api/v1/media | Потребители и примеры в обоих режимах |
+| --- | --- |
+| GET search, GET :mediaRef, POST summaries/resolve | [Поиск](../../../frontend/src/entities/media/api/searchMedia.ts) по названию и стране, [детали](../../../frontend/src/entities/media/api/getMediaDetails.ts) с проверкой года, [пакет](../../../frontend/src/entities/media/api/resolveMediaSummaries.ts) с matches и HTTP 201 |
+| GET kids, kids/search, kids/details/:mediaRef | [Детская страница](../../../frontend/src/pages/kids/kidsApi.ts) и getMediaDetails с kids. 6+, отказ для 18+, сбой поиска |
+| GET :mediaRef/recommendations, releases | [Рекомендации](../../../frontend/src/pages/media/ui/MediaRecommendations.tsx), [новинки и расписание](../../../frontend/src/pages/releases/ReleasesPage.tsx) |
+| GET artwork/external, artwork/poster, artwork/backdrop | [Постеры](../../../frontend/src/entities/media/model/cardPoster.ts), [фоны](../../../frontend/src/entities/media/model/playerBackdrop.ts) и SEO. Web меняет размер TMDB внутри external, для иных адресов применяет варианты. Стенд запрашивает все три пути на одном PNG, прерывает другой запрос и проверяет паузу после 429 |
+| GET :mediaRef/availability, :mediaRef/availability/stream | Обычный запрос используют пробы. [Web](../../../frontend/src/entities/media-source/api/streamMediaAvailability.ts) читает SSE. После первого кадра с iframe стенд разрешает ответ VideoHUB. Следуют pending с MP4 и complete с теми же вариантами. Сверяем итог с обычным запросом |
+
+[SEO](../../src/seo/public-search-pages.ts) обрабатывает GET и HEAD вне API
+при SEO_TEMPLATE_URL. Включены robots, sitemap, 308, HEAD раздела, карточка,
+Telegram и оболочка профиля. [Прогрев](../../src/media/releases/releases.service.ts)
+после listen и каждые 30 секунд отключён для записи HTTP. Его запуск с ключом
+и без, повтор и остановку проверяет [отдельный тест](../media/releases.spec.ts).
+
+[Команды](../../package.json) сверяются по коду. Пробы discovery, media-platform,
+media-providers, kodik-coverage и anime-matrix читают API. [Синхронизация](../../src/scripts/sync-editorial-catalog.ts)
+и rebuild используют MediaModule и блокировку каталога, dry-run несовместим
+с rebuild. [Очистка](../../src/scripts/cleanup-editorial-assets.ts) удаляет
+только с --delete под той же блокировкой. Команды, реальный сетевой резерв,
+воспроизведение видео, прокси и отмена SSE проверяются отдельно в B04.
