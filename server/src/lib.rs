@@ -38,7 +38,15 @@ async fn serve(mode: Mode, config: Config, pool: Option<sqlx::PgPool>) -> std::i
     let root = std::sync::Arc::new(std::fs::File::open(&config.media_root)?);
     let app = Router::new()
         .route("/api/v1/health", get(health))
-        .route("/api/v1/media/assets/{kind}/{key}", get(assets::original))
+        .route("/api/v1/media/assets/{kind}/{key}", get(assets::serve))
+        .route(
+            "/api/v1/media/assets/{kind}/{key}/{profile}",
+            get(assets::serve),
+        )
+        .route(
+            "/api/v1/media/assets/{kind}/{key}/{profile}/{width}",
+            get(assets::serve),
+        )
         .with_state(root)
         .merge(pool.map(catalog::http::router).unwrap_or_default())
         .fallback(not_found)

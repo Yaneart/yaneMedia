@@ -8,11 +8,13 @@ const { seed, root, hash } = require('./catalog-fixture.cjs');
 
 const origin = 'http://localhost:5173';
 const base = 'http://127.0.0.1:3100/api/v1/';
-async function run(mode, name, capture, rust = false) {
+async function run(mode, name, capture, rust = false, reuseMedia = false) {
   await connected('postgres', (db) => db.query('create database ' + name + ' template fixture'));
   const media = '/fixture/media';
-  fs.rmSync(media, { recursive: true, force: true });
-  fs.cpSync(root, media, { recursive: true });
+  if (!reuseMedia) {
+    fs.rmSync(media, { recursive: true, force: true });
+    fs.cpSync(root, media, { recursive: true });
+  }
   const log = fs.openSync('/output/' + name + '.log', 'w');
   const child = spawn(
     rust ? '/' + mode + '-server' : process.execPath,
@@ -30,6 +32,7 @@ async function run(mode, name, capture, rust = false) {
       stdio: ['ignore', log, log],
       env: {
         ...process.env,
+        ...(rust && { LD_LIBRARY_PATH: '/backend/node_modules/@img/sharp-libvips-linux-x64/lib' }),
         DATABASE_URL: url + name,
         PORT: '3100',
         FRONTEND_ORIGIN: origin,
@@ -51,7 +54,7 @@ async function run(mode, name, capture, rust = false) {
       if (response) {
         assert.equal(response.status, rust ? 200 : mode === 'home' ? 404 : 401);
         await response.arrayBuffer();
-        const trace = await connected(name, capture);
+        const trace = await connected(name, (db) => capture(db, child));
         fs.writeFileSync('/output/' + name + '.json', JSON.stringify(trace, null, 2));
         return trace;
       }

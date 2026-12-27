@@ -1,39 +1,95 @@
+mod variants;
 use crate::not_found;
 use axum::{
     body::Body,
     extract::{Path, State, rejection::PathRejection},
     http::{HeaderMap, Method, StatusCode, header::*},
-    response::Response,
+    response::{IntoResponse, Response},
 };
 use rustix::fs::{Mode, OFlags, openat};
-use std::{fs::File, sync::Arc};
+use std::{fs::File, io, sync::Arc};
 use tokio_util::io::ReaderStream;
 
-pub async fn original(
+#[derive(serde::Deserialize)]
+pub struct AssetPath {
+    kind: String,
+    key: String,
+    profile: Option<String>,
+    width: Option<String>,
+}
+
+const READ: OFlags = OFlags::RDONLY
+    .union(OFlags::CLOEXEC)
+    .union(OFlags::NOFOLLOW);
+
+fn regular(dir: &File, name: &str) -> io::Result<File> {
+    let file = File::from(openat(dir, name, READ | OFlags::NONBLOCK, Mode::empty())?);
+    if !file.metadata()?.is_file() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    Ok(file)
+}
+
+pub async fn serve(
     State(root): State<Arc<File>>,
     method: Method,
     headers: HeaderMap,
-    path: Result<Path<(String, String)>, PathRejection>,
+    path: Result<Path<AssetPath>, PathRejection>,
 ) -> Response {
-    let Ok(Path((kind, key))) = path else {
+    let Ok(Path(AssetPath {
+        kind,
+        key,
+        profile,
+        width,
+    })) = path
+    else {
         return not_found().await;
     };
-    let Some((dir, mime, etag)) = asset(&kind, &key) else {
+    let Some((dir, mut mime, mut etag)) = asset(&kind, &key) else {
         return not_found().await;
+    };
+    let variant = if let Some(profile) = profile {
+        let Some(v) = variants::resolve(&kind, &profile, width.as_deref()) else {
+            return not_found().await;
+        };
+        mime = if v.jpeg() { "image/jpeg" } else { "image/webp" };
+        etag = format!("\"{key}-{}\"", v.suffix);
+        Some(v)
+    } else {
+        None
     };
 
-    // Both names are single components. Pin each directory before opening its child.
     let opened = tokio::task::spawn_blocking(move || {
-        let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW;
-        let dir = openat(root.as_ref(), dir, flags | OFlags::DIRECTORY, Mode::empty()).ok()?;
-        let file = File::from(openat(dir, key, flags | OFlags::NONBLOCK, Mode::empty()).ok()?);
-        let meta = file.metadata().ok()?;
-        meta.is_file().then_some((file, meta.len()))
+        let dir =
+            File::from(openat(root.as_ref(), dir, READ | OFlags::DIRECTORY, Mode::empty()).ok()?);
+        let file = regular(&dir, &key).ok()?;
+        Some((dir, file, key))
     })
     .await;
-    let Ok(Some((file, length))) = opened else {
+    let Ok(Some((dir, source, key))) = opened else {
         return not_found().await;
     };
+    let file = if let Some(v) = variant {
+        match v.open(dir, source, key).await {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return not_found().await,
+            Err(e) => {
+                eprintln!("Asset variant failed: {e}");
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    [(CONTENT_TYPE, crate::JSON)],
+                    r#"{"error":{"code":"INTERNAL_ERROR","message":"Internal server error"}}"#,
+                )
+                    .into_response();
+            }
+        }
+    } else {
+        source
+    };
+    let Ok(meta) = file.metadata() else {
+        return not_found().await;
+    };
+    let length = meta.len();
 
     let cached = headers
         .get_all(IF_NONE_MATCH)

@@ -13,7 +13,7 @@ cleanup() {
 trap cleanup EXIT
 node backend/test/contracts/http.mjs seed "$work/media"
 
-settings=(PORT=3100 FRONTEND_ORIGIN=http://localhost:5173 MEDIA_ASSETS_ROOT="$work/media")
+settings=(LD_LIBRARY_PATH="$PWD/backend/node_modules/@img/sharp-libvips-linux-x64/lib" PORT=3100 FRONTEND_ORIGIN=http://localhost:5173 MEDIA_ASSETS_ROOT="$work/media")
 reject() {
   local result=0
   timeout 3 env -i "${settings[@]}" "$1" "$bin" >"$work/error" 2>&1 || result=$?

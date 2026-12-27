@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  chmod,
   readdir,
   readFile,
   readlink,
@@ -33,6 +34,7 @@ async function denied(path) {
 
 await symlink(join(work, 'outside.png'), poster);
 await denied('poster/' + key);
+await denied('poster/' + key + '/card-v1/192');
 await unlink(poster);
 
 // Keep a real, validly named target behind the directory link.
@@ -40,14 +42,35 @@ await rename(backdrops, join(work, 'saved'));
 await writeFile(join(work, key), 'outside', { flag: 'wx' });
 await symlink(work, backdrops);
 await denied('backdrop/' + key);
+await denied('backdrop/' + key + '/card');
 await unlink(backdrops);
 await rename(join(work, 'saved'), backdrops);
 await unlink(join(work, key));
 
+if (process.getuid() !== 0) {
+  const original = (await readdir(backdrops)).find((name) => name.endsWith('.webp'));
+  const url = base + 'backdrop/' + original + '/card';
+  const variant = join(backdrops, original + '.card-v1.webp');
+  await chmod(backdrops, 0o555);
+  try {
+    const failed = await fetch(url);
+    assert.equal(failed.status, 500);
+    assert.equal((await failed.json()).error.code, 'INTERNAL_ERROR');
+    assert.ok(!(await readdir(backdrops)).some((name) => name.includes('.card-v1')));
+  } finally {
+    await chmod(backdrops, 0o755);
+  }
+  const retry = await fetch(url);
+  assert.equal(retry.status, 200);
+  assert.deepEqual(Buffer.from(await retry.arrayBuffer()), await readFile(variant));
+  await unlink(variant);
+  console.log('Read-only cache miss rejected, retry succeeded');
+}
+
 const size = 128 * 1024 * 1024;
 await writeFile(poster, 'stream', { flag: 'wx' });
 await truncate(poster, size);
-await denied('poster/' + key + '/card-v1/192');
+await denied('poster/' + key + '/card-v1/193');
 const response = await fetch(base + 'poster/' + key, { signal: AbortSignal.timeout(5000) });
 assert.equal(response.status, 200);
 assert.equal(response.headers.get('content-length'), String(size));
@@ -77,4 +100,6 @@ await reader.cancel();
 for (let i = 0; i < 100 && (await descriptor()); i++) await sleep(20);
 assert.equal(await descriptor(), undefined, 'file still open after disconnect');
 await unlink(poster);
-console.log('File and directory symlinks rejected, variant absent, stream closed on disconnect');
+console.log(
+  'File and directory symlinks rejected, invalid width rejected, stream closed on disconnect',
+);
