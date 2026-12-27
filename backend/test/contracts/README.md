@@ -664,3 +664,25 @@ media-providers, kodik-coverage и anime-matrix читают API. [Синхро�
 с rebuild. [Очистка](../../src/scripts/cleanup-editorial-assets.ts) удаляет
 только с --delete под той же блокировкой. Команды, реальный сетевой резерв,
 воспроизведение видео, прокси и отмена SSE проверяются отдельно в B04.
+
+## Транспорт Axum B04-02
+
+Из корня репозитория на Linux с приватным `TMPDIR` и доступом Cargo к
+[ревизии media-engine](../../../server/Cargo.toml) выполните
+
+```sh
+cargo test --locked -p yanemedia-server --lib media::
+./backend/test/contracts/axum.sh
+```
+
+[Тесты транспорта](../../../server/src/media/tests.rs) используют временные
+Unix-сокеты, локальный сертификат и синтетические DNS-ответы. Внешние ключи,
+Happ и доступ к реальным поставщикам для тестов не нужны. Проверяются CONNECT
+по проверенному IP, TLS по имени, прямой резерв с DoH, возврат на Happ, отмена
+и повторное использование очереди, лимиты, 429 и Retry-After. Скрипт запускает
+оба бинарника и проверяет отказ Public от серверных настроек TorrServer.
+
+Home и Public создают один Engine на процесс из переменных
+[конфигурации NestJS](../../src/media/media-engine.config.ts).
+`YANEMEDIA_CATALOG_SYNC=1` задаёт отдельную политику свежести деталей.
+До переноса маршрутов и команд их владельцем остаётся NestJS.

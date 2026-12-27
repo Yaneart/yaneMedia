@@ -2,6 +2,7 @@ mod assets;
 pub mod catalog;
 mod config;
 mod database;
+mod media;
 pub mod registry;
 
 use axum::{
@@ -19,11 +20,12 @@ use tokio::{net::TcpListener, signal};
 
 pub async fn run(mode: Mode) -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::load(mode)?;
+    let engine = media::load()?;
     let pool = match &config.database_url {
         Some(url) => Some(database::connect(url).await?),
         None => None,
     };
-    let result = serve(mode, config, pool.clone()).await;
+    let result = serve(mode, config, pool.clone(), engine).await;
     if let Some(pool) = pool {
         pool.close().await;
     }
@@ -32,7 +34,12 @@ pub async fn run(mode: Mode) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-async fn serve(mode: Mode, config: Config, pool: Option<sqlx::PgPool>) -> std::io::Result<()> {
+async fn serve(
+    mode: Mode,
+    config: Config,
+    pool: Option<sqlx::PgPool>,
+    engine: media_engine::Engine,
+) -> std::io::Result<()> {
     let listener = TcpListener::bind(("127.0.0.1", config.port)).await?;
     let origin = config.origin;
     let root = std::sync::Arc::new(std::fs::File::open(&config.media_root)?);
@@ -49,6 +56,7 @@ async fn serve(mode: Mode, config: Config, pool: Option<sqlx::PgPool>) -> std::i
         )
         .with_state(root)
         .merge(pool.map(catalog::http::router).unwrap_or_default())
+        .layer(axum::Extension(engine))
         .fallback(not_found)
         .method_not_allowed_fallback(not_found)
         .layer(middleware::from_fn(move |req, next| {

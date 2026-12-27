@@ -32,6 +32,8 @@ for mode in home public; do
   reject 'FRONTEND_ORIGIN=https://*.example.org' FRONTEND_ORIGIN
   reject MEDIA_ASSETS_ROOT="$work/missing" MEDIA_ASSETS_ROOT
   reject TORRENT_STREAMING_ENABLED=invalid TORRENT_STREAMING_ENABLED
+  reject MEDIA_EGRESS_SOCKET=relative "invalid media egress socket"
+  reject FILMIX_API_BASE_URL=http://127.0.0.1/private "invalid FILMIX_API_BASE_URL"
   if [[ $mode == public ]]; then
     reject TORRENT_STREAMING_ENABLED=true TORRENT_STREAMING_ENABLED
     for key in TORRSERVER_BASE_URL TORRSERVER_USERNAME_FILE TORRSERVER_PASSWORD_FILE \
