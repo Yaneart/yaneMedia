@@ -35,4 +35,33 @@ async function prepare() {
   await connected('postgres', (db) => db.query('create database fixture template pilot'));
 }
 
-module.exports = { connected, prepare, url };
+const tables = [
+  'media_works',
+  'media_work_aliases',
+  'history_items',
+  'favorites',
+  'ratings',
+  'continue_watching_items',
+  'reviews',
+  'release_notifications',
+  'telegram_bot_deliveries',
+  'push_deliveries',
+  'media_comments',
+  'comment_reply_notifications',
+  'telegram_bot_mutes',
+  'friendships',
+];
+
+// Let PostgreSQL serialize timestamps before pg can truncate them to JS milliseconds.
+async function snapshot(client) {
+  const state = {};
+  for (const table of tables) {
+    const { rows } = await client.query(
+      `select row_to_json(t) as item from ${table} t order by row_to_json(t)::text collate "C"`,
+    );
+    state[table] = rows.map((row) => row.item);
+  }
+  return state;
+}
+
+module.exports = { connected, prepare, url, snapshot, tables };

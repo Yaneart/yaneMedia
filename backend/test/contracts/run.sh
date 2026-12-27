@@ -8,14 +8,16 @@ docker image inspect "$image" >/dev/null
 auth=()
 pg_args=()
 probe=()
-if [[ ${1:-} == --rust-db || ${1:-} == --rust-registry ]]; then
+if [[ ${1:-} == --rust-db || ${1:-} == --rust-catalog || ${1:-} == --rust-registry ]]; then
   test_bin=$(cd .. && cargo test --locked -p yanemedia-server --lib --no-run --message-format=json |
   node -e 'for (const line of require("fs").readFileSync(0,"utf8").trim().split("\n")) {
     const {executable} = JSON.parse(line);
     if (executable) console.log(executable);
   }')
   test -x "$test_bin"
-  if [[ $1 == --rust-registry ]]; then
+  if [[ $1 == --rust-catalog ]]; then
+    probe=(-v "$test_bin:/probe:ro" -v "$PWD/../server/src/catalog:/catalog:ro")
+  elif [[ $1 == --rust-registry ]]; then
     pg_args=(-c shared_preload_libraries=pg_stat_statements)
     probe=(-v "$test_bin:/probe:ro" -v "$PWD/../server/src/registry/history.sql:/history.sql:ro")
   fi
@@ -38,9 +40,10 @@ if [[ ${1:-} == --rust-db ]]; then
   exit
 fi
 
-if [[ ${1:-} == --registry || ${1:-} == --rust-registry || ${1:-} == --catalog ]]; then
+if [[ ${1:-} == --registry || ${1:-} == --rust-registry || ${1:-} == --rust-catalog || ${1:-} == --catalog ]]; then
   suite=registry
   if [[ $1 == --catalog ]]; then suite=catalog; fi
+  if [[ $1 == --rust-catalog ]]; then suite=catalog-read; fi
   output=$(mktemp -d "${TMPDIR:?Set TMPDIR to a private task directory}/$suite.XXXXXXXX")
   echo "$suite artifacts: $output"
   docker run --rm --network "container:$db" \

@@ -4,7 +4,7 @@ use serde_json::{Map, Value};
 use sqlx::{PgPool, Postgres, Transaction};
 use unicode_normalization::UnicodeNormalization;
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MediaType {
     Movie,

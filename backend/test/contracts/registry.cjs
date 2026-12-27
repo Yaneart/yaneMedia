@@ -6,7 +6,7 @@ const { drizzle } = require('drizzle-orm/node-postgres');
 const { MediaRegistryService } = require('../../src/media/registry/media-registry.service');
 const { canonicalizeUserMedia } = require('../../src/user-media/user-media-canonicalization');
 
-const { connected, prepare: migrate } = require('./postgres.cjs');
+const { connected, snapshot, tables, prepare: migrate } = require('./postgres.cjs');
 
 async function prepare() {
   await migrate();
@@ -74,35 +74,6 @@ const steps = [
   ['resolveRefs', locators],
   ['resolveRoutes', locators],
 ];
-
-const tables = [
-  'media_works',
-  'media_work_aliases',
-  'history_items',
-  'favorites',
-  'ratings',
-  'continue_watching_items',
-  'reviews',
-  'release_notifications',
-  'telegram_bot_deliveries',
-  'push_deliveries',
-  'media_comments',
-  'comment_reply_notifications',
-  'telegram_bot_mutes',
-  'friendships',
-];
-
-// Let PostgreSQL serialize timestamps before pg can truncate them to JS milliseconds.
-async function snapshot(client) {
-  const state = {};
-  for (const table of tables) {
-    const { rows } = await client.query(
-      `select row_to_json(t) as item from ${table} t order by row_to_json(t)::text collate "C"`,
-    );
-    state[table] = rows.map((row) => row.item);
-  }
-  return state;
-}
 
 async function clock(client) {
   return (

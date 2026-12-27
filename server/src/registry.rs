@@ -26,7 +26,7 @@ pub enum RegistryError {
     Database(#[from] sqlx::Error),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 #[cfg_attr(test, derive(serde::Serialize), serde(rename_all = "camelCase"))]
 pub struct MediaRoute {
     pub media_ref: String,

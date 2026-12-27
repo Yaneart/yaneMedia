@@ -1,4 +1,5 @@
 mod assets;
+pub mod catalog;
 mod config;
 mod database;
 pub mod registry;
