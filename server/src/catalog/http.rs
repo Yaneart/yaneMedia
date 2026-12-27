@@ -1,0 +1,274 @@
+use super::{
+    CatalogError, Item, Scope, collections, count_collections, item_matches, register,
+    register_collections,
+};
+use crate::registry::{self, MediaRoute, MediaType, RegistryError};
+use axum::{
+    Router,
+    extract::{Path, RawQuery, State},
+    http::{StatusCode, header::CONTENT_TYPE},
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use indexmap::IndexMap;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+
+pub(crate) fn router(pool: PgPool) -> Router {
+    Router::new()
+        .route("/api/v1/media/catalog", get(catalog))
+        .route("/api/v1/media/catalog/{locator}", get(summary))
+        .route("/api/v1/media/collections/editorial-picks", get(picks))
+        .with_state(pool)
+}
+
+fn response(status: StatusCode, body: Value) -> Response {
+    (status, [(CONTENT_TYPE, crate::JSON)], body.to_string()).into_response()
+}
+
+fn data(body: Value) -> Response {
+    response(StatusCode::OK, json!({"data":body}))
+}
+
+fn error(status: StatusCode, code: &str, message: &str) -> Response {
+    response(status, json!({"error":{"code":code,"message":message}}))
+}
+
+fn internal_error() -> Response {
+    error(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "INTERNAL_ERROR",
+        "Internal server error",
+    )
+}
+
+impl IntoResponse for CatalogError {
+    fn into_response(self) -> Response {
+        use StatusCode as S;
+        match self {
+            Self::Unpublished => error(
+                S::SERVICE_UNAVAILABLE,
+                "UPSTREAM_UNAVAILABLE",
+                &self.to_string(),
+            ),
+            Self::Registry(RegistryError::Unavailable | RegistryError::MissingTarget) => {
+                error(S::NOT_FOUND, "RESOURCE_NOT_FOUND", "Not Found")
+            }
+            Self::Database(_)
+            | Self::InvalidIdentity(_)
+            | Self::Registry(RegistryError::Database(_)) => internal_error(),
+            Self::Registry(_) => error(S::CONFLICT, "RESOURCE_CONFLICT", &self.to_string()),
+        }
+    }
+}
+
+// Nest applies Number() before checking integer and range constraints.
+fn number(raw: &str) -> Option<f64> {
+    let s = raw.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'));
+    if s.is_empty() {
+        return Some(0.0);
+    }
+    for (prefix, base) in [("0x", 16), ("0b", 2), ("0o", 8)] {
+        if s.get(..2).is_some_and(|p| p.eq_ignore_ascii_case(prefix)) {
+            let digits = &s[2..];
+            if digits.is_empty() {
+                return None;
+            }
+            let n = digits.chars().try_fold(0.0, |n, c| {
+                Some(n * f64::from(base) + f64::from(c.to_digit(base)?))
+            })?;
+            return n.is_finite().then_some(n);
+        }
+    }
+    let n = s.parse::<f64>().ok()?;
+    (n.fract() == 0. && n >= 0.).then_some(n)
+}
+
+#[derive(Default)]
+struct Query {
+    kind: Option<String>,
+    offset: Option<f64>,
+    limit: Option<i64>,
+}
+
+impl Query {
+    fn parse(raw: Option<String>, catalog: bool) -> Option<Self> {
+        let max = if catalog { 20 } else { 24 };
+        let mut q = Self::default();
+        for (key, value) in
+            url::form_urlencoded::parse(raw.as_deref().unwrap_or_default().as_bytes())
+        {
+            match key.as_ref() {
+                "type" if catalog => {
+                    if q.kind.is_some() || !matches!(value.as_ref(), "movie" | "series" | "anime") {
+                        return None;
+                    }
+                    q.kind = Some(value.into_owned());
+                }
+                "offset" => {
+                    if q.offset.replace(number(&value)?).is_some() {
+                        return None;
+                    }
+                }
+                "limit" => {
+                    let n = number(&value)? as i64;
+                    if !(1..=max).contains(&n) || q.limit.replace(n).is_some() {
+                        return None;
+                    }
+                }
+                _ => (),
+            }
+        }
+        Some(q)
+    }
+}
+
+fn invalid() -> Response {
+    error(
+        StatusCode::BAD_REQUEST,
+        "VALIDATION_FAILED",
+        "Bad Request Exception",
+    )
+}
+
+fn artwork(
+    kind: &str,
+    key: Option<&str>,
+    width: Option<i32>,
+    height: Option<i32>,
+) -> Option<Value> {
+    let key = key.filter(|s| !s.is_empty())?;
+    let mut image =
+        json!({"url":format!("/api/v1/media/assets/{kind}/{key}"),"width":width,"height":height});
+    image.as_object_mut().unwrap().retain(|_, v| !v.is_null());
+    Some(image)
+}
+
+fn card(item: &Item, route: &MediaRoute) -> Value {
+    let mut value = json!({
+        "mediaRef":route.media_ref,"slug":route.slug,"type":item.r#type,"title":item.title,
+        "originalTitle":item.original_title,"year":item.year,"shortDescription":item.short_description,
+        "poster":artwork("poster",item.poster_object_key.as_deref(),item.poster_width,item.poster_height),
+        "backdrop":artwork("backdrop",item.backdrop_object_key.as_deref(),item.backdrop_width,item.backdrop_height),
+        "genres":item.genres,"rating":item.rating.map(|value|json!({"value":value,"scale":10}))
+    });
+    value.as_object_mut().unwrap().retain(|_, v| !v.is_null());
+    value
+}
+
+async fn catalog(
+    State(pool): State<PgPool>,
+    RawQuery(raw): RawQuery,
+) -> Result<Response, CatalogError> {
+    let Some(Query {
+        kind: Some(kind),
+        offset,
+        limit,
+    }) = Query::parse(raw, true)
+    else {
+        return Ok(invalid());
+    };
+    let scope = Scope::Catalog(Some(&kind));
+    let (rows, total) = match (offset, limit) {
+        (None, None) => (collections(&pool, scope, None).await?, None),
+        (Some(o), Some(l)) => {
+            // PostgreSQL rejects OFFSET outside bigint. In-memory picks still echo it.
+            if o >= i64::MAX as f64 {
+                return Ok(internal_error());
+            }
+            let (rows, count) = tokio::try_join!(
+                collections(&pool, scope, Some((o as i64, l))),
+                count_collections(&pool, scope)
+            )?;
+            (rows, Some(count))
+        }
+        _ => return Ok(invalid()),
+    };
+    let routes = register_collections(&pool, &rows, total).await?;
+    let mut groups = IndexMap::new();
+    let mut items = IndexMap::new();
+    for row in &rows {
+        let key = row.item.media_ref.as_str();
+        let route = &routes[key];
+        let (_, refs) = groups
+            .entry(&row.collection_id)
+            .or_insert_with(|| (&row.collection_title, Vec::new()));
+        refs.push(&route.media_ref);
+        items.insert(key, &row.item);
+    }
+    let prefix = format!("{kind}-");
+    let groups: Vec<_> = groups
+        .into_iter()
+        .map(|(id, (title, refs))| {
+            let id = id.replacen(&prefix, "", 1);
+            json!({"id": id, "title": title, "mediaRefs": refs})
+        })
+        .collect();
+    let items: Vec<_> = items
+        .into_iter()
+        .map(|(key, item)| card(item, &routes[key]))
+        .collect();
+    let mut body =
+        json!({"items":items,"collections":groups,"partial":false,"degraded":false,"stale":false});
+    if let Some(total) = total {
+        body["offset"] = json!(offset);
+        body["limit"] = json!(limit);
+        body["total"] = json!(total);
+    }
+    Ok(data(body))
+}
+
+async fn picks(
+    State(pool): State<PgPool>,
+    RawQuery(raw): RawQuery,
+) -> Result<Response, CatalogError> {
+    let Some(q) = Query::parse(raw, false) else {
+        return Ok(invalid());
+    };
+    let offset = q.offset.unwrap_or(0.0);
+    let limit = q.limit.unwrap_or(24) as usize;
+    let rows = collections(&pool, Scope::Catalog(None), None).await?;
+    let routes = register_collections(&pool, &rows, None).await?;
+    let mut types = [IndexMap::new(), IndexMap::new(), IndexMap::new()];
+    for row in &rows {
+        let index = match row.item.r#type {
+            MediaType::Movie => 0,
+            MediaType::Series => 1,
+            MediaType::Anime => 2,
+        };
+        types[index].insert(row.item.media_ref.as_str(), &row.item);
+    }
+    let total: usize = types.iter().map(IndexMap::len).sum();
+    let rounds = types.iter().map(IndexMap::len).max().unwrap_or_default();
+    let items: Vec<_> = (0..rounds)
+        .flat_map(|i| types.iter().filter_map(move |group| group.get_index(i)))
+        .skip(offset as usize)
+        .take(limit)
+        .map(|(key, item)| card(item, &routes[*key]))
+        .collect();
+    Ok(data(
+        json!({"items":items,"total":total,"offset":offset,"limit":limit,"partial":false,"degraded":false,"stale":false}),
+    ))
+}
+
+async fn summary(
+    State(pool): State<PgPool>,
+    Path(locator): Path<String>,
+) -> Result<Response, CatalogError> {
+    let identity = registry::resolve(&pool, &locator).await?;
+    let aliases = match &identity {
+        Some(id) => id.aliases.iter().map(String::as_str).collect(),
+        None => vec![locator.as_str()],
+    };
+    let Some((_, item)) = item_matches(&pool, &aliases).await?.into_iter().next() else {
+        return Ok(crate::not_found().await);
+    };
+    let route = match identity {
+        Some(id) => id.route,
+        None => register(&pool, [&item])
+            .await?
+            .swap_remove(item.media_ref.as_str())
+            .ok_or(RegistryError::Unavailable)?,
+    };
+    Ok(data(card(&item, &route)))
+}

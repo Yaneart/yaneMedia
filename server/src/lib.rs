@@ -23,7 +23,7 @@ pub async fn run(mode: Mode) -> Result<(), Box<dyn std::error::Error>> {
         Some(url) => Some(database::connect(url).await?),
         None => None,
     };
-    let result = serve(mode, config).await;
+    let result = serve(mode, config, pool.clone()).await;
     if let Some(pool) = pool {
         pool.close().await;
     }
@@ -32,7 +32,7 @@ pub async fn run(mode: Mode) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-async fn serve(mode: Mode, config: Config) -> std::io::Result<()> {
+async fn serve(mode: Mode, config: Config, pool: Option<sqlx::PgPool>) -> std::io::Result<()> {
     let listener = TcpListener::bind(("127.0.0.1", config.port)).await?;
     let origin = config.origin;
     let root = std::sync::Arc::new(std::fs::File::open(&config.media_root)?);
@@ -40,6 +40,7 @@ async fn serve(mode: Mode, config: Config) -> std::io::Result<()> {
         .route("/api/v1/health", get(health))
         .route("/api/v1/media/assets/{kind}/{key}", get(assets::original))
         .with_state(root)
+        .merge(pool.map(catalog::http::router).unwrap_or_default())
         .fallback(not_found)
         .method_not_allowed_fallback(not_found)
         .layer(middleware::from_fn(move |req, next| {

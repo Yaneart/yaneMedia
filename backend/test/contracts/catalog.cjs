@@ -8,15 +8,24 @@ const { seed, root, hash } = require('./catalog-fixture.cjs');
 
 const origin = 'http://localhost:5173';
 const base = 'http://127.0.0.1:3100/api/v1/';
-async function run(mode, name, assets) {
+async function run(mode, name, capture, rust = false) {
   await connected('postgres', (db) => db.query('create database ' + name + ' template fixture'));
   const media = '/fixture/media';
   fs.rmSync(media, { recursive: true, force: true });
   fs.cpSync(root, media, { recursive: true });
   const log = fs.openSync('/output/' + name + '.log', 'w');
   const child = spawn(
-    process.execPath,
-    ['-r', 'ts-node/register/transpile-only', 'test/contracts/nest.cjs', mode, '--catalog', name],
+    rust ? '/' + mode + '-server' : process.execPath,
+    rust
+      ? []
+      : [
+          '-r',
+          'ts-node/register/transpile-only',
+          'test/contracts/nest.cjs',
+          mode,
+          '--catalog',
+          name,
+        ],
     {
       stdio: ['ignore', log, log],
       env: {
@@ -36,26 +45,19 @@ async function run(mode, name, assets) {
   try {
     for (let i = 0; i < 100; i++) {
       assert.equal(child.exitCode, null, name + ' exited');
-      const response = await fetch(base + 'rooms/watchlist/guest', {
+      const response = await fetch(base + (rust ? 'health' : 'rooms/watchlist/guest'), {
         signal: AbortSignal.timeout(1000),
       }).catch(() => null);
       if (response) {
-        assert.equal(response.status, mode === 'home' ? 404 : 401);
+        assert.equal(response.status, rust ? 200 : mode === 'home' ? 404 : 401);
         await response.arrayBuffer();
-        const trace = await connected(name, (db) => record(db, assets));
+        const trace = await connected(name, capture);
         fs.writeFileSync('/output/' + name + '.json', JSON.stringify(trace, null, 2));
-        // Keep execution order in the artifact. Only parallel reads can interleave.
-        for (const { path, sql } of trace.requests) {
-          if (path === 'home') sql.sort();
-          if (path.startsWith('catalog?')) sql.splice(0, 3, ...sql.slice(0, 3).sort());
-        }
-        console.log(name, trace.requests.length, 'requests');
-        if (name === 'public_2') await negatives(trace);
         return trace;
       }
       await sleep(200);
     }
-    throw Error('Nest startup timeout');
+    throw Error(name + ' startup timeout');
   } finally {
     child.kill('SIGKILL');
     await exited;
@@ -85,7 +87,18 @@ async function main() {
   let baseline;
   for (const mode of ['home', 'public']) {
     for (const n of [1, 2]) {
-      const trace = await run(mode, mode + '_' + n, assets);
+      const name = mode + '_' + n;
+      const trace = await run(mode, name, async (db) => {
+        const result = await record(db, assets);
+        if (name === 'public_2') await negatives(result);
+        return result;
+      });
+      // Keep execution order in the artifact. Only parallel reads can interleave.
+      for (const { path, sql } of trace.requests) {
+        if (path === 'home') sql.sort();
+        if (path.startsWith('catalog?')) sql.splice(0, 3, ...sql.slice(0, 3).sort());
+      }
+      console.log(name, trace.requests.length, 'requests');
       baseline ??= trace;
       compare(trace, baseline);
     }
@@ -232,4 +245,5 @@ async function negatives(baseline) {
   }
 }
 
-main();
+if (require.main === module) main();
+module.exports = { run, registry };

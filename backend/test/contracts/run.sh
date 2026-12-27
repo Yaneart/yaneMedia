@@ -40,8 +40,15 @@ if [[ ${1:-} == --rust-db ]]; then
   exit
 fi
 
-if [[ ${1:-} == --registry || ${1:-} == --rust-registry || ${1:-} == --rust-catalog || ${1:-} == --catalog ]]; then
+if [[ ${1:-} == --catalog-http ]]; then
+  (cd .. && cargo build --locked -p yanemedia-server --bins)
+  bins=$(cd .. && realpath "${CARGO_TARGET_DIR:-target}/debug")
+  probe=(-v "$bins/yanemedia-home:/home-server:ro" -v "$bins/yanemedia-public:/public-server:ro")
+fi
+
+if [[ ${1:-} == --catalog-http || ${1:-} == --registry || ${1:-} == --rust-registry || ${1:-} == --rust-catalog || ${1:-} == --catalog ]]; then
   suite=registry
+  if [[ $1 == --catalog-http ]]; then suite=catalog-http; fi
   if [[ $1 == --catalog ]]; then suite=catalog; fi
   if [[ $1 == --rust-catalog ]]; then suite=catalog-read; fi
   output=$(mktemp -d "${TMPDIR:?Set TMPDIR to a private task directory}/$suite.XXXXXXXX")

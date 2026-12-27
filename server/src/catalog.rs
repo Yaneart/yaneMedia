@@ -1,4 +1,5 @@
 //! Published editorial data shared by Home and Public. Publishing stays with NestJS.
+pub(crate) mod http;
 use crate::registry::{self, MediaRoute, MediaType, Registration, RegistryError};
 use futures_util::future::join_all;
 use indexmap::IndexMap;
