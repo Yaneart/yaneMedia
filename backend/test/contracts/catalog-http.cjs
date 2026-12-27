@@ -61,15 +61,53 @@ async function home(db, get) {
 
 async function record(db) {
   const requests = [];
-  async function get(path, status = 200) {
+  async function request(path, status, method = 'GET', extra = {}) {
     const response = await fetch('http://127.0.0.1:3100/api/v1/media/' + path, {
+      method,
+      headers: { Origin: 'http://localhost:5173', ...extra },
       redirect: 'manual',
       signal: AbortSignal.timeout(5000),
     });
-    const json = await response.json();
+    const raw = await response.text();
+    const json = raw ? JSON.parse(raw) : null;
+    const headers = Object.fromEntries(response.headers);
+    for (const key of ['date', 'connection', 'keep-alive', 'x-powered-by']) delete headers[key];
+    if (method === 'OPTIONS') {
+      if (headers.allow) assert.equal(headers.allow, 'GET,HEAD');
+      delete headers.allow;
+      delete headers['content-length'];
+    }
+    if (status === 200 && method === 'GET')
+      assert.equal(
+        headers.etag,
+        '"' + require('node:crypto').createHash('sha256').update(raw).digest('base64url') + '"',
+        path,
+      );
     assert.equal(response.status, status, path + ' ' + JSON.stringify(json).slice(0, 200));
-    requests.push({ path, status, json, contentType: response.headers.get('content-type') });
-    return json.data;
+    requests.push({
+      path,
+      status,
+      json,
+      method,
+      headers,
+      contentType: response.headers.get('content-type'),
+    });
+    return { json, headers };
+  }
+  async function get(path, status = 200) {
+    return (await request(path, status)).json.data;
+  }
+  async function validators(path) {
+    const { headers } = await request(path, 200);
+    await request(path, 200, 'HEAD');
+    for (const tag of [headers.etag, '*, "other"', '"other", W/' + headers.etag])
+      await request(path, 304, 'GET', { 'If-None-Match': tag });
+    await request(path, 304, 'HEAD', { 'If-None-Match': headers.etag });
+    await request(path, 200, 'GET', { 'If-None-Match': '"other"' });
+    await request(path, 204, 'OPTIONS', {
+      'Access-Control-Request-Method': 'GET',
+      'Access-Control-Request-Headers': 'If-None-Match',
+    });
   }
   // The published alias has no registry entry until this summary request.
   const first = await get('catalog/kinopoisk%3A2000002');
@@ -132,6 +170,15 @@ async function record(db) {
     assert.equal(page.offset, Number(offset));
   }
   await get('catalog?type=movie&offset=1e19&limit=1', 500);
+  for (const path of [
+    'catalog?type=movie',
+    'catalog/north',
+    picks,
+    'home',
+    'home/featured',
+    'home/collections',
+  ])
+    await validators(path);
   await home(db, get);
   const after = await registry(db);
   await db.query("update catalog_revisions set status='staging' where status='published'");
@@ -174,8 +221,20 @@ async function main() {
     const nest = await run(mode, mode + '_1', record);
     clock('2026-01-01T12:30:00Z');
     const rust = await run(mode, mode + '_2', record, true);
+    nest.requests.forEach((r, i) => assert.deepEqual(rust.requests[i], r));
     assert.deepEqual(rust, nest);
     console.log(mode, nest.requests.length, 'HTTP responses and registry match');
+    const capture = (rust) => (db) => {
+      clock('2026-01-02T12:00:00Z');
+      return require('./catalog-cache.cjs').cache(db, rust, clock);
+    };
+    const before = await run(mode, mode + '_cache_nest', capture(false));
+    const after = await run(mode, mode + '_cache_rust', capture(true), true);
+    assert.deepEqual(after, before);
+    console.log(
+      mode,
+      'cache limits, retry, failed and successful publication, race and TTL passed',
+    );
   }
 }
 main();

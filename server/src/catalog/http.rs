@@ -1,9 +1,8 @@
+mod cache;
 mod home;
+use cache::data;
 
-use super::{
-    CatalogError, Item, Scope, collections, count_collections, item_matches, register,
-    register_collections,
-};
+use super::{CatalogError, Item, Scope, Snapshot};
 use crate::registry::{self, MediaRoute, MediaType, RegistryError};
 use axum::{
     Router,
@@ -24,6 +23,10 @@ pub(crate) fn router(pool: PgPool) -> Router {
         .route("/api/v1/media/catalog", get(catalog))
         .route("/api/v1/media/catalog/{locator}", get(summary))
         .route("/api/v1/media/collections/editorial-picks", get(picks))
+        .route_layer(axum::middleware::from_fn_with_state(
+            std::sync::Arc::new(std::sync::Mutex::new(cache::Cache::default())),
+            cache::serve,
+        ))
         .with_state(pool)
 }
 
@@ -31,8 +34,11 @@ fn response(status: StatusCode, body: Value) -> Response {
     (status, [(CONTENT_TYPE, crate::JSON)], body.to_string()).into_response()
 }
 
-fn data(body: Value) -> Response {
-    response(StatusCode::OK, json!({"data":body}))
+fn list(mut body: Value) -> Response {
+    for flag in ["partial", "degraded", "stale"] {
+        body[flag] = Value::Bool(false);
+    }
+    data(body)
 }
 
 fn error(status: StatusCode, code: &str, message: &str) -> Response {
@@ -173,23 +179,22 @@ async fn catalog(
     else {
         return Ok(invalid());
     };
-    let scope = Scope::Catalog(Some(&kind));
-    let (rows, total) = match (offset, limit) {
-        (None, None) => (collections(&pool, scope, None).await?, None),
-        (Some(o), Some(l)) => {
-            // PostgreSQL rejects OFFSET outside bigint. In-memory picks still echo it.
-            if o >= i64::MAX as f64 {
-                return Ok(internal_error());
-            }
-            let (rows, count) = tokio::try_join!(
-                collections(&pool, scope, Some((o as i64, l))),
-                count_collections(&pool, scope)
-            )?;
-            (rows, Some(count))
-        }
+    let page = match (offset, limit) {
+        (None, None) => None,
+        (Some(o), Some(l)) if o < i64::MAX as f64 => Some((o as i64, l)),
+        // PostgreSQL rejects OFFSET outside bigint. In-memory picks still echo it.
+        (Some(_), Some(_)) => return Ok(internal_error()),
         _ => return Ok(invalid()),
     };
-    let routes = register_collections(&pool, &rows, total).await?;
+    let scope = Scope::Catalog(Some(&kind));
+    let mut snapshot = Snapshot::open(&pool).await?;
+    let rows = snapshot.collections(scope, page).await?;
+    let total = if page.is_some() {
+        Some(snapshot.count_collections(scope).await?)
+    } else {
+        None
+    };
+    let routes = snapshot.register_collections(&rows, total).await?;
     let mut groups = IndexMap::new();
     let mut items = IndexMap::new();
     for row in &rows {
@@ -213,14 +218,13 @@ async fn catalog(
         .into_iter()
         .map(|(key, item)| card(item, &routes[key]))
         .collect();
-    let mut body =
-        json!({"items":items,"collections":groups,"partial":false,"degraded":false,"stale":false});
+    let mut body = json!({"items":items,"collections":groups});
     if let Some(total) = total {
         body["offset"] = json!(offset);
         body["limit"] = json!(limit);
         body["total"] = json!(total);
     }
-    Ok(data(body))
+    Ok(list(body))
 }
 
 async fn picks(
@@ -232,8 +236,9 @@ async fn picks(
     };
     let offset = q.offset.unwrap_or(0.0);
     let limit = q.limit.unwrap_or(24) as usize;
-    let rows = collections(&pool, Scope::Catalog(None), None).await?;
-    let routes = register_collections(&pool, &rows, None).await?;
+    let mut snapshot = Snapshot::open(&pool).await?;
+    let rows = snapshot.collections(Scope::Catalog(None), None).await?;
+    let routes = snapshot.register_collections(&rows, None).await?;
     let mut types = [IndexMap::new(), IndexMap::new(), IndexMap::new()];
     for row in &rows {
         let index = match row.item.r#type {
@@ -251,8 +256,8 @@ async fn picks(
         .take(limit)
         .map(|(key, item)| card(item, &routes[*key]))
         .collect();
-    Ok(data(
-        json!({"items":items,"total":total,"offset":offset,"limit":limit,"partial":false,"degraded":false,"stale":false}),
+    Ok(list(
+        json!({"items":items,"total":total,"offset":offset,"limit":limit}),
     ))
 }
 
@@ -265,12 +270,14 @@ async fn summary(
         Some(id) => id.aliases.iter().map(String::as_str).collect(),
         None => vec![locator.as_str()],
     };
-    let Some((_, item)) = item_matches(&pool, &aliases).await?.into_iter().next() else {
+    let mut snapshot = Snapshot::open(&pool).await?;
+    let Some((_, item)) = snapshot.item_matches(&aliases).await?.into_iter().next() else {
         return Ok(crate::not_found().await);
     };
     let route = match identity {
         Some(id) => id.route,
-        None => register(&pool, [&item])
+        None => snapshot
+            .register([&item])
             .await?
             .swap_remove(item.media_ref.as_str())
             .ok_or(RegistryError::Unavailable)?,

@@ -1,7 +1,5 @@
-use super::{
-    CatalogError, Query, Scope, card, collections, data, error, invalid, register_collections,
-};
-use crate::catalog::count_items;
+use super::{CatalogError, Query, Scope, Snapshot, card, error, invalid, list};
+
 use axum::{
     extract::{RawQuery, State},
     http::StatusCode,
@@ -41,9 +39,17 @@ struct Group {
 
 type Groups = IndexMap<String, Group>;
 
-async fn load(pool: &PgPool) -> Result<Groups, CatalogError> {
-    let rows = collections(pool, Scope::Home { kids: false }, None).await?;
-    let routes = register_collections(pool, &rows, None).await?;
+async fn load(pool: &PgPool, totals: bool) -> Result<(Groups, usize), CatalogError> {
+    let mut snapshot = Snapshot::open(pool).await?;
+    let rows = snapshot
+        .collections(Scope::Home { kids: false }, None)
+        .await?;
+    let total = if totals {
+        snapshot.count_items().await? as usize
+    } else {
+        0
+    };
+    let routes = snapshot.register_collections(&rows, None).await?;
     let mut groups = Groups::new();
     for row in &rows {
         let group = groups
@@ -56,10 +62,10 @@ async fn load(pool: &PgPool) -> Result<Groups, CatalogError> {
             .items
             .push(card(&row.item, &routes[row.item.media_ref.as_str()]));
     }
-    Ok(groups)
+    Ok((groups, total))
 }
 
-fn now() -> OffsetDateTime {
+pub(super) fn now() -> OffsetDateTime {
     #[cfg(feature = "contract-clock")]
     if let Ok(ms) = std::fs::read_to_string("/fixture/clock") {
         return OffsetDateTime::from_unix_timestamp_nanos(ms.parse::<i128>().unwrap() * 1_000_000)
@@ -68,7 +74,7 @@ fn now() -> OffsetDateTime {
     OffsetDateTime::now_utc()
 }
 
-fn rotate(items: &[Value], at: OffsetDateTime) -> Option<Value> {
+fn rotate(items: &[Value], at: OffsetDateTime) -> Option<(Value, OffsetDateTime)> {
     if items.is_empty() {
         return None;
     }
@@ -90,40 +96,33 @@ fn rotate(items: &[Value], at: OffsetDateTime) -> Option<Value> {
         .find_map(|item| eligible.get(item["mediaRef"].as_str()?))?;
     let next = OffsetDateTime::from_unix_timestamp((hour + 1) * 3600).ok()?;
     let expiry = format!("{}T{:02}:00:00.000Z", next.date(), next.hour());
-    Some(
-        json!({"featured":featured,"featuredExpiresAt":expiry,"partial":false,"degraded":false,"stale":false}),
-    )
+    Some((
+        json!({"featured":featured,"featuredExpiresAt":expiry}),
+        next,
+    ))
 }
 
-async fn page_items(
-    pool: &PgPool,
-    groups: Groups,
-    offset: usize,
-    limit: usize,
-) -> Result<Vec<Value>, CatalogError> {
+fn page_items(full_total: usize, groups: Groups, offset: usize, limit: usize) -> Vec<Value> {
     let mut result = Vec::new();
-    let mut full_total = None;
+
     for (id, group) in groups.into_iter().skip(offset).take(limit) {
         let total = if DEFINITIONS
             .iter()
             .any(|d| d.id == id && d.full_collection_id.is_some())
         {
-            if full_total.is_none() {
-                full_total = Some(count_items(pool).await? as usize);
-            }
-            full_total.unwrap()
+            full_total
         } else {
             group.items.len()
         };
         result.push(json!({"id":id,"title":group.title,"items":group.items,"total":total}));
     }
-    Ok(result)
+    result
 }
 
 async fn with_featured(pool: PgPool, feed: bool) -> Result<Response, CatalogError> {
     let at = now();
-    let mut groups = load(&pool).await?;
-    let Some(mut body) = groups
+    let (mut groups, full_total) = load(&pool, feed).await?;
+    let Some((mut body, expiry)) = groups
         .shift_remove("featured")
         .and_then(|group| rotate(&group.items, at))
     else {
@@ -135,9 +134,11 @@ async fn with_featured(pool: PgPool, feed: bool) -> Result<Response, CatalogErro
     };
     if feed {
         body["continueWatching"] = json!([]);
-        body["collections"] = Value::Array(page_items(&pool, groups, 0, DEFINITIONS.len()).await?);
+        body["collections"] = Value::Array(page_items(full_total, groups, 0, DEFINITIONS.len()));
     }
-    Ok(data(body))
+    let mut response = list(body);
+    response.extensions_mut().insert(expiry);
+    Ok(response)
 }
 
 pub(super) async fn feed(State(pool): State<PgPool>) -> Result<Response, CatalogError> {
@@ -157,11 +158,11 @@ pub(super) async fn page(
     };
     let offset = q.offset.unwrap_or(0.);
     let limit = q.limit.unwrap_or(24) as usize;
-    let mut groups = load(&pool).await?;
+    let (mut groups, full_total) = load(&pool, true).await?;
     groups.shift_remove("featured");
     let total = groups.len();
-    let items = page_items(&pool, groups, offset as usize, limit).await?;
-    Ok(data(
-        json!({"collections":items,"offset":offset,"limit":limit,"total":total,"partial":false,"degraded":false,"stale":false}),
+    let items = page_items(full_total, groups, offset as usize, limit);
+    Ok(list(
+        json!({"collections":items,"offset":offset,"limit":limit,"total":total}),
     ))
 }

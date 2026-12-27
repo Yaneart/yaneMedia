@@ -10,20 +10,23 @@ async fn read(pool: &PgPool, input: &Value) -> Result<Value, CatalogError> {
         Scope::Catalog(input["type"].as_str())
     };
     let page = input["offset"].as_i64().zip(input["limit"].as_i64());
-    let rows = collections(pool, scope, page).await?;
-    let count = count_collections(pool, scope).await?;
-    let total = count_items(pool).await?;
+    let mut snapshot = Snapshot::open(pool).await?;
+    let rows = snapshot.collections(scope, page).await?;
+    let count = snapshot.count_collections(scope).await?;
+    let total = snapshot.count_items().await?;
     let refs: Vec<_> = input["refs"]
         .as_array()
         .unwrap()
         .iter()
         .map(|v| v.as_str().unwrap())
         .collect();
-    let matches = item_matches(pool, &refs).await?;
+    let matches = snapshot.item_matches(&refs).await?;
     let routes = if input["kids"] == true {
-        register(pool, rows.iter().map(|r| &r.item)).await?
+        snapshot.register(rows.iter().map(|r| &r.item)).await?
     } else {
-        register_collections(pool, &rows, page.map(|_| count)).await?
+        snapshot
+            .register_collections(&rows, page.map(|_| count))
+            .await?
     };
     let links = registry::resolve_routes(pool, &refs).await?;
     Ok(json!({

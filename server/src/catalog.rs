@@ -86,70 +86,6 @@ impl<'a> Scope<'a> {
     }
 }
 
-pub async fn collections(
-    pool: &PgPool,
-    scope: Scope<'_>,
-    page: Option<(i64, i64)>,
-) -> sqlx::Result<Vec<CollectionRow>> {
-    let (scope, kind, kids) = scope.filters();
-    let (offset, limit) = page.unzip();
-    sqlx::query(include_str!("catalog/collections.sql"))
-        .bind(scope)
-        .bind(kind)
-        .bind(kids)
-        .bind(limit)
-        .bind(offset)
-        .try_map(|row: PgRow| {
-            Ok(CollectionRow {
-                collection_id: row.try_get("stable_id")?,
-                collection_title: row.try_get("collection_title")?,
-                collection_position: row.try_get("position")?,
-                media_position: row.try_get("media_position")?,
-                item: item(&row)?,
-            })
-        })
-        .fetch_all(pool)
-        .await
-}
-
-// Like Nest, count all untyped Home collections regardless of the kids filter.
-pub async fn count_collections(pool: &PgPool, scope: Scope<'_>) -> sqlx::Result<i32> {
-    let (scope, kind, _) = scope.filters();
-    sqlx::query_scalar(include_str!("catalog/count_collections.sql"))
-        .bind(scope)
-        .bind(kind)
-        .fetch_one(pool)
-        .await
-}
-
-pub async fn count_items(pool: &PgPool) -> sqlx::Result<i32> {
-    sqlx::query_scalar(include_str!("catalog/count_items.sql"))
-        .fetch_one(pool)
-        .await
-}
-
-// Old links still match ready items removed from active collections.
-pub async fn item_matches<'a>(
-    pool: &PgPool,
-    refs: &[&'a str],
-) -> sqlx::Result<Vec<(&'a str, Item)>> {
-    if refs.is_empty() {
-        return Ok(vec![]);
-    }
-    let rows = sqlx::query(include_str!("catalog/matches.sql"))
-        .bind(refs)
-        .fetch_all(pool)
-        .await?;
-    let mut found = HashMap::new();
-    for row in &rows {
-        found.insert(row.try_get::<&str, _>("external_media_ref")?, item(row)?);
-    }
-    Ok(refs
-        .iter()
-        .filter_map(|&key| Some((key, found.get(key)?.clone())))
-        .collect())
-}
-
 // Editorial refs use a stricter grammar than general registry locators.
 fn external_id(key: &str) -> Option<(&'static str, &str)> {
     let (name, value) = key.split_once(':')?;
@@ -165,117 +101,195 @@ fn external_id(key: &str) -> Option<(&'static str, &str)> {
         .then_some((name, value))
 }
 
-pub async fn register_collections<'a>(
-    pool: &PgPool,
-    rows: &'a [CollectionRow],
-    total: Option<i32>,
-) -> Result<IndexMap<&'a str, MediaRoute>, CatalogError> {
-    if total.map_or(rows.is_empty(), |n| n == 0) {
-        return Err(CatalogError::Unpublished);
-    }
-    register(pool, rows.iter().map(|row| &row.item)).await
+// Keep all editorial reads in one PostgreSQL snapshot. Release the connection
+// before any registry operation, which may need its own write transaction.
+struct Snapshot<'p> {
+    pool: &'p PgPool,
+    tx: sqlx::Transaction<'static, sqlx::Postgres>,
 }
 
-pub async fn register<'a>(
-    pool: &PgPool,
-    rows: impl IntoIterator<Item = &'a Item>,
-) -> Result<IndexMap<&'a str, MediaRoute>, CatalogError> {
-    let unique: IndexMap<_, _> = rows
-        .into_iter()
-        .map(|r| (r.media_ref.as_str(), r))
-        .collect();
-    let keys: Vec<_> = unique.keys().copied().collect();
-    if keys.is_empty() {
-        return Ok(IndexMap::new());
+impl<'p> Snapshot<'p> {
+    async fn open(pool: &'p PgPool) -> sqlx::Result<Self> {
+        let tx = pool
+            .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .await?;
+        Ok(Self { pool, tx })
     }
-    let identities = sqlx::query_as::<_, (String, String)>(include_str!("catalog/identities.sql"))
-        .bind(keys)
-        .fetch_all(pool)
-        .await?;
-    let mut grouped = HashMap::<_, IndexMap<&str, String>>::new();
-    for (key, alias) in identities {
-        let invalid = || CatalogError::InvalidIdentity(key.clone());
-        let (name, value) = external_id(&alias).ok_or_else(invalid)?;
-        let ids = grouped.entry(key.clone()).or_default();
-        if ids
-            .insert(name, value.into())
-            .is_some_and(|old| old != value)
-        {
-            return Err(invalid());
-        }
-    }
-    let mut candidates = Vec::new();
-    for (key, row) in unique {
-        let ids = if let Some(ids) = grouped.remove(key) {
-            ids
-        } else {
-            let (name, value) = external_id(key).ok_or(RegistryError::Unavailable)?;
-            IndexMap::from([(name, value.to_owned())])
-        };
-        let aliases: Vec<_> = ids.iter().map(|(name, v)| format!("{name}:{v}")).collect();
-        candidates.push((key, row, ids, aliases));
-    }
-    let aliases: Vec<_> = candidates
-        .iter()
-        .flat_map(|(_, _, _, a)| a.iter().map(String::as_str))
-        .collect();
-    let known = registry::resolve_routes(pool, &aliases).await?;
-    // As in Nest, each unknown work owns its transaction. A conflict in one
-    // registration must not cancel independent writes later in the same batch.
-    // Promise.all reports the first error to finish, not the first in row order.
-    let first_error = std::sync::OnceLock::new();
-    let mut refresh = false;
-    let pending = candidates.iter().map(|(key, row, ids, aliases)| {
-        let existing = known.get(aliases[0].as_str()).filter(|first| {
-            aliases.iter().all(|a| {
-                known
-                    .get(a.as_str())
-                    .is_some_and(|r| r.media_ref == first.media_ref)
+    async fn collections(
+        &mut self,
+        scope: Scope<'_>,
+        page: Option<(i64, i64)>,
+    ) -> sqlx::Result<Vec<CollectionRow>> {
+        let (scope, kind, kids) = scope.filters();
+        let (offset, limit) = page.unzip();
+        sqlx::query(include_str!("catalog/collections.sql"))
+            .bind(scope)
+            .bind(kind)
+            .bind(kids)
+            .bind(limit)
+            .bind(offset)
+            .try_map(|row: PgRow| {
+                Ok(CollectionRow {
+                    collection_id: row.try_get("stable_id")?,
+                    collection_title: row.try_get("collection_title")?,
+                    collection_position: row.try_get("position")?,
+                    media_position: row.try_get("media_position")?,
+                    item: item(&row)?,
+                })
             })
-        });
-        let error = &first_error;
-        refresh |= existing.is_none() && aliases.len() > 1;
-        async move {
-            if let Some(route) = existing {
-                return Some((*key, route.clone()));
+            .fetch_all(&mut *self.tx)
+            .await
+    }
+
+    // Like Nest, count all untyped Home collections regardless of the kids filter.
+    async fn count_collections(&mut self, scope: Scope<'_>) -> sqlx::Result<i32> {
+        let (scope, kind, _) = scope.filters();
+        sqlx::query_scalar(include_str!("catalog/count_collections.sql"))
+            .bind(scope)
+            .bind(kind)
+            .fetch_one(&mut *self.tx)
+            .await
+    }
+
+    async fn count_items(&mut self) -> sqlx::Result<i32> {
+        sqlx::query_scalar(include_str!("catalog/count_items.sql"))
+            .fetch_one(&mut *self.tx)
+            .await
+    }
+
+    // Old links still match ready items removed from active collections.
+    async fn item_matches<'a>(&mut self, refs: &[&'a str]) -> sqlx::Result<Vec<(&'a str, Item)>> {
+        if refs.is_empty() {
+            return Ok(vec![]);
+        }
+        let rows = sqlx::query(include_str!("catalog/matches.sql"))
+            .bind(refs)
+            .fetch_all(&mut *self.tx)
+            .await?;
+        let mut found = HashMap::new();
+        for row in &rows {
+            found.insert(row.try_get::<&str, _>("external_media_ref")?, item(row)?);
+        }
+        Ok(refs
+            .iter()
+            .filter_map(|&key| Some((key, found.get(key)?.clone())))
+            .collect())
+    }
+
+    async fn register_collections(
+        self,
+        rows: &[CollectionRow],
+        total: Option<i32>,
+    ) -> Result<IndexMap<&str, MediaRoute>, CatalogError> {
+        if total.map_or(rows.is_empty(), |n| n == 0) {
+            return Err(CatalogError::Unpublished);
+        }
+        self.register(rows.iter().map(|row| &row.item)).await
+    }
+
+    async fn register<'a>(
+        mut self,
+        rows: impl IntoIterator<Item = &'a Item>,
+    ) -> Result<IndexMap<&'a str, MediaRoute>, CatalogError> {
+        let unique: IndexMap<_, _> = rows
+            .into_iter()
+            .map(|r| (r.media_ref.as_str(), r))
+            .collect();
+        let keys: Vec<_> = unique.keys().copied().collect();
+        if keys.is_empty() {
+            return Ok(IndexMap::new());
+        }
+        let identities =
+            sqlx::query_as::<_, (String, String)>(include_str!("catalog/identities.sql"))
+                .bind(keys)
+                .fetch_all(&mut *self.tx)
+                .await?;
+        self.tx.commit().await?;
+        let pool = self.pool;
+        let mut grouped = HashMap::<_, IndexMap<&str, String>>::new();
+        for (key, alias) in identities {
+            let invalid = || CatalogError::InvalidIdentity(key.clone());
+            let (name, value) = external_id(&alias).ok_or_else(invalid)?;
+            let ids = grouped.entry(key.clone()).or_default();
+            if ids
+                .insert(name, value.into())
+                .is_some_and(|old| old != value)
+            {
+                return Err(invalid());
             }
-            let input = Registration {
-                r#type: row.r#type,
-                ids: ids
-                    .iter()
-                    .map(|(&name, v)| (name.into(), v.as_str().into()))
-                    .collect(),
-                title: row.title.clone(),
-                original_title: row.original_title.clone(),
-                year: row.year,
+        }
+        let mut candidates = Vec::new();
+        for (key, row) in unique {
+            let ids = if let Some(ids) = grouped.remove(key) {
+                ids
+            } else {
+                let (name, value) = external_id(key).ok_or(RegistryError::Unavailable)?;
+                IndexMap::from([(name, value.to_owned())])
             };
-            match registry::resolve_or_merge_verified(pool, &input).await {
-                Ok(identity) => Some((*key, identity.route)),
-                Err(e) => {
-                    let _ = error.set(e);
-                    None
+            let aliases: Vec<_> = ids.iter().map(|(name, v)| format!("{name}:{v}")).collect();
+            candidates.push((key, row, ids, aliases));
+        }
+        let aliases: Vec<_> = candidates
+            .iter()
+            .flat_map(|(_, _, _, a)| a.iter().map(String::as_str))
+            .collect();
+        let known = registry::resolve_routes(pool, &aliases).await?;
+        // As in Nest, each unknown work owns its transaction. A conflict in one
+        // registration must not cancel independent writes later in the same batch.
+        // Promise.all reports the first error to finish, not the first in row order.
+        let first_error = std::sync::OnceLock::new();
+        let mut refresh = false;
+        let pending = candidates.iter().map(|(key, row, ids, aliases)| {
+            let existing = known.get(aliases[0].as_str()).filter(|first| {
+                aliases.iter().all(|a| {
+                    known
+                        .get(a.as_str())
+                        .is_some_and(|r| r.media_ref == first.media_ref)
+                })
+            });
+            let error = &first_error;
+            refresh |= existing.is_none() && aliases.len() > 1;
+            async move {
+                if let Some(route) = existing {
+                    return Some((*key, route.clone()));
+                }
+                let input = Registration {
+                    r#type: row.r#type,
+                    ids: ids
+                        .iter()
+                        .map(|(&name, v)| (name.into(), v.as_str().into()))
+                        .collect(),
+                    title: row.title.clone(),
+                    original_title: row.original_title.clone(),
+                    year: row.year,
+                };
+                match registry::resolve_or_merge_verified(pool, &input).await {
+                    Ok(identity) => Some((*key, identity.route)),
+                    Err(e) => {
+                        let _ = error.set(e);
+                        None
+                    }
+                }
+            }
+        });
+        let entries = join_all(pending).await;
+        if let Some(error) = first_error.into_inner() {
+            return Err(error.into());
+        }
+        let mut routes: IndexMap<_, _> = entries.into_iter().flatten().collect();
+        // A verified merge can redirect even a previously known route on this page.
+        if refresh && routes.len() > 1 {
+            let refs: Vec<_> = routes.values().map(|r| r.media_ref.clone()).collect();
+            let keys: Vec<_> = refs.iter().map(String::as_str).collect();
+            let current = registry::resolve_routes(pool, &keys).await?;
+            for route in routes.values_mut() {
+                if let Some(updated) = current.get(route.media_ref.as_str()) {
+                    *route = updated.clone()
                 }
             }
         }
-    });
-    let entries = join_all(pending).await;
-    if let Some(error) = first_error.into_inner() {
-        return Err(error.into());
+        Ok(routes)
     }
-    let mut routes: IndexMap<_, _> = entries.into_iter().flatten().collect();
-    // A verified merge can redirect even a previously known route on this page.
-    if refresh && routes.len() > 1 {
-        let refs: Vec<_> = routes.values().map(|r| r.media_ref.clone()).collect();
-        let keys: Vec<_> = refs.iter().map(String::as_str).collect();
-        let current = registry::resolve_routes(pool, &keys).await?;
-        for route in routes.values_mut() {
-            if let Some(updated) = current.get(route.media_ref.as_str()) {
-                *route = updated.clone()
-            }
-        }
-    }
-    Ok(routes)
 }
-
 #[cfg(test)]
 mod tests;
