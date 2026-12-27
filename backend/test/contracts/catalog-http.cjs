@@ -3,6 +3,62 @@ const { run, registry } = require('./catalog.cjs');
 const { prepare, connected } = require('./postgres.cjs');
 const { seed } = require('./catalog-fixture.cjs');
 
+function clock(iso) {
+  require('node:fs').writeFileSync('/fixture/clock', String(Date.parse(iso)));
+}
+
+async function home(db, get) {
+  const page = 'home/collections';
+  for (const [time, slug, expires] of [
+    ['12:59:59.999', 'south', '13'],
+    ['13:00:00', 'east', '14'],
+    ['14:00:00', 'south', '15'],
+    ['15:00:00', 'south', '16'],
+    ['23:59:59', 'south', '00'],
+  ]) {
+    clock('2026-01-01T' + time + 'Z');
+    const feed = await get('home');
+    const featured = await get('home/featured');
+    assert.equal(feed.featured.slug, slug);
+    assert.equal(
+      feed.featuredExpiresAt,
+      (expires === '00' ? '2026-01-02' : '2026-01-01') + 'T' + expires + ':00:00.000Z',
+    );
+    assert.deepEqual(feed, {
+      ...featured,
+      continueWatching: [],
+      collections: (await get(page)).collections,
+    });
+    assert.deepEqual(
+      feed.collections.map((c) => [c.id, c.total]),
+      [
+        ['home-editorial-picks', 4],
+        ['edge-of-your-seat', 1],
+      ],
+    );
+    assert.equal(feed.partial || feed.stale || feed.degraded, false);
+  }
+  for (const query of [
+    'limit=1',
+    'offset=1&limit=1',
+    'offset=2',
+    'offset=0&limit=24',
+    'offset=1e19',
+  ])
+    await get(page + '?' + query);
+  for (const query of ['offset=-1', 'limit=0', 'limit=25', 'limit=1&limit=2'])
+    await get(page + '?' + query, 400);
+  await db.query(
+    "update media_catalog_items set backdrop_asset_id=null where title in ('South','East')",
+  );
+  await get('home?empty', 503);
+  await get('home/featured?empty', 503);
+  await db.query("update media_collections set active=false where stable_id='featured'");
+  await get('home?missing', 503);
+  await get('home/featured?missing', 503);
+  await get(page + '?missing');
+}
+
 async function record(db) {
   const requests = [];
   async function get(path, status = 200) {
@@ -76,11 +132,14 @@ async function record(db) {
     assert.equal(page.offset, Number(offset));
   }
   await get('catalog?type=movie&offset=1e19&limit=1', 500);
+  await home(db, get);
   const after = await registry(db);
   await db.query("update catalog_revisions set status='staging' where status='published'");
   await get('catalog?type=movie&offset=0&limit=3', 503);
   await get(picks + '?limit=3', 503);
   await get('catalog/south', 404);
+  for (const path of ['home', 'home/featured', 'home/collections'])
+    await get(path + '?unpublished', 503);
   return { requests, after };
 }
 
@@ -88,6 +147,17 @@ async function main() {
   await prepare();
   await connected('fixture', async (db) => {
     await seed(db);
+    // Slot order: movie, series, anime, movie without a backdrop.
+    await db.query(`
+ delete from media_collection_items where collection_id in (select id from media_collections where stable_id='featured');
+ insert into media_collection_items(revision_id,collection_id,media_ref,position)
+ select revision_id,id,'imdb:tt000000'||n,pos from media_collections
+ cross join unnest(array[2,3,4,1]) with ordinality as slots(n,pos) where stable_id='featured';
+ insert into media_collections(revision_id,stable_id,scope,title,position)
+ select id,'edge-of-your-seat','home','Edge',7 from catalog_revisions where status='published';
+ insert into media_collection_items(revision_id,collection_id,media_ref,position)
+ select revision_id,id,'imdb:tt0000004',1 from media_collections where stable_id='edge-of-your-seat';
+ `);
     await db.query(`
  insert into media_catalog_identities(revision_id,media_ref,external_media_ref,provenance)
  select id,'imdb:tt0000002','kinopoisk:2000002','fixture' from catalog_revisions where status='published';
@@ -100,7 +170,9 @@ async function main() {
  `);
   });
   for (const mode of ['home', 'public']) {
+    clock('2026-01-01T12:30:00Z');
     const nest = await run(mode, mode + '_1', record);
+    clock('2026-01-01T12:30:00Z');
     const rust = await run(mode, mode + '_2', record, true);
     assert.deepEqual(rust, nest);
     console.log(mode, nest.requests.length, 'HTTP responses and registry match');

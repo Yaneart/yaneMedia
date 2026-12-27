@@ -1,3 +1,5 @@
+mod home;
+
 use super::{
     CatalogError, Item, Scope, collections, count_collections, item_matches, register,
     register_collections,
@@ -16,6 +18,9 @@ use sqlx::PgPool;
 
 pub(crate) fn router(pool: PgPool) -> Router {
     Router::new()
+        .route("/api/v1/media/home", get(home::feed))
+        .route("/api/v1/media/home/featured", get(home::featured))
+        .route("/api/v1/media/home/collections", get(home::page))
         .route("/api/v1/media/catalog", get(catalog))
         .route("/api/v1/media/catalog/{locator}", get(summary))
         .route("/api/v1/media/collections/editorial-picks", get(picks))

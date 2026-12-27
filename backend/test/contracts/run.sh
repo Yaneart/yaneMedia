@@ -41,7 +41,7 @@ if [[ ${1:-} == --rust-db ]]; then
 fi
 
 if [[ ${1:-} == --catalog-http ]]; then
-  (cd .. && cargo build --locked -p yanemedia-server --bins)
+  (cd .. && cargo build --locked -p yanemedia-server --bins --features contract-clock)
   bins=$(cd .. && realpath "${CARGO_TARGET_DIR:-target}/debug")
   probe=(-v "$bins/yanemedia-home:/home-server:ro" -v "$bins/yanemedia-public:/public-server:ro")
 fi

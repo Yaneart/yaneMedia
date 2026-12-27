@@ -1,0 +1,167 @@
+use super::{
+    CatalogError, Query, Scope, card, collections, data, error, invalid, register_collections,
+};
+use crate::catalog::count_items;
+use axum::{
+    extract::{RawQuery, State},
+    http::StatusCode,
+    response::Response,
+};
+use indexmap::IndexMap;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use std::sync::LazyLock;
+use time::OffsetDateTime;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Definition {
+    id: String,
+    full_collection_id: Option<String>,
+}
+
+static DEFINITIONS: LazyLock<Vec<Definition>> = LazyLock::new(|| {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Manifest {
+        home_collections: Vec<Definition>,
+    }
+    serde_json::from_str::<Manifest>(include_str!(
+        "../../../../backend/src/media/catalog/editorial-catalog.manifest.json"
+    ))
+    .expect("editorial manifest")
+    .home_collections
+});
+
+struct Group {
+    title: String,
+    items: Vec<Value>,
+}
+
+type Groups = IndexMap<String, Group>;
+
+async fn load(pool: &PgPool) -> Result<Groups, CatalogError> {
+    let rows = collections(pool, Scope::Home { kids: false }, None).await?;
+    let routes = register_collections(pool, &rows, None).await?;
+    let mut groups = Groups::new();
+    for row in &rows {
+        let group = groups
+            .entry(row.collection_id.clone())
+            .or_insert_with(|| Group {
+                title: row.collection_title.clone(),
+                items: Vec::new(),
+            });
+        group
+            .items
+            .push(card(&row.item, &routes[row.item.media_ref.as_str()]));
+    }
+    Ok(groups)
+}
+
+fn now() -> OffsetDateTime {
+    #[cfg(feature = "contract-clock")]
+    if let Ok(ms) = std::fs::read_to_string("/fixture/clock") {
+        return OffsetDateTime::from_unix_timestamp_nanos(ms.parse::<i128>().unwrap() * 1_000_000)
+            .unwrap();
+    }
+    OffsetDateTime::now_utc()
+}
+
+fn rotate(items: &[Value], at: OffsetDateTime) -> Option<Value> {
+    if items.is_empty() {
+        return None;
+    }
+    let hour = at.unix_timestamp().div_euclid(3600);
+    let slot = hour.rem_euclid(items.len() as i64) as usize;
+    // Different aliases can resolve to the same work. Nest starts at its first occurrence.
+    let start = items
+        .iter()
+        .position(|item| item["mediaRef"] == items[slot]["mediaRef"])?;
+    let mut eligible = IndexMap::new();
+    for item in items {
+        if item["type"] != "anime" && item.get("backdrop").is_some() {
+            eligible.entry(item["mediaRef"].as_str()?).or_insert(item);
+        }
+    }
+    let featured = items[start..]
+        .iter()
+        .chain(&items[..start])
+        .find_map(|item| eligible.get(item["mediaRef"].as_str()?))?;
+    let next = OffsetDateTime::from_unix_timestamp((hour + 1) * 3600).ok()?;
+    let expiry = format!("{}T{:02}:00:00.000Z", next.date(), next.hour());
+    Some(
+        json!({"featured":featured,"featuredExpiresAt":expiry,"partial":false,"degraded":false,"stale":false}),
+    )
+}
+
+async fn page_items(
+    pool: &PgPool,
+    groups: Groups,
+    offset: usize,
+    limit: usize,
+) -> Result<Vec<Value>, CatalogError> {
+    let mut result = Vec::new();
+    let mut full_total = None;
+    for (id, group) in groups.into_iter().skip(offset).take(limit) {
+        let total = if DEFINITIONS
+            .iter()
+            .any(|d| d.id == id && d.full_collection_id.is_some())
+        {
+            if full_total.is_none() {
+                full_total = Some(count_items(pool).await? as usize);
+            }
+            full_total.unwrap()
+        } else {
+            group.items.len()
+        };
+        result.push(json!({"id":id,"title":group.title,"items":group.items,"total":total}));
+    }
+    Ok(result)
+}
+
+async fn with_featured(pool: PgPool, feed: bool) -> Result<Response, CatalogError> {
+    let at = now();
+    let mut groups = load(&pool).await?;
+    let Some(mut body) = groups
+        .shift_remove("featured")
+        .and_then(|group| rotate(&group.items, at))
+    else {
+        return Ok(error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "UPSTREAM_UNAVAILABLE",
+            "Home feed is temporarily unavailable",
+        ));
+    };
+    if feed {
+        body["continueWatching"] = json!([]);
+        body["collections"] = Value::Array(page_items(&pool, groups, 0, DEFINITIONS.len()).await?);
+    }
+    Ok(data(body))
+}
+
+pub(super) async fn feed(State(pool): State<PgPool>) -> Result<Response, CatalogError> {
+    with_featured(pool, true).await
+}
+
+pub(super) async fn featured(State(pool): State<PgPool>) -> Result<Response, CatalogError> {
+    with_featured(pool, false).await
+}
+
+pub(super) async fn page(
+    State(pool): State<PgPool>,
+    RawQuery(raw): RawQuery,
+) -> Result<Response, CatalogError> {
+    let Some(q) = Query::parse(raw, false) else {
+        return Ok(invalid());
+    };
+    let offset = q.offset.unwrap_or(0.);
+    let limit = q.limit.unwrap_or(24) as usize;
+    let mut groups = load(&pool).await?;
+    groups.shift_remove("featured");
+    let total = groups.len();
+    let items = page_items(&pool, groups, offset as usize, limit).await?;
+    Ok(data(
+        json!({"collections":items,"offset":offset,"limit":limit,"total":total,"partial":false,"degraded":false,"stale":false}),
+    ))
+}

@@ -47,7 +47,9 @@ disable(
 );
 if (mode === 'public') disable(require(src + 'rooms/rooms.service').RoomsService, 'onModuleInit');
 if (catalog) {
-  Date.now = () => Date.parse('2026-01-01T12:30:00Z');
+  Date.now = existsSync('/fixture/clock')
+    ? () => Number(require('node:fs').readFileSync('/fixture/clock', 'utf8'))
+    : () => Date.parse('2026-01-01T12:30:00Z');
   const { Client } = require('pg');
   const { appendFileSync } = require('node:fs');
   const query = Client.prototype.query;
