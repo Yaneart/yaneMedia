@@ -48,6 +48,29 @@ pub(crate) fn external(bytes: &[u8], width: i32) -> io::Result<Vec<u8>> {
     )
 }
 pub(crate) fn pixels(bytes: &[u8]) -> io::Result<i64> {
+    let (w, h) = dimensions(bytes)?;
+    Ok(i64::from(w) * i64::from(h))
+}
+
+pub(crate) fn normalize(bytes: &[u8], width: i32, height: i32) -> io::Result<(Vec<u8>, i32, i32)> {
+    if pixels(bytes)? > 268402689 {
+        return Err(io::Error::other("image too large"));
+    }
+    let data = convert(
+        &Variant {
+            width,
+            height,
+            suffix: String::new(),
+            encoding: c".webp[Q=82,effort=4,smart-subsample=true,keep=none]",
+        },
+        bytes,
+        true,
+    )?;
+    let (w, h) = dimensions(&data)?;
+    Ok((data, w, h))
+}
+
+fn dimensions(bytes: &[u8]) -> io::Result<(i32, i32)> {
     let lib = library()?;
     // SAFETY: inspect the header while the borrowed buffer is alive, then release the image.
     unsafe {
@@ -76,7 +99,7 @@ pub(crate) fn pixels(bytes: &[u8]) -> io::Result<i64> {
                 .map_err(io::Error::other)?();
             return Err(io::Error::other("invalid image"));
         }
-        let count = i64::from(width(image)) * i64::from(height(image));
+        let count = (width(image), height(image));
         unref(image);
         Ok(count)
     }

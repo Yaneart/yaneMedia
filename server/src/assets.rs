@@ -9,7 +9,7 @@ use axum::{
 use rustix::fs::{Mode, OFlags, openat};
 use std::{fs::File, io, sync::Arc};
 use tokio_util::io::ReaderStream;
-pub(crate) use variants::vips::{external, pixels};
+pub(crate) use variants::vips::{external, normalize, pixels};
 
 #[derive(serde::Deserialize)]
 pub struct AssetPath {

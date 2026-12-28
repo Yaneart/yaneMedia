@@ -551,3 +551,71 @@ impl Network {
         Err(Down)
     }
 }
+
+impl Network {
+    // The CLI owns the retry budget. Do not share the HTTP artwork cache or its cooldown.
+    pub(super) async fn catalog_asset(
+        &self,
+        url: Url,
+    ) -> std::result::Result<(Vec<u8>, String), (&'static str, Option<Duration>)> {
+        let mut req = Request {
+            url,
+            headers: HeaderMap::new(),
+            body: None,
+            streaming: false,
+            redirects: 3,
+            limit: artwork::MAX,
+            optional: false,
+        };
+        let retry = ("download failed", Some(Duration::ZERO));
+        for _ in 0..=req.redirects {
+            if !dto::allowed(&req.url) {
+                return Err(("invalid artwork destination", None));
+            }
+            let mut pending = self.route(&req, true).await.map_err(|_| retry)?;
+            let response = &mut pending.response;
+            let headers = response.headers();
+            match response.status().as_u16() {
+                301 | 302 | 303 | 307 | 308 => {
+                    req.url = headers
+                        .get(LOCATION)
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|s| req.url.join(s).ok())
+                        .ok_or(("invalid redirect", None))?;
+                }
+                200 => {
+                    let mime = headers
+                        .get(CONTENT_TYPE)
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or_default()
+                        .split(';')
+                        .next()
+                        .unwrap()
+                        .trim()
+                        .to_ascii_lowercase();
+                    let bytes = bounded(response, req.limit).await.map_err(|code| {
+                        if code == ProviderResponseTooLarge {
+                            ("image too large", None)
+                        } else {
+                            retry
+                        }
+                    })?;
+                    return Ok((bytes, mime));
+                }
+                408 | 429 | 500.. => {
+                    let wait = headers
+                        .get(RETRY_AFTER)
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(retry_after)
+                        .unwrap_or_default();
+                    return Err((
+                        "provider unavailable",
+                        Some(wait.min(Duration::from_secs(120))),
+                    ));
+                }
+                _ => return Err(("unexpected artwork status", None)),
+            }
+        }
+        Err(("too many redirects", None))
+    }
+}

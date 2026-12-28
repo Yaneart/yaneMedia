@@ -11,6 +11,7 @@ mod releases;
 mod seasons;
 mod seo;
 mod summaries;
+pub(crate) mod sync;
 #[cfg(test)]
 mod tests;
 
@@ -299,30 +300,8 @@ struct Lookup {
 }
 
 impl App {
-    async fn register(
-        &self,
-        m: &Metadata,
-        mut ids: ExternalIds,
-    ) -> Result<MediaRoute, RegistryError> {
-        let item = &m.item;
-        ids.extend(item.ids.clone());
-        if item.r#type == MediaType::Anime && m.fields.anime_kind.as_deref() != Some("movie") {
-            anime_ids(&mut ids)
-        }
-        let input = registry::Registration {
-            r#type: match item.r#type {
-                MediaType::Movie => registry::MediaType::Movie,
-                MediaType::Series => registry::MediaType::Series,
-                MediaType::Anime => registry::MediaType::Anime,
-            },
-            ids: serde_json::from_value(json!(ids)).unwrap(),
-            title: item.title.clone(),
-            original_title: item.original_title.clone(),
-            year: item.year.map(i32::from),
-        };
-        Ok(registry::resolve_or_merge_verified(&self.pool, &input)
-            .await?
-            .route)
+    async fn register(&self, m: &Metadata, ids: ExternalIds) -> Result<MediaRoute, RegistryError> {
+        register_metadata(&self.pool, m, ids).await
     }
 
     async fn lookup(&self, locator: &str) -> Result<Option<Lookup>, Problem> {
@@ -444,4 +423,30 @@ impl App {
         }
         Ok(Some((value, degraded, reply.stale)))
     }
+}
+
+async fn register_metadata(
+    pool: &PgPool,
+    m: &Metadata,
+    mut ids: ExternalIds,
+) -> Result<MediaRoute, RegistryError> {
+    let item = &m.item;
+    ids.extend(item.ids.clone());
+    if item.r#type == MediaType::Anime && m.fields.anime_kind.as_deref() != Some("movie") {
+        anime_ids(&mut ids)
+    }
+    let input = registry::Registration {
+        r#type: match item.r#type {
+            MediaType::Movie => registry::MediaType::Movie,
+            MediaType::Series => registry::MediaType::Series,
+            MediaType::Anime => registry::MediaType::Anime,
+        },
+        ids: serde_json::from_value(json!(ids)).unwrap(),
+        title: item.title.clone(),
+        original_title: item.original_title.clone(),
+        year: item.year.map(i32::from),
+    };
+    Ok(registry::resolve_or_merge_verified(pool, &input)
+        .await?
+        .route)
 }

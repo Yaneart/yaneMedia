@@ -60,6 +60,17 @@ impl App {
         Some(json!({"url":src}))
     }
     pub(super) fn summary(&self, m: &Metadata, route: &MediaRoute) -> Value {
+        let mut card = Self::card(m, route);
+        if let Some(poster) = self.image(m.fields.poster.as_deref()) {
+            card["poster"] = poster;
+        }
+        if let Some(backdrop) = self.image(m.fields.backdrop.as_deref()) {
+            card["backdrop"] = backdrop;
+        }
+        card
+    }
+
+    pub(super) fn card(m: &Metadata, route: &MediaRoute) -> Value {
         let i = &m.item;
         let f = &m.fields;
         let rating = f
@@ -87,8 +98,7 @@ impl App {
             "mediaRef": route.media_ref, "slug": route.slug, "type": i.r#type,
             "title": i.title, "originalTitle": i.original_title, "year": i.year,
             "shortDescription": f.short_description.as_ref().or(f.description.as_ref()),
-            "genres": genres, "rating": rating,
-            "poster": self.image(f.poster.as_deref()), "backdrop": self.image(f.backdrop.as_deref())
+            "genres": genres, "rating": rating
         }))
     }
 
