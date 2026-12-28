@@ -6,6 +6,7 @@ const { answer } = require('./external-fetch.cjs');
 const { run } = require('./catalog.cjs');
 const { prepare, connected } = require('./postgres.cjs');
 const { seed } = require('./catalog-fixture.cjs');
+const stream = process.argv[2] === '--stream' ? require('./stream.cjs') : null;
 async function main() {
   await prepare();
   await connected('fixture', async (db) => {
@@ -51,6 +52,7 @@ async function main() {
     const url = new URL(req.url, 'https://' + req.headers.host);
     let body = '';
     for await (const chunk of req) body += chunk;
+    if (stream && (await stream.hold(url, res))) return;
     const r = answer(url, body ? JSON.parse(body) : undefined);
     fs.appendFileSync(
       '/fixture/calls',
@@ -65,14 +67,17 @@ async function main() {
   });
   server.listen(process.env.MEDIA_EGRESS_SOCKET);
   await once(server, 'listening');
+  const proxy = await stream?.proxy();
+  const capture = stream?.record ?? record;
   try {
     for (const mode of ['home', 'public']) {
-      const nest = await run(mode, mode + '_1', () => record(mode + '-nest'));
-      const rust = await run(mode, mode + '_2', () => record(mode + '-rust'), true);
+      const nest = await run(mode, mode + '_1', () => capture(mode + '-nest'));
+      const rust = await run(mode, mode + '_2', () => capture(mode + '-rust'), true);
       assert.deepEqual(rust, nest);
-      console.log(mode, rust.length, 'availability responses match');
+      console.log(mode, rust.length, stream ? 'SSE' : '', 'availability responses match');
     }
   } finally {
+    proxy?.kill();
     server.close();
   }
 }

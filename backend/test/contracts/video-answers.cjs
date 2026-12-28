@@ -50,7 +50,7 @@ module.exports = (host, path, params) => {
   }
   if (host === 'apicollaps.cc') {
     if (['down', 'partial'].includes(phase)) return new Response(null, { status: 503 });
-    if (phase === 'denied') return new Response(null, { status: 401 });
+    if (phase === 'denied' || phase === 'progress') return new Response(null, { status: 401 });
     if (params.get('imdb_id') === '0000003')
       return Response.json({
         results: [
@@ -77,7 +77,13 @@ module.exports = (host, path, params) => {
     if (phase === 'down') return new Response(null, { status: 503 });
     return Response.json(
       path.endsWith('/playlist')
-        ? { isSerial: false, items: [{ vkId: '55', voiceStudio: 'Studio', voiceType: 'Дубляж' }] }
+        ? {
+            isSerial: false,
+            items: [
+              { vkId: '55', voiceStudio: 'Studio', voiceType: 'Дубляж' },
+              ...(phase === 'progress' ? [{ vkId: '56', voiceStudio: 'Other' }] : []),
+            ],
+          }
         : {
             sources: {
               mpegHighUrl: 'https://cdn.test/a.mp4',

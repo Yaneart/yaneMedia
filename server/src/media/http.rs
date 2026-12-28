@@ -53,10 +53,15 @@ pub(crate) fn router(
             "/api/v1/media/{locator}/availability",
             get(availability::get),
         )
+        .route(
+            "/api/v1/media/{locator}/availability/stream",
+            get(availability::stream),
+        )
         .route("/api/v1/media/summaries/resolve", post(resolve))
         .route_layer(axum::middleware::map_response(async |mut r: Response| {
             r.headers_mut()
-                .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+                .entry(CACHE_CONTROL)
+                .or_insert(HeaderValue::from_static("no-store"));
             r
         }))
         .route("/api/v1/media/artwork/external", get(artwork::serve))

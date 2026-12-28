@@ -254,9 +254,12 @@ async function fetchFixture(input, init = {}) {
       ),
     );
   }
-  if (url.hostname === 'plapi.cdnvideohub.com' && fs.existsSync('/fixture/hold')) {
+  const gate = process.env.STREAM_FIXTURE
+    ? require('./stream-gate.cjs')(url)
+    : url.hostname === 'plapi.cdnvideohub.com' && '/fixture/hold';
+  if (gate && fs.existsSync(gate)) {
     log({ status: 'waiting' });
-    while (fs.existsSync('/fixture/hold')) await sleep(5, undefined, { signal: init.signal });
+    while (fs.existsSync(gate)) await sleep(5, undefined, { signal: init.signal });
   }
   const response = answer(
     url,

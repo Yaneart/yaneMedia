@@ -10,7 +10,9 @@ use media_engine::{ReleaseEpisode, StreamQuery};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 mod anime;
 mod sources;
+mod stream;
 pub(super) use sources::Cache;
+pub(super) use stream::stream;
 
 const FIELDS: [&str; 3] = ["seasonNumber", "episodeNumber", "absoluteEpisodeNumber"];
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -160,6 +162,17 @@ pub(super) async fn get(
     headers: HeaderMap,
 ) -> Result<Response, Problem> {
     let episode = Episode::parse(raw.as_deref().unwrap_or_default())?;
+    let data = resolve(&app, &key, episode, &headers, None).await?;
+    Ok(response(StatusCode::OK, json!({"data":data})))
+}
+
+async fn resolve(
+    app: &App,
+    key: &str,
+    episode: Episode,
+    headers: &HeaderMap,
+    progress: Option<&tokio::sync::mpsc::Sender<stream::Frame>>,
+) -> Result<Value, Problem> {
     let agent = headers
         .get(USER_AGENT)
         .and_then(|s| s.to_str().ok())
@@ -169,11 +182,38 @@ pub(super) async fn get(
         titles,
         combined,
         cache_key,
-    } = app.selection(&key, episode).await?;
+    } = app.selection(key, episode).await?;
     let engine = &app.service.engine;
     // Retry with the original anchors, never with cinema IDs added by playback.
     let original = query.anime_release_episode.as_ref().map(|_| json!(query));
-    let result = engine.availability(query, agent, Some(&titles)).await;
+    let result = if let Some(tx) = progress {
+        let mut complete = None;
+        let mut overflow = false;
+        let result = engine
+            .progressively(query, agent, Some(&titles), |mut frame| {
+                let v = frame["availability"].take();
+                if frame["state"] == "complete" {
+                    complete = Some(v);
+                } else {
+                    let data = if v.is_null() {
+                        Value::Null
+                    } else {
+                        sources::map(&v, episode, OffsetDateTime::now_utc())
+                    };
+                    overflow |= tx.try_send(Ok(stream::snapshot("pending", data))).is_err();
+                }
+            })
+            .await;
+        if overflow {
+            return Err(Problem::Internal);
+        }
+        match result {
+            Ok(()) => Ok(complete.ok_or(Problem::Internal)?),
+            Err(e) => Err(e),
+        }
+    } else {
+        engine.availability(query, agent, Some(&titles)).await
+    };
     let data = match result {
         Ok(mut v) => {
             if let Some(original) = original {
@@ -196,7 +236,7 @@ pub(super) async fn get(
             .ok_or(PROVIDERS)?,
         Err(e) => return Err(e.into()),
     };
-    Ok(response(StatusCode::OK, json!({"data":data})))
+    Ok(data)
 }
 fn rows(v: &Value) -> &[Value] {
     v.as_array().map_or(&[], Vec::as_slice)

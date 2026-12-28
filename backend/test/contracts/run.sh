@@ -40,19 +40,32 @@ if [[ ${1:-} == --rust-db ]]; then
   exit
 fi
 
-if [[ ${1:-} == --availability || ${1:-} == --pages || ${1:-} == --feeds || ${1:-} == --metadata || ${1:-} == --variants || ${1:-} == --catalog-http ]]; then
+if [[ ${1:-} == --stream || ${1:-} == --availability || ${1:-} == --pages || ${1:-} == --feeds || ${1:-} == --metadata || ${1:-} == --variants || ${1:-} == --catalog-http ]]; then
   feature=contract-clock
   if [[ $1 == --pages || $1 == --feeds ]]; then feature=contract-clock,contract-metadata; fi
-  if [[ $1 == --availability || $1 == --metadata ]]; then feature=contract-metadata; fi
+  if [[ $1 == --stream || $1 == --availability || $1 == --metadata ]]; then feature=contract-metadata; fi
   (cd .. && cargo build --locked -p yanemedia-server --bins --features "$feature")
   bins=$(cd .. && realpath "${CARGO_TARGET_DIR:-target}/debug")
   probe=(-v "$bins/yanemedia-home:/home-server:ro" -v "$bins/yanemedia-public:/public-server:ro")
 fi
 
-if [[ ${1:-} == --availability || ${1:-} == --pages || ${1:-} == --feeds || ${1:-} == --metadata || ${1:-} == --variants || ${1:-} == --catalog-http || ${1:-} == --registry || ${1:-} == --rust-registry || ${1:-} == --rust-catalog || ${1:-} == --catalog || ${1:-} == --external ]]; then
+if [[ ${1:-} == --stream || ${1:-} == --availability || ${1:-} == --pages || ${1:-} == --feeds || ${1:-} == --metadata || ${1:-} == --variants || ${1:-} == --catalog-http || ${1:-} == --registry || ${1:-} == --rust-registry || ${1:-} == --rust-catalog || ${1:-} == --catalog || ${1:-} == --external ]]; then
   suite=registry
   if [[ $1 == --pages ]]; then suite=pages; probe+=(-v "$PWD/../frontend/index.html:/template.html:ro"); fi
-  if [[ $1 == --availability ]]; then suite=availability; fi
+  if [[ $1 == --availability || $1 == --stream ]]; then suite=availability; fi
+  if [[ $1 == --stream ]]; then
+    client=$(mktemp -d "${TMPDIR:?}/stream.XXXXXXXX")
+    bun build ../frontend/src/entities/media-source/api/streamMediaAvailability.ts \
+      --target=node --format=cjs --define 'import.meta.env.VITE_API_BASE_URL="http://127.0.0.1:18180/api/v1"' \
+      --outfile="$client/web.cjs"
+    if [[ -z ${CADDY_BIN:-} ]]; then
+      source_id=$(docker create "${CADDY_IMAGE:-caddy:2.11.9}")
+      docker cp "$source_id:/usr/bin/caddy" "$client/caddy"
+      docker rm "$source_id" >/dev/null
+      CADDY_BIN="$client/caddy"
+    fi
+    probe+=(-v "$CADDY_BIN:/usr/local/bin/caddy:ro" -v "$client/web.cjs:/web.cjs:ro" --tmpfs /bridge)
+  fi
   if [[ $1 == --metadata ]]; then suite=metadata; fi
   if [[ $1 == --feeds ]]; then suite=feeds; fi
   if [[ $1 == --external ]]; then suite=external; fi
