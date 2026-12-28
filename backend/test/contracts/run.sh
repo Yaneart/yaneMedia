@@ -50,8 +50,21 @@ if [[ ${1:-} == --media-switch || ${1:-} == --sync || ${1:-} == --stream || ${1:
   probe=(-v "$bins/yanemedia-home:/home-server:ro" -v "$bins/yanemedia-public:/public-server:ro")
 fi
 
-if [[ ${1:-} == --media-switch || ${1:-} == --sync || ${1:-} == --stream || ${1:-} == --availability || ${1:-} == --pages || ${1:-} == --feeds || ${1:-} == --metadata || ${1:-} == --variants || ${1:-} == --catalog-http || ${1:-} == --registry || ${1:-} == --rust-registry || ${1:-} == --rust-catalog || ${1:-} == --catalog || ${1:-} == --external ]]; then
+if [[ ${1:-} == --access || ${1:-} == --media-switch || ${1:-} == --sync || ${1:-} == --stream || ${1:-} == --availability || ${1:-} == --pages || ${1:-} == --feeds || ${1:-} == --metadata || ${1:-} == --variants || ${1:-} == --catalog-http || ${1:-} == --registry || ${1:-} == --rust-registry || ${1:-} == --rust-catalog || ${1:-} == --catalog || ${1:-} == --external ]]; then
   suite=registry
+  if [[ $1 == --access ]]; then
+    suite=access
+    client=$(mktemp -d "${TMPDIR:?}/web.XXXXXXXX")
+    cat >"$client/client.ts" <<EOF
+export * from "$PWD/../frontend/src/entities/auth/api/authApi";
+export {getPrivateProfile, updateProfile, getProfileSettings, updateProfileSettings} from "$PWD/../frontend/src/entities/profile/api/profileApi";
+export * from "$PWD/../frontend/src/features/kids-lock/kidsPin";
+export {apiRequest} from "$PWD/../frontend/src/shared/api/apiClient";
+EOF
+    bun build "$client/client.ts" --target=node --format=cjs \
+      --define 'import.meta.env.VITE_API_BASE_URL="http://127.0.0.1:3100/api/v1"' --outfile="$client/web.cjs"
+    probe+=(-v "$client/web.cjs:/web.cjs:ro")
+  fi
   if [[ $1 == --media-switch || $1 == --sync ]]; then suite=sync; probe+=(-v "$bins/catalog-sync:/catalog-sync:ro" -v "$bins/catalog-cleanup:/catalog-cleanup:ro"); fi
   if [[ $1 == --media-switch ]]; then
     probe+=(-v "$PWD/../frontend/index.html:/template.html:ro" -v "$PWD/../frontend/index.html:/srv/index.html:ro"

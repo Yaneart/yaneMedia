@@ -6,8 +6,9 @@ assert.equal(process.env.NODE_ENV, 'test');
 const registry = process.argv[3] === '--registry';
 const catalog = process.argv[3] === '--catalog';
 const external = catalog && process.env.EXTERNAL_FIXTURE === '1';
-const database = catalog ? process.argv[4] : registry ? 'from_rust' : 'pilot';
-if (catalog) assert.match(database, /^(home|public)_([12]|cache_nest|15173|18180)$/);
+const access = process.argv[3] === '--access';
+const database = catalog || access ? process.argv[4] : registry ? 'from_rust' : 'pilot';
+if (catalog || access) assert.match(database, /^(home|public)_([12]|cache_nest|15173|18180)$/);
 assert.equal(process.env.DATABASE_URL, 'postgresql://pilot:pilot@127.0.0.1:5432/' + database);
 assert.equal(process.env.MEDIA_ASSETS_ROOT, '/fixture/media');
 assert.equal(process.env.TORRENT_STREAMING_ENABLED, 'false');
@@ -24,6 +25,7 @@ const src = '../../src/';
 if (process.env.YANEMEDIA_RELEASE_WARMUP !== '1')
   disable(require(src + 'media/releases/releases.service').ReleasesService, 'startWarmup');
 if (process.argv[3] === '--switch') require('./switch-fixture.cjs');
+else if (access) require('./access-fixture.cjs');
 else disable(require(src + 'friends/friends.socket').FriendsSocket, 'onModuleInit');
 disable(
   require(src + 'profile/profile-asset-cleanup.service').ProfileAssetCleanupService,
@@ -47,7 +49,8 @@ disable(
   require(src + 'telegram-bot/telegram-bot-delivery').TelegramBotDelivery,
   'onApplicationBootstrap',
 );
-if (mode === 'public') disable(require(src + 'rooms/rooms.service').RoomsService, 'onModuleInit');
+if (!access && mode === 'public')
+  disable(require(src + 'rooms/rooms.service').RoomsService, 'onModuleInit');
 if (external) require('./external-fetch.cjs').install();
 else if (catalog) {
   Date.now = existsSync('/fixture/clock')

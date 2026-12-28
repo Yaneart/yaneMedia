@@ -1,0 +1,22 @@
+// Loaded only by the isolated Nest child. Keep message rendering and OAuth flow.
+require('nodemailer').createTransport = () => ({
+  async sendMail({ to, subject, text }) {
+    process.send({ to, subject, text });
+  },
+});
+const { TelegramLoginService } = require('../../src/auth/telegram-login.service');
+TelegramLoginService.prototype.exchange = async function (code, verifier) {
+  if (code !== 'fixture' || !verifier) throw Error();
+  return { subject: '12345678', displayName: 'Telegram' };
+};
+
+const { FriendsSocket } = require('../../src/friends/friends.socket');
+const init = FriendsSocket.prototype.onModuleInit;
+FriendsSocket.prototype.onModuleInit = function () {
+  init.call(this);
+  // Drive the real heartbeat manually so a timer cannot race the pending pong.
+  clearInterval(this.timer);
+  this.auth.loggedOut.on('session', (hash) => process.send({ hash }));
+  this.voice.on('disconnect', () => process.send({ disconnect: true }));
+  process.on('message', () => this.heartbeat());
+};

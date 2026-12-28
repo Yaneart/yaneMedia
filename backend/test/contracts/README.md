@@ -921,3 +921,125 @@ listen, у Axum нужен `YANEMEDIA_RELEASE_WARMUP=1`. Маршруты media,
 в паузе вернёт 502. Сверьте опубликованную редакцию, старые URL и отчёт
 очистки перед возобновлением записи. Рабочая миграция, TLS, бесшовный reload,
 живые поставщики и репетиция восстановления остаются отдельными проверками.
+
+## Аккаунты и доступ B05-01
+
+Из корня с Bun, зависимостями Web, образом source из начала инструкции и
+`TMPDIR`, указывающим на закрытый каталог задачи, выполните
+
+```bash
+./backend/test/contracts/run.sh --access
+```
+
+[Стенд](access.cjs) применяет Drizzle к одноразовой PostgreSQL и создаёт из
+одного шаблона две БД на режим. На каждой запускает отдельный NestJS, включая
+FriendsSocket и в Public RoomsService. Сеть ограничена loopback. [Фикстура](access-fixture.cjs)
+перехватывает отправку Nodemailer после подготовки письма и подставляет ответ
+Telegram на обмен кода. Проверку подписи и claims отдельно выполняет
+[тест Telegram](../auth/telegram-login.service.spec.ts). Реальные SMTP, OAuth,
+TLS, прокси и смена владельца в этот прогон не входят.
+
+[История запросов](access-history.cjs) запускает в Node собранные без правок
+[authApi](../../../frontend/src/entities/auth/api/authApi.ts),
+[profileApi](../../../frontend/src/entities/profile/api/profileApi.ts) и
+[kidsPin](../../../frontend/src/features/kids-lock/kidsPin.ts).
+Стенд имитирует Origin, отдельные cookie устройств A, B, Telegram и гостя.
+Для проверки handle без потребителя Web и смежной операции бана используется
+[apiRequest](../../../frontend/src/shared/api/apiClient.ts). Callback проходит
+как переход браузера с проверкой 303, Location и no-referrer. Это проверка
+клиентского кода, без браузерной политики cookie и UI.
+
+После каждого запроса сравниваются статус, тело с нормализованными датами
+и идентификатором Telegram, политика кеша, лимит, изменения cookie и проекция
+БД. Для 4xx и ошибочного callback дополнительно сравниваются полные строки
+users, sessions, email_verification_tokens, password_reset_tokens и
+torrent_sessions до и после, отсутствие новых писем и сигналов выхода.
+Отдельно проверяются адресат, путь ссылки с токеном во фрагменте, соответствие
+хешу в БД и одноразовость. В `access.*/{home,public}.json` остаётся история
+с синтетическими адресами, без значений cookie, кодов, токенов, паролей и
+хешей. Две копии должны совпасть. Тот же компаратор должен отклонить подмену
+статуса, тела, БД, изменения cookie и сигнала выхода по отдельности.
+
+### Доступ и фактические лимиты
+
+Все 13 маршрутов auth и 9 личного профиля обслуживает NestJS в обоих режимах.
+База — `/api/v1`. [SessionGuard](../../src/auth/guards/session.guard.ts)
+ищет SHA-256 от yanemedia_session в sessions. Нужна неистёкшая сессия
+подтверждённого email или Telegram без действующего бана. Чтение может удалить
+истёкшую запись. Cookie имеет Path=/, HttpOnly, SameSite=Lax, обычно 30 дней.
+Secure включается в production. У Telegram отдельная cookie на 10 минут,
+в production с префиксом __Host-. Стенд проверяет атрибуты режима test.
+Ответы имеют no-store, успешный GET kids-pin добавляет private.
+
+| Операция | Доступ и ограничение на IP для каждого обработчика |
+| --- | --- |
+| POST /auth/register, login, verify-email, reset-password | Гость, 5/мин |
+| POST /auth/resend-verification, request-password-reset | Гость, 3/мин |
+| POST /auth/email/add, email/confirm | Сессия, 3 и 5/мин соответственно |
+| GET /auth/me, POST /auth/logout | Допускают гостя, без ThrottlerGuard. У гостя user равен null |
+| GET /auth/telegram и telegram/callback | Гость, без ThrottlerGuard. Callback сверяет flow, state и исходную сессию |
+| POST /auth/telegram/start | 5/мин, link требует сессию |
+| GET /profile, /profile/settings, /profile/kids-pin | Сессия, без ThrottlerGuard |
+| PATCH /profile и /profile/settings | Сессия, по 10 за 10 мин |
+| GET /profile/handle-availability | Сессия, 5/мин |
+| PUT и DELETE /profile/kids-pin, POST /profile/kids-pin/verify | Сессия, по 5/мин |
+
+У [AuthModule](../../src/auth/auth.module.ts) указано 10/мин. Полные приложения
+возвращают X-RateLimit-Limit 5 на регистрации, входе, verify-email, email/confirm
+и telegram/start. Шестой login с того же IP даёт 429 RATE_LIMITED и Retry-After
+даже с другого устройства. Второй адрес loopback получает отдельный бюджет.
+Заголовки проверяются на всех успешных маршрутах. Поведение за прокси и
+сохранность счётчиков при переключении относятся к B05-02 и B05-08.
+
+Для POST, PATCH, PUT и DELETE нужен X-YaneMedia-CSRF равный 1. Origin может
+отсутствовать, при наличии должен совпадать с FRONTEND_ORIGIN. Sec-Fetch-Site
+cross-site запрещён. У профиля SessionGuard идёт перед CsrfGuard, у auth
+сначала CSRF. Web читает data или error.code, message и при наличии
+details.fields. В запросах с ошибками проверяются 400 VALIDATION_FAILED,
+401 AUTH_REQUIRED, 403 ACTION_FORBIDDEN и ACCOUNT_BANNED, 409 HANDLE_TAKEN
+и EMAIL_VERIFICATION_REQUIRED. Для администратора me добавляет
+canManagePlaybackAds. Роль проверяет сервер. У Telegram до привязки email
+равен null даже в GET kids-pin, хотя Web типизирует это поле как string.
+Установка PIN без пароля даёт 403 KIDS_PASSWORD_INVALID. Уточнить тип в B05-07.
+
+### Кто владеет отзывом
+
+| Действие | PostgreSQL | Сокет и голос |
+| --- | --- | --- |
+| Выход A | Удалена только A. B продолжает работу | После транзакции loggedOut.session для хеша A, закрытие A с 4001. B остаётся открыт |
+| Сброс пароля | Погашен токен, заменён хеш, удалены все сессии владельца | Без нового loggedOut. Следующая сверка с БД закрывает оба устройства с 4001 |
+| Бан через B07 | Записан бан, удалены все сессии цели. Повторный вход даёт 403 | Та же сверка с БД. Сессия администратора сохраняется |
+
+[AuthRepository](../../src/auth/auth.repository.ts) и
+[модерация](../../src/moderation/moderation-workspace.repository.ts) в той же
+транзакции переводят активные и failed торренты владельца в stopping,
+увеличивают version и назначают cleanup_after. Даже при выходе A это касается
+потоков B того же аккаунта. Стенд Home создаёт запись ready и проверяет
+остановку в БД. Реальное прекращение выдачи сегментов и очистка TorrServer
+относятся к B08. В Public серверного потока нет.
+
+[FriendsSocket](../../src/friends/friends.socket.ts) сверяет сессии каждые
+15 секунд. Стенд отключает таймер и вызывает тот же heartbeat сразу после сброса и бана. При
+удалении соединения и при close возникают два внутренних disconnect.
+В Public [Voice](../../src/rooms/voice.ts) удаляет участника при первом,
+клиент получает один ended после ready. Проверяется сигнализация одного
+участника без передачи аудио и TURN. До доказанной передачи отзыва между
+процессами оставить logout, reset, бан, WS, голос B09 и остановку Home у
+одного владельца NestJS. Отдельно проверить откат транзакции и потерю
+соединения при переключении. Повторная отправка письма или дублирование
+записи на рабочей БД для сравнения недопустимы.
+
+### Будущий нативный клиент
+
+Для первого прототипа использовать HTTPS, отдельное защищённое хранилище
+cookie на аккаунт и сервер, тот же POST login и проверку GET me. При входе
+через Telegram браузер должен сохранить flow до callback. Перед C02 отдельно
+спроектировать безопасную передачу сессии приложению, не помещая её в URL.
+REST и SSE используют ту же сессию, запись сохраняет CSRF. Для Upgrade
+/friends/live обязательны cookie и точный Origin. Отсутствующий Origin
+допустим для HTTP, но не для WS. При выходе отправить POST logout до очистки
+хранилища, завершить SSE, WS, голос и просмотр, сбросить приватный кеш.
+При отсутствии сети локальный выход не гарантирует отзыв на сервере.
+После 4001 перечитать me, при user=null или 401 защищённого запроса прекратить
+повторы со старой сессией. Реальное хранение и совместимость клиента ещё
+предстоит проверить.

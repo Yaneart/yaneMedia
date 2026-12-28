@@ -1,0 +1,309 @@
+const assert = require('node:assert/strict');
+const { fork } = require('node:child_process');
+const { once } = require('node:events');
+const { writeFileSync } = require('node:fs');
+const { setTimeout: wait } = require('node:timers/promises');
+const { prepare, connected, url } = require('./postgres.cjs');
+const { isToken } = require('../../src/auth/token');
+const { Agent } = require('undici');
+const origin = 'http://localhost:5173';
+const base = 'http://127.0.0.1:3100/api/v1';
+const session = 'yanemedia_session';
+const flow = 'yanemedia_telegram';
+const http = global.fetch;
+let step = 'setup';
+
+function expectedLimit(method, path) {
+  if (path.startsWith('/admin/')) return 30;
+  if (method === 'PATCH') return 10;
+  if (
+    ['/auth/resend-verification', '/auth/email/add', '/auth/request-password-reset'].includes(path)
+  )
+    return 3;
+  if (path === '/profile/handle-availability') return 5;
+  if (method === 'GET' || path === '/auth/logout') return 0;
+  return 5;
+}
+
+const cookies = {
+  '/auth/login': [[session, true]],
+  '/auth/logout': [[session, false]],
+  '/auth/telegram/start': [[flow, true]],
+};
+
+async function run(mode, copy) {
+  const name = mode + '_' + copy;
+  await connected('postgres', (db) => db.query('create database ' + name + ' template fixture'));
+  const child = fork(require.resolve('./nest.cjs'), [mode, '--access', name], {
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    env: {
+      ...process.env,
+      PORT: '3100',
+      DATABASE_URL: url + name,
+      FRONTEND_ORIGIN: origin,
+      TORRENT_STREAMING_ENABLED: 'false',
+      MEDIA_ASSETS_ROOT: '/fixture/media',
+      PROFILE_ASSETS_ROOT: '/fixture/profile',
+      PLAYBACK_AD_VIDEOS_ROOT: '/fixture/ads',
+      SMTP_HOST: 'localhost',
+      SMTP_USER: 'fixture',
+      SMTP_PASSWORD: 'fixture',
+      MAIL_FROM: 'test@example.org',
+      TELEGRAM_CLIENT_ID: '123',
+      TELEGRAM_CLIENT_SECRET: 'fixture',
+      TELEGRAM_REDIRECT_URI: origin + '/api/v1/auth/telegram/callback',
+    },
+  });
+  const messages = [];
+  child.on('message', (message) => messages.push(message));
+  try {
+    for (let i = 0; ; i++) {
+      assert(child.connected && i < 200);
+      if ((await http(base + '/health').catch(() => null))?.ok) break;
+      await wait(100);
+    }
+    return await connected(name, (db) => history(mode, db, child, messages));
+  } finally {
+    global.fetch = http;
+    if (child.kill()) await once(child, 'exit');
+  }
+}
+
+async function history(mode, db, child, messages) {
+  let dispatcher;
+  function changeAddress() {
+    dispatcher = new Agent({ localAddress: '127.0.0.2' });
+  }
+  const trace = [];
+  const devices = { a: {}, b: {}, tg: {}, guest: {} };
+  const rows = async (sql, params) => (await db.query(sql, params)).rows;
+  const state = async () =>
+    rows(`select display_name, email, role, email_verified_at is not null verified,
+    banned_at is not null banned, telegram_subject is not null linked, password_hash is not null password_set,
+    kids_pin_hash is not null pin, ratings_public, favorites_public, handle_changes,
+    (select count(*)::int from sessions where user_id=u.id) sessions,
+    exists(select from email_verification_tokens where user_id=u.id) verification,
+    exists(select from password_reset_tokens where user_id=u.id) reset,
+    (select state from torrent_sessions where owner_id=u.id) torrent,
+    (select version from torrent_sessions where owner_id=u.id) torrent_version
+    from users u order by display_name`);
+  // Compare exact rows on denied requests, including opaque hashes. Never serialize these.
+  const raw = () =>
+    rows(`select (select jsonb_agg(u order by id) from users u),
+    (select jsonb_agg(s order by token_hash) from sessions s) sessions,
+    (select jsonb_agg(t order by token_hash) from email_verification_tokens t) verification,
+    (select jsonb_agg(t order by token_hash) from password_reset_tokens t) reset,
+    (select jsonb_agg(t order by session_id) from torrent_sessions t) torrents`);
+  const cookie = (jar) =>
+    Object.entries(jar)
+      .map(([k, v]) => k + '=' + v)
+      .join('; ');
+  const errors = {
+    400: 'VALIDATION_FAILED',
+    401: 'AUTH_REQUIRED',
+    403: 'ACTION_FORBIDDEN',
+    429: 'RATE_LIMITED',
+  };
+  async function call(device, status, action, options = {}) {
+    const jar = devices[device];
+    const before = status >= 400 || options.denied ? await raw() : null;
+    const count = messages.filter((x) => x.to || x.hash).length;
+    let record;
+    global.fetch = async (url, init = {}) => {
+      assert(url.startsWith(base + '/'));
+      const path = new URL(url).pathname.slice('/api/v1'.length);
+      const method = init.method ?? 'GET';
+      step = mode + ' ' + trace.length + ' ' + device + ' ' + method + ' ' + path;
+      const headers = new Headers(init.headers);
+      if (path.startsWith('/profile') || path === '/auth/me')
+        assert.equal(init.credentials, 'include');
+      if (method !== 'GET') {
+        assert.equal(init.credentials, 'include');
+        assert.equal(headers.get('x-yanemedia-csrf'), '1');
+      }
+      if (options.origin !== null) headers.set('Origin', options.origin ?? origin);
+      if (options.cross) headers.set('Sec-Fetch-Site', 'cross-site');
+      if (options.noCsrf) headers.delete('x-yanemedia-csrf');
+      if (init.credentials === 'include' || options.redirect) headers.set('Cookie', cookie(jar));
+      const response = await http(url, {
+        ...init,
+        dispatcher,
+        headers,
+        redirect: 'manual',
+        signal: AbortSignal.timeout(5000),
+      });
+      assert.equal(response.status, status);
+      if (status === 204) assert.equal(await response.text(), '');
+      const h = response.headers;
+      const changes = [];
+      for (const entry of h.getSetCookie()) {
+        const [pair, ...attrs] = entry.split('; ');
+        const [key, value] = pair.split('=');
+        assert(
+          [session, flow].includes(key) &&
+            attrs.includes('HttpOnly') &&
+            attrs.includes('SameSite=Lax') &&
+            attrs.includes('Path=/') &&
+            !attrs.includes('Secure'),
+        );
+        const expires = Date.parse(attrs.find((x) => x.startsWith('Expires='))?.slice(8));
+        if (value) {
+          const ttl = key === session ? 2592000 : 600;
+          assert(Math.abs((expires - Date.now()) / 1000 - ttl) < 5);
+          if (key === session) assert(isToken(value));
+          else assert(attrs.includes('Max-Age=600'));
+          jar[key] = value;
+        } else {
+          assert.equal(expires, 0);
+          delete jar[key];
+        }
+        changes.push([key, !!value]);
+      }
+      const limit = h.get('x-ratelimit-limit');
+
+      const cache = h.get('cache-control');
+      assert.equal(
+        cache,
+        path === '/profile/kids-pin' && method === 'GET' && status === 200
+          ? 'private, no-store'
+          : 'no-store',
+      );
+      if (status < 400) {
+        const key = method + ' ' + path;
+        const expected = expectedLimit(method, path);
+        assert.equal(Number(limit), expected, key);
+        if (expected) {
+          const reset = Number(h.get('x-ratelimit-reset'));
+          assert(reset > 0 && reset <= (expected === 10 ? 600 : 60));
+          if (expected === 10) assert(reset > 540);
+        }
+      }
+      const retry = Number(h.get('retry-after'));
+      record = {
+        device,
+        method,
+        path: path.replace(/users\/[^/]+/, 'users/:id'),
+        status,
+        cache,
+        limit,
+        changes,
+      };
+      if (!options.redirect) assert.deepEqual(changes, status === 200 ? (cookies[path] ?? []) : []);
+      if (status === 429) {
+        assert(retry > 0 && retry <= 60);
+        record.retryAfter = true;
+      }
+      if (options.redirect) {
+        assert.equal(h.get('referrer-policy'), 'no-referrer');
+        assert.equal(h.get('location'), origin + options.redirect);
+        record.location = options.redirect;
+      } else if (status !== 204) {
+        const json = await response.clone().json();
+        assert(
+          !/"password"|token_hash|yanemedia_session|yanemedia_telegram|\$argon2/i.test(
+            JSON.stringify(json),
+          ),
+        );
+        record.body = JSON.parse(
+          JSON.stringify(json, (k, v) => {
+            if (k === 'createdAt' || k === 'joinedAt') {
+              assert(Number.isFinite(Date.parse(v)));
+              return 'date';
+            }
+            return k === 'accountKey' ? 'telegram' : v;
+          }),
+        );
+        if (status >= 400) assert(json.error?.code && json.error.message);
+        else assert('data' in json);
+      }
+      return response;
+    };
+    let result;
+    try {
+      result = await action();
+      assert(status < 400);
+    } catch (error) {
+      if (!record || status < 400 || error.name !== 'ApiClientError') throw error;
+      assert.equal(error.status, status);
+      assert.equal(error.code, record.body.error.code);
+      assert.equal(error.code, options.code ?? errors[status]);
+      assert.deepEqual(error.fields, record.body.error.details?.fields ?? []);
+      if (status === 429) assert(error.retryAfterMs > 0);
+    }
+    if (before) {
+      assert.deepEqual(await raw(), before);
+      assert.equal(messages.filter((x) => x.to || x.hash).length, count);
+    }
+    record.db = await state();
+    trace.push(record);
+    return result;
+  }
+  await require('./access-history.cjs')({
+    changeAddress,
+    mode,
+    http,
+    rows,
+    child,
+    messages,
+    devices,
+    cookie,
+    call,
+    trace,
+    base,
+    origin,
+    session,
+    flow,
+  });
+  await dispatcher?.close();
+  for (const [prefix, n] of [
+    ['/auth', 13],
+    ['/profile', 9],
+  ]) {
+    const routes = trace
+      .filter((r) => r.path.startsWith(prefix) && r.status < 400)
+      .map((r) => r.method + ' ' + r.path);
+    assert.equal(new Set(routes).size, n);
+  }
+  return trace;
+}
+
+function compare(first, second) {
+  assert.equal(second.length, first.length);
+  for (let i = 0; i < first.length; i++) {
+    step = 'compare request ' + i;
+    assert.deepEqual(second[i], first[i]);
+  }
+}
+
+async function main() {
+  await prepare();
+  for (const mode of ['home', 'public']) {
+    const first = await run(mode, 1);
+    const second = await run(mode, 2);
+    compare(first, second);
+    const logout = second.find((r) => r.path === '/auth/logout' && r.device === 'a');
+    for (const field of ['status', 'body', 'db', 'changes', 'signals']) {
+      const changed = second.with(second.indexOf(logout), { ...logout, [field]: null });
+      assert.throws(() => compare(first, changed), assert.AssertionError);
+    }
+    const output = JSON.stringify(first, null, 2);
+    assert(!/[a-zA-Z0-9_-]{43,}|fixture-password|updated-password/.test(output));
+    writeFileSync('/output/' + mode + '.json', output);
+    console.log(mode, first.length, 'requests per copy, mutation detected');
+  }
+}
+main().catch((error) => {
+  // Do not print payloads, SQL parameters, URLs or assertion diffs.
+  console.error(
+    step,
+    error.name,
+    error.code,
+    error.stack
+      ?.split('\n')
+      .filter((line) => line.includes('/contracts/access'))
+      .slice(0, 4),
+  );
+  if (typeof error.actual === 'number' && typeof error.expected === 'number')
+    console.error('actual', error.actual, 'expected', error.expected);
+  process.exit(1);
+});
