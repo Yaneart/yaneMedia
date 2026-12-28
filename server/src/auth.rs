@@ -15,6 +15,7 @@ use sqlx::{PgPool, Row};
 mod limits;
 mod login;
 mod mail;
+mod profile;
 mod registration;
 
 static PASSWORD_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
@@ -30,6 +31,7 @@ pub(crate) fn router(pool: PgPool, origin: HeaderValue, session: SessionConfig) 
     Router::new()
         .route("/api/v1/auth/me", get(me))
         .with_state(pool.clone())
+        .merge(profile::router(pool.clone(), origin.clone()))
         .merge(registration::router(pool, origin, session))
 }
 

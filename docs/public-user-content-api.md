@@ -341,12 +341,23 @@ author или служебные timestamps.
 | `GET /profile/settings`                    | user   | `ProfileSettings`                                         |
 | `PATCH /profile/settings`                  | user   | частичный `ProfileSettings` → полный `ProfileSettings`    |
 | `GET /profile/handle-availability?handle=` | user   | `{ handle, available }`; отдельный строгий rate limit     |
+| `GET /profile/kids-pin`                    | user   | `{ configured, email }`                                   |
+| `PUT /profile/kids-pin`                    | user   | `{ pin, password }` → статус PIN                          |
+| `DELETE /profile/kids-pin`                 | user   | `{ password }` → статус PIN                               |
+| `POST /profile/kids-pin/verify`            | user   | `{ pin, email }` → `{ verified: true }`                   |
 | `PUT /profile/avatar`                      | user   | `multipart/form-data` с одним `avatar` → `PrivateProfile` |
 | `DELETE /profile/avatar`                   | user   | `PrivateProfile`                                          |
 | `GET /profile/ratings`                     | user   | `CursorPage<Rating>` независимо от публичности            |
 | `GET /profile/reviews`                     | user   | `CursorPage<OwnReviewSummary>` включая moderation-hidden  |
 | `GET /profile/reviews/:reviewId`           | author | `OwnReviewDetail` собственной рецензии                    |
 | `GET /profile-assets/:objectKey`           | guest  | bytes опубликованного app-owned avatar                    |
+
+Статус PIN содержит `configured` и `email`. До привязки почты у аккаунта Telegram
+`email=null`. Установка и удаление без пароля аккаунта возвращают 403
+`KIDS_PASSWORD_INVALID`. PIN передаётся строкой из четырёх цифр, включая ведущие нули.
+При проверке чужой email даёт 401, отсутствие PIN — 404 `KIDS_PIN_NOT_CONFIGURED`,
+неверный код — 403 `KIDS_PIN_INVALID`. Каждая из трёх операций записи или проверки
+допускает пять попыток в минуту. При 429 учитывайте `Retry-After`.
 
 `PATCH` принимает хотя бы одно поле. `displayName` после trim имеет длину `2..50`, `handle` —
 `3..30`, `bio` — `0..300`. Неизвестные поля отклоняются. Смена email, пароля и сессий не входит в

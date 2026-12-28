@@ -13,6 +13,23 @@ fn unauthorized() -> Response {
     )
 }
 
+pub(super) async fn verify_password(
+    hash: &str,
+    password: String,
+) -> Result<bool, tokio::task::JoinError> {
+    let slot = PASSWORD_SLOTS.acquire().await.unwrap();
+    let hash = hash.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        PasswordHash::new(&hash).is_ok_and(|parsed| {
+            Argon2::default()
+                .verify_password(password.as_bytes(), &parsed)
+                .is_ok()
+        })
+    })
+    .await
+}
+
 pub(super) async fn login(
     pool: &PgPool,
     config: &SessionConfig,
@@ -26,19 +43,14 @@ pub(super) async fn login(
     .fetch_optional(pool)
     .await?;
     let credentials = account.and_then(|(id, hash)| hash.map(|h| (id, h)));
-    let slot = PASSWORD_SLOTS.acquire().await.unwrap();
-    let verified = tokio::task::spawn_blocking(move || {
-        let _slot = slot;
-        let hash = credentials.as_ref().map_or(DUMMY, |(_, h)| h.as_str());
-        Argon2::default()
-            .verify_password(password.as_bytes(), &PasswordHash::new(hash).ok()?)
-            .ok()?;
-        credentials
-    })
-    .await;
-    let Ok(credentials) = verified else {
+    let Ok(verified) =
+        verify_password(credentials.as_ref().map_or(DUMMY, |(_, h)| h), password).await
+    else {
         return Ok(internal_error());
     };
+    if !verified {
+        return Ok(unauthorized());
+    }
     let Some((id, hash)) = credentials else {
         return Ok(unauthorized());
     };

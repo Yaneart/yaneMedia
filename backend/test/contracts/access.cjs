@@ -202,7 +202,11 @@ async function history(mode, db, child, messages, pilot) {
       assert.equal(response.status, status);
       if (status === 204) assert.equal(await response.text(), '');
       const h = response.headers;
-      if (viaProxy) assert.equal(h.get('x-pilot-owner'), path === '/auth/me' ? 'axum' : 'nest');
+      if (viaProxy)
+        assert.equal(
+          h.get('x-pilot-owner'),
+          path === '/auth/me' || path.startsWith('/profile') ? 'axum' : 'nest',
+        );
       if (path === '/auth/me') {
         assert.equal(h.get('access-control-allow-origin'), origin);
         assert.equal(h.get('access-control-allow-credentials'), 'true');
@@ -263,7 +267,9 @@ async function history(mode, db, child, messages, pilot) {
       };
       if (!options.redirect) assert.deepEqual(changes, status === 200 ? (cookies[path] ?? []) : []);
       if (status === 429) {
-        assert(retry > 0 && retry <= 60);
+        const longWindow = method === 'PATCH' && ['/profile', '/profile/settings'].includes(path);
+        assert(retry > 0 && retry <= (longWindow ? 600 : 60));
+        if (longWindow) assert(retry > 540);
         record.retryAfter = true;
       }
       if (options.redirect) {
@@ -308,12 +314,13 @@ async function history(mode, db, child, messages, pilot) {
       assert.equal(messages.filter((x) => x.to || x.hash).length, count);
     }
     record.db = await state();
-    trace.push(record);
+    if (!options.difference) trace.push(record);
     return result;
   }
   await require('./access-history.cjs')({
     changeAddress,
     sessions,
+    pilot,
     mode,
     http,
     rows,

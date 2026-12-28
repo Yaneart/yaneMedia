@@ -7,6 +7,7 @@ const web = require('/web.cjs');
 module.exports = async function ({
   changeAddress,
   sessions,
+  pilot,
   mode,
   http,
   rows,
@@ -147,6 +148,7 @@ module.exports = async function ({
   await a(() => web.verifyKidsPin('4567', email), 403, { code: 'KIDS_PIN_INVALID' });
   await a(verify);
   assert.equal((await a(remove)).configured, false);
+  await require('./profile.cjs')({ a, rows, id, email, password, sessions, pilot });
   assert.deepEqual(await guest(200, web.getTelegramStatus), { enabled: true });
   async function telegram(device, kind, destination, invalid = false) {
     const { url } = await call(device, 200, () => web.startTelegram(kind, '/profile', 'profile'));
@@ -187,6 +189,11 @@ module.exports = async function ({
     (await rows('select id from users where registered_with_telegram'))[0].id,
   );
   assert.equal((await tg(web.getKidsPinStatus)).email, null);
+  if (sessions) {
+    await tg(verify, pilot ? 401 : 429, { difference: true });
+    console.log('second account behind proxy', pilot ? 401 : 429);
+  }
+  await tg(remove, 403, { code: 'KIDS_PASSWORD_INVALID' });
   await tg(set, 403, { code: 'KIDS_PASSWORD_INVALID' });
   await telegram('a', 'link', '/profile?telegram=conflict');
   await tg(add);
@@ -197,7 +204,20 @@ module.exports = async function ({
   const linked = (await tg(web.me)).user;
   assert.equal(linked.email, 'tg@example.org');
   assert.equal(linked.accountKey, account.accountKey);
+  assert.equal((await tg(handle)).available, false);
   await tg(patch, 409, { code: 'HANDLE_TAKEN' });
+  if (sessions)
+    await require('./profile.cjs').limits({
+      a,
+      rows,
+      id,
+      pilot,
+      patch,
+      settings,
+      set,
+      remove,
+      handle,
+    });
   const ban = () =>
     web.apiRequest('/admin/users/' + id + '/account-ban', {
       method: 'POST',

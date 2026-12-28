@@ -410,6 +410,15 @@ probe/audio/timeline и переводит сессию в probing с новым
   блокировка, роль и поддержка проекта проверяются в PostgreSQL при чтении.
   На [стенде B05-02](../backend/test/contracts/README.md#чтение-сессий-b05-02)
   запись и отзыв сессий, лимиты входа и WebSocket остаются у NestJS.
+- На [стенде B05-07](../backend/test/contracts/README.md#личный-профиль-b05-07)
+  [Axum](../server/src/auth/profile.rs) обслуживает личный профиль, видимость,
+  проверку handle и [детский PIN](../server/src/auth/profile/pin.rs).
+  [Чтение профиля](../server/src/auth/profile/read.sql) получает все счётчики
+  в одном снимке PostgreSQL. Перед записью сервер блокирует пользователя,
+  повторно проверяет сессию и учитывает только фактические изменения имени и handle.
+  Argon2id выполняется до блокировки. Под блокировкой проверяется актуальность хеша.
+  Лимиты запросов отдельные для каждой операции и аккаунта, в памяти процесса.
+  Рабочий сервер пока NestJS. См. [контракт профиля](./public-user-content-api.md).
 - Unsafe account-запросы защищены session guard и CSRF-проверкой.
 - Email- и password-reset-токены одноразовые; база хранит только digest.
 - Для почты нужны `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD` и `MAIL_FROM`.

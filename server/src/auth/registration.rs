@@ -47,10 +47,10 @@ pub(super) fn router(pool: PgPool, origin: HeaderValue, session: SessionConfig) 
         }))
 }
 
-fn invalid(message: &str) -> Response {
+pub(super) fn invalid(message: &str) -> Response {
     error(StatusCode::BAD_REQUEST, "VALIDATION_FAILED", message)
 }
-fn bad_input() -> Response {
+pub(super) fn bad_input() -> Response {
     invalid("Bad Request Exception")
 }
 fn success() -> Response {
@@ -105,10 +105,10 @@ async fn handle(
     (no_store, headers, result).into_response()
 }
 
-fn trim(value: &str) -> &str {
+pub(super) fn trim(value: &str) -> &str {
     value.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
 }
-fn valid_email(raw: &str) -> Option<Address> {
+pub(super) fn valid_email(raw: &str) -> Option<Address> {
     let value = trim(raw).to_lowercase();
     let (local, domain) = value.rsplit_once('@')?;
     let (_, tld) = domain.rsplit_once('.')?;
@@ -131,7 +131,7 @@ fn valid_email(raw: &str) -> Option<Address> {
 }
 
 // validator.js counts a presentation selector with its preceding character.
-fn dto_length(value: &str) -> usize {
+pub(super) fn dto_length(value: &str) -> usize {
     let mut previous_selector = true;
     value
         .chars()
@@ -144,7 +144,7 @@ fn dto_length(value: &str) -> usize {
         .count()
 }
 
-fn valid_name(name: &str) -> bool {
+pub(super) fn valid_name(name: &str) -> bool {
     static EMOJI: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(r"[\p{Extended_Pictographic}\p{Emoji_Presentation}\x{20E3}♡❥❦❧\x00]")
             .unwrap()
@@ -152,7 +152,7 @@ fn valid_name(name: &str) -> bool {
     (2..=50).contains(&dto_length(name)) && !EMOJI.is_match(name)
 }
 
-async fn hash_password(password: String) -> Option<String> {
+pub(super) async fn hash_password(password: String) -> Option<String> {
     use argon2::{
         Argon2, PasswordHasher,
         password_hash::{SaltString, rand_core::OsRng},
@@ -171,6 +171,38 @@ async fn hash_password(password: String) -> Option<String> {
 
 const INVALID_LINK: &str = "Ссылка недействительна или срок её действия истёк";
 
+pub(super) async fn json_body(
+    req: Request,
+) -> Result<(axum::http::request::Parts, Value), Response> {
+    if !req
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|h| h.to_str().ok())
+        .is_some_and(|s| {
+            s.split(';')
+                .next()
+                .unwrap()
+                .trim()
+                .eq_ignore_ascii_case("application/json")
+        })
+    {
+        return Err(bad_input());
+    }
+    let (parts, body_stream) = req.into_parts();
+
+    let Ok(bytes) = axum::body::to_bytes(body_stream, 102400).await else {
+        return Err(error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "PAYLOAD_TOO_LARGE",
+            "Payload too large",
+        ));
+    };
+    let Ok(body) = serde_json::from_slice::<Value>(&bytes) else {
+        return Err(invalid("Invalid request body"));
+    };
+    Ok((parts, body))
+}
+
 impl Credentials {
     async fn process(
         self: Arc<Self>,
@@ -178,31 +210,10 @@ impl Credentials {
         req: Request,
         owner: Option<Session>,
     ) -> Result<Response, sqlx::Error> {
-        if !req
-            .headers()
-            .get(CONTENT_TYPE)
-            .and_then(|h| h.to_str().ok())
-            .is_some_and(|s| {
-                s.split(';')
-                    .next()
-                    .unwrap()
-                    .trim()
-                    .eq_ignore_ascii_case("application/json")
-            })
-        {
-            return Ok(bad_input());
-        }
-        let (parts, body_stream) = req.into_parts();
-        let session = token_hash(&parts.headers);
-        let Ok(bytes) = axum::body::to_bytes(body_stream, 102400).await else {
-            return Ok(error(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                "PAYLOAD_TOO_LARGE",
-                "Payload too large",
-            ));
-        };
-        let Ok(body) = serde_json::from_slice::<Value>(&bytes) else {
-            return Ok(invalid("Invalid request body"));
+        let session = token_hash(req.headers());
+        let (parts, body) = match json_body(req).await {
+            Ok(v) => v,
+            Err(r) => return Ok(r),
         };
         if path == "start" {
             return telegram::start(&self, &parts.headers, &body).await;
@@ -507,7 +518,7 @@ fn initial_handle(id: &str, attempt: u32) -> String {
 
 // Lock the user before the session, matching reset/ban. Revalidate after SMTP
 // preparation (Argon2) or after the external code exchange.
-async fn lock_owner(
+pub(super) async fn lock_owner(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     hash: &str,
 ) -> Result<Option<String>, sqlx::Error> {

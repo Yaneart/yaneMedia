@@ -10,7 +10,7 @@ const MINUTE: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 struct Windows {
-    hits: HashMap<(IpAddr, &'static str), Vec<Instant>>,
+    hits: HashMap<(String, &'static str, Duration), Vec<Instant>>,
     swept: Option<Instant>,
 }
 
@@ -55,23 +55,34 @@ impl Limits {
         path: &'static str,
         limit: usize,
     ) -> Result<HeaderMap, u64> {
-        let key = (self.client(peer, h), path);
+        self.window(self.client(peer, h).to_string(), path, limit, 60)
+    }
+
+    pub fn window(
+        &self,
+        owner: String,
+        path: &'static str,
+        limit: usize,
+        seconds: u64,
+    ) -> Result<HeaderMap, u64> {
+        let ttl = Duration::from_secs(seconds);
+        let key = (owner, path, ttl);
         let mut windows = self.windows.lock().unwrap();
         let now = Instant::now();
         if windows
             .swept
             .is_none_or(|last| now.duration_since(last) >= MINUTE)
         {
-            windows.hits.retain(|_, hits| {
+            windows.hits.retain(|(_, _, ttl), hits| {
                 hits.last()
-                    .is_some_and(|last| now.duration_since(*last) < MINUTE)
+                    .is_some_and(|last| now.duration_since(*last) < *ttl)
             });
             windows.swept = Some(now);
         }
         let hits = windows.hits.entry(key).or_default();
-        hits.retain(|t| now.duration_since(*t) < MINUTE);
+        hits.retain(|t| now.duration_since(*t) < ttl);
         if hits.len() >= limit {
-            return Err(60 - now.duration_since(hits[0]).as_secs());
+            return Err(seconds - now.duration_since(hits[0]).as_secs());
         }
         hits.push(now);
         let mut headers = HeaderMap::new();
@@ -79,7 +90,7 @@ impl Limits {
         headers.insert("x-ratelimit-remaining", (limit - hits.len()).into());
         headers.insert(
             "x-ratelimit-reset",
-            (60 - now.duration_since(hits[0]).as_secs()).into(),
+            (seconds - now.duration_since(hits[0]).as_secs()).into(),
         );
         Ok(headers)
     }

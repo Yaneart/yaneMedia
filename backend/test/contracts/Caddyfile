@@ -49,6 +49,13 @@
 }
 
 (sessions) {
+	@profile path_regexp profile (?i)^/api/v1/profile(/(settings|handle-availability|kids-pin(/verify)?))?/?$
+	handle @profile {
+		uri strip_suffix /
+		reverse_proxy 127.0.0.1:3200 {
+			header_down X-Pilot-Owner axum
+		}
+	}
 	@me {
 		method GET HEAD
 		path /api/v1/auth/me
