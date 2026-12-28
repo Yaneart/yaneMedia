@@ -1,27 +1,45 @@
 //! One immutable engine per server or catalog sync process.
+mod country;
+mod dto;
+mod http;
 mod network;
 mod policy;
+mod seasons;
+mod summaries;
 #[cfg(test)]
 mod tests;
 
+use crate::{
+    catalog::{self, CatalogError},
+    registry::{self, MediaRoute, RegistryError},
+};
 use axum::http::{HeaderMap, HeaderValue, header::*};
+pub(super) use http::router;
 use media_engine::{
-    Engine, EngineConfig, Error, Failure, FailureCode, IdentityRequest, StreamRequest,
-    StreamResponse, StreamingConfig,
+    DetailsQuery, Engine, EngineConfig, Error, ExternalIds, Failure, FailureCode, IdentityRequest,
+    MediaType, Metadata, Namespace, SearchQuery, StreamRequest, StreamResponse, StreamingConfig,
 };
 use network::Network;
 use serde_json::{Value, json};
+use sqlx::PgPool;
 use std::sync::Arc;
 use url::Url;
 
-pub(super) fn load() -> Result<Engine, &'static str> {
+pub(super) struct Service {
+    engine: Engine,
+    transport: Arc<Transport>,
+}
+pub(super) fn load() -> Result<Service, &'static str> {
     let (config, transport) =
         configure(|name| std::env::var(name).unwrap_or_default().trim().into())?;
-    Ok(engine(config, transport))
+    let transport = Arc::new(transport);
+    Ok(Service {
+        engine: engine(config, transport.clone()),
+        transport,
+    })
 }
 
-fn engine(config: EngineConfig, transport: Transport) -> Engine {
-    let metadata = Arc::new(transport);
+fn engine(config: EngineConfig, metadata: Arc<Transport>) -> Engine {
     let streaming = metadata.clone();
     Engine::new(
         config,
@@ -205,5 +223,171 @@ impl Transport {
                 json!({"url":r.url.as_str(),"contentType":r.headers.get(CONTENT_TYPE).and_then(|v|v.to_str().ok())})
             }
         })
+    }
+}
+
+struct App {
+    pool: PgPool,
+    service: Service,
+    summaries: summaries::Cache,
+    seasons: seasons::Cache,
+}
+
+enum Problem {
+    Catalog(CatalogError),
+    Bad(&'static str),
+    Unavailable(&'static str),
+    Missing,
+    Internal,
+}
+const PROVIDERS: Problem = Problem::Unavailable("Media providers are temporarily unavailable");
+impl From<CatalogError> for Problem {
+    fn from(e: CatalogError) -> Self {
+        Self::Catalog(e)
+    }
+}
+impl From<RegistryError> for Problem {
+    fn from(e: RegistryError) -> Self {
+        Self::Catalog(e.into())
+    }
+}
+impl From<sqlx::Error> for Problem {
+    fn from(e: sqlx::Error) -> Self {
+        Self::Catalog(e.into())
+    }
+}
+impl From<Error> for Problem {
+    fn from(e: Error) -> Self {
+        match e {
+            Error::InvalidQuery => Self::Internal,
+            _ => PROVIDERS,
+        }
+    }
+}
+
+fn anime_ids(ids: &mut ExternalIds) {
+    use Namespace::*;
+    if [AniList, MyAnimeList, Shikimori]
+        .iter()
+        .any(|k| ids.contains_key(k))
+    {
+        ids.retain(|k, _| matches!(k, AniList | MyAnimeList | Shikimori));
+    }
+}
+
+impl App {
+    async fn register(
+        &self,
+        m: &Metadata,
+        mut ids: ExternalIds,
+    ) -> Result<MediaRoute, RegistryError> {
+        let item = &m.item;
+        ids.extend(item.ids.clone());
+        if item.r#type == MediaType::Anime && m.fields.anime_kind.as_deref() != Some("movie") {
+            anime_ids(&mut ids)
+        }
+        let input = registry::Registration {
+            r#type: match item.r#type {
+                MediaType::Movie => registry::MediaType::Movie,
+                MediaType::Series => registry::MediaType::Series,
+                MediaType::Anime => registry::MediaType::Anime,
+            },
+            ids: serde_json::from_value(json!(ids)).unwrap(),
+            title: item.title.clone(),
+            original_title: item.original_title.clone(),
+            year: item.year.map(i32::from),
+        };
+        Ok(registry::resolve_or_merge_verified(&self.pool, &input)
+            .await?
+            .route)
+    }
+
+    async fn details(
+        &self,
+        locator: &str,
+        full: bool,
+    ) -> Result<Option<(Value, bool, bool)>, Problem> {
+        let known = registry::resolve(&self.pool, locator).await?;
+        let mut snapshot = catalog::Snapshot::open(&self.pool).await?;
+        let (ids, kind, aliases) = if let Some(work) = known {
+            let kind = serde_json::from_value(json!(work.r#type)).map_err(|_| Problem::Internal)?;
+            let mut ids: ExternalIds =
+                serde_json::from_value(json!(work.ids)).map_err(|_| Problem::Internal)?;
+            if kind == MediaType::Anime {
+                anime_ids(&mut ids);
+                if ids.contains_key(&Namespace::Shikimori) {
+                    ids.remove(&Namespace::MyAnimeList);
+                }
+            }
+            (ids, Some(kind), work.aliases)
+        } else {
+            let mut refs = snapshot.editorial_ids(locator).await?;
+            if refs.is_empty() {
+                refs.push(locator.into())
+            }
+            let mut ids = ExternalIds::new();
+            for key in refs {
+                let (name, id) =
+                    catalog::external_id(&key).ok_or(Problem::Bad("Invalid media reference"))?;
+                let ns = serde_json::from_value(json!(name)).map_err(|_| Problem::Internal)?;
+                // Unregistered links must agree with B02's numeric aliases.
+                // IMDb's zero padding is significant, unlike a numeric release ID.
+                let Some(id) = media_engine::normalize_id(ns, &json!(id)) else {
+                    return Ok(None);
+                };
+                if ids.insert(ns, id).is_some() {
+                    return Err(Problem::Internal);
+                }
+            }
+            (ids, None, vec![locator.to_owned()])
+        };
+        let keys: Vec<_> = aliases.iter().map(String::as_str).collect();
+        let published = snapshot
+            .item_matches(&keys)
+            .await?
+            .into_iter()
+            .next()
+            .map(|(_, i)| i);
+        drop(snapshot);
+        let kind = published
+            .as_ref()
+            .map(|p| match p.r#type {
+                registry::MediaType::Anime => MediaType::Anime,
+                registry::MediaType::Movie => MediaType::Movie,
+                registry::MediaType::Series => MediaType::Series,
+            })
+            .or(kind);
+        let reply = self
+            .service
+            .engine
+            .details(DetailsQuery {
+                ids: ids.clone(),
+                r#type: kind,
+                language: Some("ru".into()),
+            })
+            .await?;
+        let Some(m) = reply.data else { return Ok(None) };
+        if published.is_some_and(|p| {
+            Some(m.item.r#type) != kind
+                || p.year
+                    .zip(m.item.year)
+                    .is_some_and(|(a, b)| a != i32::from(b))
+        }) {
+            return Ok(None);
+        }
+        let route = self.register(&m, ids.clone()).await?;
+        let degraded =
+            reply.stale || !reply.providers.failed.is_empty() || !reply.warnings.is_empty();
+        let mut value = self.summary(&m, &route);
+        if full {
+            self.extend_details(&mut value, &m)?;
+            value = json!({"details":value,"degraded":degraded});
+            if m.item.r#type == MediaType::Anime
+                && let Some(chain) = self.chain(&route, &m, ids).await?
+            {
+                value["animeSeasonChain"] = chain
+            }
+        }
+        Ok(Some((value, degraded, reply.stale)))
     }
 }

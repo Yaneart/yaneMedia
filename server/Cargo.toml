@@ -6,6 +6,7 @@ publish = false
 
 [features]
 contract-clock = []
+contract-metadata = []
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
@@ -23,6 +24,7 @@ sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "r
 tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["io", "rt"] }
 unicode-normalization = "0.1"
+regex = "1"
 url = "2"
 libloading = "0.9"
 media-engine = { git = "https://github.com/Yaneart/media-engine.git", rev = "3c8ccd863bbde1faf9d68f953834073d466271fd", version = "=0.1.0" }

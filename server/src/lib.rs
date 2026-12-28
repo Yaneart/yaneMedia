@@ -38,7 +38,7 @@ async fn serve(
     mode: Mode,
     config: Config,
     pool: Option<sqlx::PgPool>,
-    engine: media_engine::Engine,
+    engine: media::Service,
 ) -> std::io::Result<()> {
     let listener = TcpListener::bind(("127.0.0.1", config.port)).await?;
     let origin = config.origin;
@@ -55,8 +55,11 @@ async fn serve(
             get(assets::serve),
         )
         .with_state(root)
-        .merge(pool.map(catalog::http::router).unwrap_or_default())
-        .layer(axum::Extension(engine))
+        .merge(pool.clone().map(catalog::http::router).unwrap_or_default())
+        .merge(
+            pool.map(|pool| media::router(pool, engine))
+                .unwrap_or_default(),
+        )
         .fallback(not_found)
         .method_not_allowed_fallback(not_found)
         .layer(middleware::from_fn(move |req, next| {

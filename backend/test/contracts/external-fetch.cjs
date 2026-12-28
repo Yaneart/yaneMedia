@@ -3,14 +3,18 @@ const { setTimeout: sleep } = require('node:timers/promises');
 const { mock } = require('node:test');
 const { hash } = require('./catalog-fixture.cjs');
 
-mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-01T12:30:00Z') });
-Object.assign(process.env, {
-  SEO_TEMPLATE_URL: 'http://template.test/',
-  MEDIA_EGRESS_SOCKET: '/fixture/unused.sock',
-  TMDB_API_KEY: 'fixture-only-key',
-  COLLAPS_API_KEY: 'fixture-only-key',
-});
+function install() {
+  mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-01T12:30:00Z') });
+  Object.assign(process.env, {
+    SEO_TEMPLATE_URL: 'http://template.test/',
+    MEDIA_EGRESS_SOCKET: '/fixture/unused.sock',
+    TMDB_API_KEY: 'fixture-only-key',
+    COLLAPS_API_KEY: 'fixture-only-key',
+  });
 
+  global.fetch = fetchFixture;
+}
+module.exports = { answer, install };
 function film(id) {
   const imdb_id = 'tt000000' + id;
   const title = id === 1 ? 'Север' : 'Юг';
@@ -33,8 +37,79 @@ function film(id) {
   };
 }
 
-function answer({ hostname, pathname: path, searchParams: params }) {
+function anime(id) {
+  return {
+    id: String(id),
+    malId: String(id),
+    name: id === 13 ? 'Moon Part 2' : id === 14 ? 'Moon Season 2' : 'Moon',
+    russian: id === 13 ? 'Луна Часть 2' : id === 14 ? 'Луна 2' : 'Луна',
+    kind: id === 12 ? 'special' : 'tv',
+    status: 'released',
+    episodes: id === 13 ? 10 : 12,
+    description: 'Описание',
+    airedOn: { date: '2024-01-01', year: 2024 },
+    poster: { originalUrl: 'https://shikimori.io/uploads/poster/1.jpg' },
+    screenshots: [{ originalUrl: 'https://shikimori.io/system/screenshots/2.jpg' }],
+  };
+}
+function answer({ hostname, pathname: path, searchParams: params }, body) {
   switch (hostname) {
+    case 'shikimori.io': {
+      const n = Number(body?.variables?.ids || 11);
+      return Response.json({ data: { animes: [anime(n)] } });
+    }
+    case 'graphql.anilist.co':
+      return Response.json({
+        data: {
+          Page: {
+            pageInfo: { hasNextPage: false },
+            media: [
+              {
+                id: 111,
+                idMal: 11,
+                countryOfOrigin: 'JP',
+                title: { romaji: 'Moon' },
+                averageScore: 84,
+              },
+            ],
+          },
+        },
+      });
+    case 'shikimori.one': {
+      const m = path.match(/animes\/(\d+)\/related$/);
+      if (!m) break;
+      const id = Number(m[1]);
+      const rows = [];
+      for (const n of [id - 1, id + 1]) {
+        if (n < 11 || n > 15 || (n === 14 && id === 15)) continue;
+        rows.push({
+          relation: n > id ? 'Sequel' : 'Prequel',
+          anime: { ...anime(n), id: n, aired_on: '2024-01-01' },
+        });
+      }
+      return Response.json(rows);
+    }
+    case 'tmdb.stremio.ru':
+    case 'v3-cinemeta.strem.io':
+      if (path.includes('/meta/') && path.includes('7')) return new Response(null, { status: 503 });
+      if (path.includes('Empty')) return Response.json({ metas: [] });
+      if (path.includes('Partial') && hostname.startsWith('v3-'))
+        return Response.json({
+          metas: [
+            {
+              id: 'tt0000001',
+              imdb_id: 'tt0000001',
+              type: 'movie',
+              name: 'Partial',
+              year: 2025,
+              poster: 'https://images.metahub.space/poster/north.jpg',
+            },
+          ],
+        });
+      break;
+    case 'www.wikidata.org':
+      if (params.get('search') === 'Empty') return Response.json({ search: [] });
+      break;
     case 'template.test':
       return new Response(
         '<html><head><title>Test</title></head><body><div id="root"></div></body></html>',
@@ -50,13 +125,44 @@ function answer({ hostname, pathname: path, searchParams: params }) {
         { headers: { 'content-type': 'image/png' } },
       );
     case 'api.themoviedb.org':
-      if (params.get('query') === 'Broken') return new Response(null, { status: 503 });
+      if (params.get('query') === 'Empty') return Response.json({ results: [], total_pages: 1 });
+      if (params.get('query') === 'Page')
+        return Response.json({
+          results: [
+            { ...film(1), origin_country: ['FR'] },
+            { ...film(2), origin_country: ['US'] },
+            { ...film(1), origin_country: ['US'] },
+          ],
+          total_pages: 1,
+        });
+      if (path.endsWith('/tt0000008')) return Response.json({ movie_results: [], tv_results: [] });
+      if (path.endsWith('/tt0000009') || path === '/3/movie/9' || path === '/3/movie/7')
+        return new Response(null, { status: 503 });
+      if (['Broken', 'Partial'].includes(params.get('query')))
+        return new Response(null, { status: 503 });
+      if (path === '/3/tv/3')
+        return Response.json({
+          ...film(3),
+          name: 'East',
+          original_name: 'East',
+          first_air_date: '2022-01-01',
+          number_of_seasons: 1,
+          number_of_episodes: 5,
+          seasons: [
+            { season_number: 1, name: 'First', episode_count: 5, poster_path: '/north.png' },
+          ],
+        });
       if (path.startsWith('/3/find/'))
         return Response.json({ movie_results: [film(Number(path.at(-1)))], tv_results: [] });
       if (path.endsWith('/recommendations')) return Response.json({ results: [film(2)] });
       if (path === '/3/discover/tv') return Response.json({ results: [], total_pages: 1 });
       if (path === '/3/movie/1' && params.get('append_to_response') === 'external_ids')
         return Response.json({ ...film(1), genres: [{ id: 18, name: 'Драма' }] });
+      if (params.get('append_to_response') === 'keywords')
+        return Response.json({
+          production_countries: [{ iso_3166_1: 'US' }],
+          keywords: { keywords: [{ id: 5565 }] },
+        });
       if (path.startsWith('/3/movie/')) return Response.json(film(Number(path.split('/')[3])));
       if (path === '/3/discover/movie')
         return Response.json({ results: [{ ...film(1), genre_ids: [18] }], total_pages: 1 });
@@ -88,7 +194,7 @@ function answer({ hostname, pathname: path, searchParams: params }) {
   return new Response(null, { status: 404 });
 }
 
-global.fetch = async (input, init = {}) => {
+async function fetchFixture(input, init = {}) {
   const url = new URL(input);
   const call = {
     host: url.hostname,
@@ -121,11 +227,14 @@ global.fetch = async (input, init = {}) => {
     log({ status: 'waiting' });
     while (fs.existsSync('/fixture/hold')) await sleep(5, undefined, { signal: init.signal });
   }
-  const response = answer(url);
+  const response = answer(
+    url,
+    init.body && url.hostname === 'shikimori.io' ? JSON.parse(init.body) : undefined,
+  );
   log({
     status: response.status,
     headers: Object.fromEntries(response.headers),
     sha256: hash(Buffer.from(await response.clone().arrayBuffer())),
   });
   return response;
-};
+}

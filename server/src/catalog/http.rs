@@ -30,7 +30,7 @@ pub(crate) fn router(pool: PgPool) -> Router {
         .with_state(pool)
 }
 
-fn response(status: StatusCode, body: Value) -> Response {
+pub(crate) fn response(status: StatusCode, body: Value) -> Response {
     (status, [(CONTENT_TYPE, crate::JSON)], body.to_string()).into_response()
 }
 
@@ -41,11 +41,11 @@ fn list(mut body: Value) -> Response {
     data(body)
 }
 
-fn error(status: StatusCode, code: &str, message: &str) -> Response {
+pub(crate) fn error(status: StatusCode, code: &str, message: &str) -> Response {
     response(status, json!({"error":{"code":code,"message":message}}))
 }
 
-fn internal_error() -> Response {
+pub(crate) fn internal_error() -> Response {
     error(
         StatusCode::INTERNAL_SERVER_ERROR,
         "INTERNAL_ERROR",
@@ -74,7 +74,7 @@ impl IntoResponse for CatalogError {
 }
 
 // Nest applies Number() before checking integer and range constraints.
-fn number(raw: &str) -> Option<f64> {
+pub(crate) fn number(raw: &str) -> Option<f64> {
     let s = raw.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'));
     if s.is_empty() {
         return Some(0.0);
@@ -155,7 +155,7 @@ fn artwork(
     Some(image)
 }
 
-fn card(item: &Item, route: &MediaRoute) -> Value {
+pub(crate) fn card(item: &Item, route: &MediaRoute) -> Value {
     let mut value = json!({
         "mediaRef":route.media_ref,"slug":route.slug,"type":item.r#type,"title":item.title,
         "originalTitle":item.original_title,"year":item.year,"shortDescription":item.short_description,

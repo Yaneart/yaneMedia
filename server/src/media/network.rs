@@ -134,6 +134,9 @@ fn anilist_cooldown(bytes: &[u8]) -> Option<Duration> {
 }
 
 impl Network {
+    pub(super) fn proxy_enabled(&self) -> bool {
+        !self.happ.is_empty()
+    }
     pub(super) fn new(happ: String, direct: String) -> std::result::Result<Self, &'static str> {
         for socket in [&happ, &direct] {
             if !socket.is_empty()
@@ -267,6 +270,17 @@ impl Network {
     }
 
     async fn open(&self, req: &Request, direct: bool) -> Result<Pending> {
+        // Only the isolated contract binary accepts synthetic HTTP over this socket.
+        #[cfg(feature = "contract-metadata")]
+        if self.happ == "/fixture/providers.sock" {
+            return Self::exchange(
+                UnixStream::connect(&self.happ).await.map_err(|_| DOWN)?,
+                &req.url,
+                &req.headers,
+                req.body.as_ref(),
+            )
+            .await;
+        }
         let port = req.url.port_or_known_default().ok_or(INVALID)?;
         let host = req.url.host_str().unwrap();
         let ips = match req.url.host().unwrap() {
@@ -369,6 +383,14 @@ impl Network {
                     .map_err(|_| INVALID)?;
             io = Box::new(self.tls.connect(name, io).await.map_err(|_| DOWN)?);
         }
+        Self::exchange(io, url, headers, body).await
+    }
+    async fn exchange(
+        io: impl Stream + 'static,
+        url: &Url,
+        headers: &HeaderMap,
+        body: Option<&Value>,
+    ) -> Result<Pending> {
         let (mut sender, conn) = http1::handshake(TokioIo::new(io)).await.map_err(|_| DOWN)?;
         let driver = AbortOnDropHandle::new(tokio::spawn(conn));
         let mut builder = hyper::Request::builder()

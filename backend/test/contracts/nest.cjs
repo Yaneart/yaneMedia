@@ -47,7 +47,7 @@ disable(
   'onApplicationBootstrap',
 );
 if (mode === 'public') disable(require(src + 'rooms/rooms.service').RoomsService, 'onModuleInit');
-if (external) require('./external-fetch.cjs');
+if (external) require('./external-fetch.cjs').install();
 else if (catalog) {
   Date.now = existsSync('/fixture/clock')
     ? () => Number(require('node:fs').readFileSync('/fixture/clock', 'utf8'))

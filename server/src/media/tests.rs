@@ -355,7 +355,7 @@ async fn happ_timeout_direct_doh_and_recovery() {
 #[tokio::test]
 async fn engine_retries_once_and_shares_retry_after_by_host() {
     let (t, happ, _direct) = fixture(true);
-    let e = engine(EngineConfig::default(), t);
+    let e = engine(EngineConfig::default(), Arc::new(t));
     let start = Instant::now();
     let (answer, ()) = tokio::join!(e.related(related(1)), async {
         happ.reply(IP, "429 Slow\r\nRetry-After: 1\r\n\r\n").await;
@@ -375,7 +375,7 @@ async fn engine_retries_once_and_shares_retry_after_by_host() {
 #[tokio::test]
 async fn cancel_active_and_queued_requests_then_reuse_slots() {
     let (t, happ, _) = fixture(false);
-    let e = engine(EngineConfig::default(), t);
+    let e = engine(EngineConfig::default(), Arc::new(t));
     let mut tasks = Vec::new();
     for id in 1..=102 {
         let clone = e.clone();

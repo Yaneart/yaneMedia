@@ -87,7 +87,7 @@ impl<'a> Scope<'a> {
 }
 
 // Editorial refs use a stricter grammar than general registry locators.
-fn external_id(key: &str) -> Option<(&'static str, &str)> {
+pub(crate) fn external_id(key: &str) -> Option<(&'static str, &str)> {
     let (name, value) = key.split_once(':')?;
     let (name, digits) = match name {
         "imdb" if value.starts_with("tt") && value.len() >= 9 => ("imdb", &value[2..]),
@@ -103,13 +103,13 @@ fn external_id(key: &str) -> Option<(&'static str, &str)> {
 
 // Keep all editorial reads in one PostgreSQL snapshot. Release the connection
 // before any registry operation, which may need its own write transaction.
-struct Snapshot<'p> {
+pub(crate) struct Snapshot<'p> {
     pool: &'p PgPool,
     tx: sqlx::Transaction<'static, sqlx::Postgres>,
 }
 
 impl<'p> Snapshot<'p> {
-    async fn open(pool: &'p PgPool) -> sqlx::Result<Self> {
+    pub(crate) async fn open(pool: &'p PgPool) -> sqlx::Result<Self> {
         let tx = pool
             .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .await?;
@@ -157,8 +157,26 @@ impl<'p> Snapshot<'p> {
             .await
     }
 
+    pub(crate) async fn editorial_ids(
+        &mut self,
+        locator: &str,
+    ) -> Result<Vec<String>, sqlx::Error> {
+        sqlx::query_scalar(
+            "select a.external_media_ref from media_catalog_identities m
+            join catalog_revisions r on r.id=m.revision_id
+            join media_catalog_identities a using (revision_id, media_ref)
+            where r.status='published' and m.external_media_ref=$1",
+        )
+        .bind(locator)
+        .fetch_all(&mut *self.tx)
+        .await
+    }
+
     // Old links still match ready items removed from active collections.
-    async fn item_matches<'a>(&mut self, refs: &[&'a str]) -> sqlx::Result<Vec<(&'a str, Item)>> {
+    pub(crate) async fn item_matches<'a>(
+        &mut self,
+        refs: &[&'a str],
+    ) -> sqlx::Result<Vec<(&'a str, Item)>> {
         if refs.is_empty() {
             return Ok(vec![]);
         }
@@ -187,7 +205,7 @@ impl<'p> Snapshot<'p> {
         self.register(rows.iter().map(|row| &row.item)).await
     }
 
-    async fn register<'a>(
+    pub(crate) async fn register<'a>(
         mut self,
         rows: impl IntoIterator<Item = &'a Item>,
     ) -> Result<IndexMap<&'a str, MediaRoute>, CatalogError> {
