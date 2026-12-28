@@ -285,6 +285,38 @@ module.exports = async function ({
         [{ state: 'stopping', version: ++version, cleanup: true }],
       );
   }
+  // Fail at COMMIT, after the writes but before any logout signal can escape.
+  const [operation, table] =
+    mode === 'home' ? ['update', 'torrent_sessions'] : ['delete', 'sessions'];
+  // nextval survives rollback, so an unrelated 500 cannot pass this check.
+  await rows('create sequence revoke_failures');
+  let failures = 0;
+  await rows(`create function fail_revoke() returns trigger language plpgsql as $$
+    begin
+      perform nextval('revoke_failures');
+      raise exception 'fixture rollback';
+    end $$`);
+  async function rollback(device, action, sockets) {
+    await rows(`create constraint trigger fail_revoke after ${operation} on ${table}
+      deferrable initially deferred for each row execute function fail_revoke()`);
+    try {
+      await call(device, 500, action);
+    } finally {
+      await rows('drop trigger fail_revoke on ' + table);
+    }
+    assert.deepEqual(await rows('select last_value::int from revoke_failures where is_called'), [
+      { last_value: ++failures },
+    ]);
+    for (const { ws } of sockets) {
+      const pong = once(ws, 'pong', { signal: AbortSignal.timeout(3000) });
+      ws.ping();
+      await pong;
+    }
+    assert.equal(messages.filter((x) => x.disconnect).length, disconnects);
+    if (room) assert.deepEqual(voice, ['ready']);
+    for (const owner of ['a', 'b'])
+      assert.equal((await call(owner, 200, web.me)).user.email, email);
+  }
   for (const options of [
     { origin: 'https://other.example', headers: { cookie: cookie(devices.a) } },
     { headers: { cookie: cookie(devices.a) } },
@@ -315,6 +347,7 @@ module.exports = async function ({
       if (room) assert.deepEqual(voice, ['ready']);
     }
   }
+  await rollback('a', web.logout, [one, two]);
   await a(web.logout);
   await revoked([one], 1, true);
   assert.equal(two.ws.readyState, WebSocket.OPEN);
@@ -327,13 +360,25 @@ module.exports = async function ({
   assert.equal((await call('b', 200, web.me)).user.email, email);
   await a(login);
   const three = await socket(devices.a, true);
-  const request = (email) => guest(200, () => web.requestPasswordReset({ email }));
+  async function request(email) {
+    const start = performance.now();
+    const result = await guest(200, () => web.requestPasswordReset({ email }));
+    assert(performance.now() - start >= 490);
+    return result;
+  }
   const hidden = await request('nobody@example.org');
+  assert.deepEqual(hidden, { success: true });
   assert.equal(mails().length, 3);
   assert.deepEqual(await request(email), hidden);
   const resetToken = await letter(3, email, '/reset-password');
   const reset = () => web.resetPassword({ token: resetToken, password: next });
   await stream();
+  assert.deepEqual(await request(email), hidden);
+  assert.equal(mails().length, 4);
+  await rows("update password_reset_tokens set expires_at=now()-interval '1 second'");
+  await guest(400, reset);
+  await rows("update password_reset_tokens set expires_at=now()+interval '1 hour'");
+  await rollback('guest', reset, [two, three]);
   await guest(200, reset);
   await revoked([two, three], 0);
   if (sessions) {
@@ -347,6 +392,17 @@ module.exports = async function ({
   // The first source IP exhausted its five logins. Exercise a separate bucket.
   changeAddress();
   if (sessions) await guest(429, login, { forwarded: '192.0.2.1' });
+  assert.deepEqual(await request('tg@example.org'), hidden);
+  assert.deepEqual(await request('tg@example.org'), hidden);
+  assert.equal(messages.filter((x) => x.rejected).length, 1);
+  assert.equal(
+    (
+      await rows(
+        'select from password_reset_tokens t join users u on u.id=t.user_id where u.registered_with_telegram',
+      )
+    ).length,
+    1,
+  );
   await guest(401, login);
   const updated = () => web.login({ email, password: next });
   await a(updated);
@@ -359,9 +415,15 @@ module.exports = async function ({
   await call('b', 200, updated);
   const four = await socket(devices.a, true);
   await stream();
+  const five = await socket(devices.b);
+  await rollback('tg', ban, [four, five]);
   await tg(ban, 204);
-  await revoked([four], 0);
-  assert.equal(last().disconnects, 8);
+  await revoked([four, five], 0);
+  assert.deepEqual(await rows('select action, subject_user_id from moderation_events'), [
+    { action: 'account_ban', subject_user_id: id },
+  ]);
+  for (const owner of ['a', 'b'])
+    assert.deepEqual(await call(owner, 200, web.me, { denied: true }), { user: null });
   assert.deepEqual((await tg(web.me)).user, { ...linked, canManagePlaybackAds: true });
   await a(patch, 401);
   await guest(403, updated, { code: 'ACCOUNT_BANNED' });

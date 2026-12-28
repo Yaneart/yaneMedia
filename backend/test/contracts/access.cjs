@@ -151,6 +151,7 @@ async function history(mode, db, child, messages, pilot) {
   // Compare exact rows on denied requests, including opaque hashes. Never serialize these.
   const raw = () =>
     rows(`select (select jsonb_agg(u order by id) from users u),
+    (select jsonb_agg(e order by id) from moderation_events e) audit,
     (select jsonb_agg(s order by token_hash) from sessions s) sessions,
     (select jsonb_agg(t order by token_hash) from email_verification_tokens t) verification,
     (select jsonb_agg(t order by token_hash) from password_reset_tokens t) reset,
@@ -164,6 +165,7 @@ async function history(mode, db, child, messages, pilot) {
     401: 'AUTH_REQUIRED',
     403: 'ACTION_FORBIDDEN',
     429: 'RATE_LIMITED',
+    500: 'INTERNAL_ERROR',
   };
   async function call(device, status, action, options = {}) {
     const jar = devices[device];
@@ -363,7 +365,9 @@ async function main() {
     const first = await run(mode, 1);
     const second = await run(mode, 2);
     compare(first, second);
-    const logout = second.find((r) => r.path === '/auth/logout' && r.device === 'a');
+    const logout = second.find(
+      (r) => r.path === '/auth/logout' && r.device === 'a' && r.status === 200,
+    );
     for (const field of ['status', 'body', 'db', 'changes', 'signals']) {
       const changed = second.with(second.indexOf(logout), { ...logout, [field]: null });
       assert.throws(() => compare(first, changed), assert.AssertionError);
