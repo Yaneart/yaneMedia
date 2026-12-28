@@ -1,5 +1,6 @@
 //! One immutable engine per server or catalog sync process.
 mod artwork;
+mod availability;
 mod country;
 mod dto;
 mod feeds;
@@ -241,6 +242,7 @@ struct App {
     service: Service,
     summaries: summaries::Cache,
     seasons: seasons::Cache,
+    embeds: availability::Cache,
     ages: feeds::AgeCache,
     releases: releases::Cache,
     artwork: artwork::Cache,
@@ -289,6 +291,13 @@ fn anime_ids(ids: &mut ExternalIds) {
     }
 }
 
+struct Lookup {
+    ids: ExternalIds,
+    kind: Option<MediaType>,
+    published: Option<catalog::Item>,
+    route: Option<MediaRoute>,
+}
+
 impl App {
     async fn register(
         &self,
@@ -316,14 +325,10 @@ impl App {
             .route)
     }
 
-    async fn details(
-        &self,
-        locator: &str,
-        view: DetailView,
-    ) -> Result<Option<(Value, bool, bool)>, Problem> {
+    async fn lookup(&self, locator: &str) -> Result<Option<Lookup>, Problem> {
         let known = registry::resolve(&self.pool, locator).await?;
         let mut snapshot = catalog::Snapshot::open(&self.pool).await?;
-        let (ids, kind, aliases) = if let Some(work) = known {
+        let (ids, kind, aliases) = if let Some(work) = known.as_ref() {
             let kind = serde_json::from_value(json!(work.r#type)).map_err(|_| Problem::Internal)?;
             let mut ids: ExternalIds =
                 serde_json::from_value(json!(work.ids)).map_err(|_| Problem::Internal)?;
@@ -333,7 +338,7 @@ impl App {
                     ids.remove(&Namespace::MyAnimeList);
                 }
             }
-            (ids, Some(kind), work.aliases)
+            (ids, Some(kind), work.aliases.clone())
         } else {
             let mut refs = snapshot.editorial_ids(locator).await?;
             if refs.is_empty() {
@@ -371,6 +376,28 @@ impl App {
                 registry::MediaType::Series => MediaType::Series,
             })
             .or(kind);
+        Ok(Some(Lookup {
+            ids,
+            kind,
+            published,
+            route: known.map(|w| w.route),
+        }))
+    }
+
+    async fn details(
+        &self,
+        locator: &str,
+        view: DetailView,
+    ) -> Result<Option<(Value, bool, bool)>, Problem> {
+        let Some(Lookup {
+            ids,
+            kind,
+            published,
+            ..
+        }) = self.lookup(locator).await?
+        else {
+            return Ok(None);
+        };
         let reply = self
             .service
             .engine
@@ -410,6 +437,7 @@ impl App {
             value = json!({"details":value,"degraded":degraded});
             if m.item.r#type == MediaType::Anime
                 && let Some(chain) = self.chain(&route, &m, ids).await?
+                && chain.as_array().is_some_and(|v| v.len() > 1)
             {
                 value["animeSeasonChain"] = chain
             }

@@ -31,7 +31,7 @@ fn key(ids: &ExternalIds) -> Option<String> {
 fn numbered(kind: Option<&str>) -> bool {
     matches!(kind, Some("tv" | "ona"))
 }
-fn playable(status: Option<&str>) -> bool {
+pub(super) fn playable(status: Option<&str>) -> bool {
     matches!(status, Some("released" | "ended" | "ongoing"))
 }
 fn declared(title: &str, original: Option<&str>) -> Option<usize> {
@@ -43,16 +43,30 @@ fn declared(title: &str, original: Option<&str>) -> Option<usize> {
         c.get(1).or(c.get(2))?.as_str().parse().ok()
     })
 }
-fn part(title: &str) -> (String, usize) {
+pub(super) fn parse_part(title: &str) -> Option<(String, usize)> {
     static PART: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)(?:(?-u:\b)(?:part|cour)\s*([1-9][0-9]?)(?-u:\b)|(?-u:\b)([1-9][0-9]?)(?:st|nd|rd|th)\s+cour(?-u:\b)|часть\s*([1-9][0-9]?))").unwrap()
     });
     let n = PART
-        .captures(title)
-        .and_then(|c| c.iter().skip(1).flatten().next()?.as_str().parse().ok())
-        .unwrap_or(1);
-    let base = PART
-        .replace(title, "")
+        .captures(title)?
+        .iter()
+        .skip(1)
+        .flatten()
+        .next()?
+        .as_str()
+        .parse()
+        .ok()?;
+    Some((
+        PART.replace(title, "")
+            .trim()
+            .trim_end_matches([' ', '.', ':', '–', '—', '-'])
+            .into(),
+        n,
+    ))
+}
+fn part(title: &str) -> (String, usize) {
+    let (title, n) = parse_part(title).unwrap_or_else(|| (title.into(), 1));
+    let base = title
         .nfkc()
         .flat_map(char::to_lowercase)
         .map(|c| if c == '×' { 'x' } else { c })
@@ -274,16 +288,22 @@ impl App {
                 .filter(|(expires, _)| *expires > Instant::now())
                 .map(|(_, v)| v.clone())
         };
-        let result = |values: &Vec<Value>| (values.len() > 1).then(|| Value::Array(values.clone()));
+        let result =
+            |values: &Vec<Value>| (!values.is_empty()).then(|| Value::Array(values.clone()));
         if let Some(v) = cached() {
             return Ok(result(&v));
         }
-        if !numbered(m.fields.anime_kind.as_deref()) || !playable(m.fields.status) {
+        if m.fields.anime_kind.as_deref() == Some("movie") || !playable(m.fields.status) {
             return Ok(None);
         }
         let Some(mut initial) = Node::from_details(m) else {
             return Ok(None);
         };
+        if !numbered(m.fields.anime_kind.as_deref()) {
+            return Ok(Some(
+                json!([{"number":1,"releaseIndex":0,"mediaRef":route.media_ref,"episodesCount":initial.count,"seasonEpisodeOffset":0,"absoluteEpisodeOffset":0}]),
+            ));
+        }
         initial.ids.extend(ids);
         if key(&initial.ids).is_none() {
             return Ok(None);

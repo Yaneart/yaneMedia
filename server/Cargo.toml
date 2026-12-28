@@ -13,7 +13,7 @@ axum = { version = "0.8", default-features = false, features = ["http1", "tokio"
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 indexmap = "2"
 thiserror = "2"
-time = { version = "0.3", features = ["parsing"] }
+time = { version = "0.3", features = ["parsing", "formatting"] }
 rustix = { version = "1", features = ["fs"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

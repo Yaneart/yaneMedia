@@ -25,6 +25,7 @@ pub(crate) fn router(
         service,
         summaries: Default::default(),
         seasons: Default::default(),
+        embeds: Default::default(),
         ages: Default::default(),
         releases: Default::default(),
         artwork: artwork::Cache::new(root),
@@ -48,6 +49,10 @@ pub(crate) fn router(
         .route("/api/v1/media/kids/details/{locator}", get(feeds::details))
         .route("/api/v1/media/search", get(search))
         .route("/api/v1/media/{locator}", get(details))
+        .route(
+            "/api/v1/media/{locator}/availability",
+            get(availability::get),
+        )
         .route("/api/v1/media/summaries/resolve", post(resolve))
         .route_layer(axum::middleware::map_response(async |mut r: Response| {
             r.headers_mut()

@@ -53,6 +53,10 @@ function anime(id) {
   };
 }
 function answer({ hostname, pathname: path, searchParams: params }, body) {
+  if (process.env.VIDEO_FIXTURE) {
+    const video = require('./video-answers.cjs')(hostname, path, params);
+    if (video) return video;
+  }
   if (process.env.FEEDS_FIXTURE) {
     const result = require('./feed-answers.cjs')({ hostname, path, params, body, film, anime });
     if (result) return result;
