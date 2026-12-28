@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { fork } = require('node:child_process');
+const { fork, spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { writeFileSync } = require('node:fs');
 const { setTimeout: wait } = require('node:timers/promises');
@@ -11,6 +11,8 @@ const base = 'http://127.0.0.1:3100/api/v1';
 const session = 'yanemedia_session';
 const flow = 'yanemedia_telegram';
 const http = global.fetch;
+const proxy = base.replace(':3100/', ':18180/');
+const sessions = process.argv[2] === '--sessions';
 let step = 'setup';
 
 function expectedLimit(method, path) {
@@ -54,6 +56,8 @@ async function run(mode, copy) {
       TELEGRAM_REDIRECT_URI: origin + '/api/v1/auth/telegram/callback',
     },
   });
+  const pilot = sessions && copy === 2;
+  const children = [child];
   const messages = [];
   child.on('message', (message) => messages.push(message));
   try {
@@ -62,14 +66,37 @@ async function run(mode, copy) {
       if ((await http(base + '/health').catch(() => null))?.ok) break;
       await wait(100);
     }
-    return await connected(name, (db) => history(mode, db, child, messages));
+    if (pilot) {
+      const rust = spawn('/' + mode + '-server', [], {
+        stdio: 'ignore',
+        env: {
+          ...process.env,
+          PORT: '3200',
+          DATABASE_URL: url + name,
+          FRONTEND_ORIGIN: origin,
+          MEDIA_ASSETS_ROOT: '/fixture/media',
+        },
+      });
+      const caddy = spawn('caddy', ['run', '--config', 'test/contracts/Caddyfile'], {
+        stdio: 'ignore',
+        env: { ...process.env, PILOT: 'sessions' },
+      });
+      children.push(rust, caddy);
+      for (let i = 0; ; i++) {
+        assert(i < 100 && rust.exitCode === null && caddy.exitCode === null);
+        const res = await http(proxy + '/auth/me').catch(() => null);
+        if (res?.ok && res.headers.get('x-pilot-owner') === 'axum') break;
+        await wait(100);
+      }
+    }
+    return await connected(name, (db) => history(mode, db, child, messages, pilot));
   } finally {
     global.fetch = http;
-    if (child.kill()) await once(child, 'exit');
+    for (const proc of children.reverse()) if (proc.kill()) await once(proc, 'exit');
   }
 }
 
-async function history(mode, db, child, messages) {
+async function history(mode, db, child, messages, pilot) {
   let dispatcher;
   function changeAddress() {
     dispatcher = new Agent({ localAddress: '127.0.0.2' });
@@ -125,9 +152,13 @@ async function history(mode, db, child, messages) {
       if (options.cross) headers.set('Sec-Fetch-Site', 'cross-site');
       if (options.noCsrf) headers.delete('x-yanemedia-csrf');
       if (init.credentials === 'include' || options.redirect) headers.set('Cookie', cookie(jar));
-      const response = await http(url, {
+      if (options.forwarded) headers.set('X-Forwarded-For', options.forwarded);
+      // Nest keys by socket IP. Keep the second independent login bucket direct.
+      const viaProxy =
+        pilot && !options.direct && (path === '/auth/me' || !dispatcher || options.forwarded);
+      const response = await http(viaProxy ? url.replace(base, proxy) : url, {
         ...init,
-        dispatcher,
+        dispatcher: options.forwarded && !pilot ? undefined : dispatcher,
         headers,
         redirect: 'manual',
         signal: AbortSignal.timeout(5000),
@@ -135,6 +166,12 @@ async function history(mode, db, child, messages) {
       assert.equal(response.status, status);
       if (status === 204) assert.equal(await response.text(), '');
       const h = response.headers;
+      if (viaProxy) assert.equal(h.get('x-pilot-owner'), path === '/auth/me' ? 'axum' : 'nest');
+      if (path === '/auth/me') {
+        assert.equal(h.get('access-control-allow-origin'), origin);
+        assert.equal(h.get('access-control-allow-credentials'), 'true');
+        assert.equal(h.get('etag'), null);
+      }
       const changes = [];
       for (const entry of h.getSetCookie()) {
         const [pair, ...attrs] = entry.split('; ');
@@ -240,6 +277,7 @@ async function history(mode, db, child, messages) {
   }
   await require('./access-history.cjs')({
     changeAddress,
+    sessions,
     mode,
     http,
     rows,

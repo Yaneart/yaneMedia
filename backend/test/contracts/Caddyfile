@@ -23,6 +23,21 @@
 	}
 }
 
+(sessions) {
+	@me {
+		method GET HEAD
+		path /api/v1/auth/me
+	}
+	handle @me {
+		reverse_proxy 127.0.0.1:3200 {
+			header_down X-Pilot-Owner axum
+		}
+	}
+	handle {
+		import nest
+	}
+}
+
 (catalog) {
 	@editorial {
 		method GET HEAD

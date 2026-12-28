@@ -1,4 +1,5 @@
 mod assets;
+pub mod auth;
 pub mod catalog;
 mod config;
 mod database;
@@ -59,14 +60,14 @@ async fn serve(
         .with_state(root)
         .merge(
             pool.map(|pool| {
-                media::router(
+                auth::router(pool.clone()).merge(media::router(
                     pool,
                     engine,
                     &mut warmup,
                     config.media_root.join("external"),
                     config.template,
                     origin.to_str().unwrap().to_owned(),
-                )
+                ))
             })
             .unwrap_or_else(|| Router::new().fallback(not_found)),
         )

@@ -6,6 +6,7 @@ const web = require('/web.cjs');
 
 module.exports = async function ({
   changeAddress,
+  sessions,
   mode,
   http,
   rows,
@@ -83,7 +84,7 @@ module.exports = async function ({
   await guest(201, register, { origin: null });
   const first = await letter(0, email);
   await guest(409, register, { code: 'EMAIL_VERIFICATION_REQUIRED' });
-  await guest(403, login);
+  await guest(403, login, { direct: true });
   await rows("update email_verification_tokens set created_at=now()-interval '2 minutes'");
   await guest(200, () => web.resendVerification({ email }));
   const token = await letter(1, email);
@@ -108,6 +109,24 @@ module.exports = async function ({
       1,
     );
   assert.notEqual(devices.a[session], devices.b[session]);
+  if (sessions) {
+    assert.deepEqual(await a(web.me, 200, { direct: true }), { user });
+    const current = devices.a[session];
+    devices.a[session] = 'malformed';
+    assert.deepEqual(await a(web.me, 200, { denied: true }), { user: null });
+    devices.a[session] = current;
+    assert.deepEqual(await a(web.me, 200, { origin: 'https://other.example' }), { user });
+    await rows('update users set email_verified_at=null where id=$1', [id]);
+    assert.deepEqual(await a(web.me, 200, { denied: true }), { user: null });
+    await rows(
+      "update users set email_verified_at=now(), banned_at=now(), banned_until=now()+interval '1 hour' where id=$1",
+      [id],
+    );
+    assert.deepEqual(await a(web.me, 200, { denied: true }), { user: null });
+    await rows("update users set banned_until=now()-interval '1 minute' where id=$1", [id]);
+    assert.deepEqual(await a(web.me), { user });
+    await rows('update users set banned_until=null where id=$1', [id]);
+  }
   await rows('update users set banned_at=now() where id=$1', [id]);
   assert.equal((await a(web.me)).user, null);
   await a(patch, 401);
@@ -280,12 +299,31 @@ module.exports = async function ({
   }
   const one = await socket(devices.a, true),
     two = await socket(devices.b);
-  const logoutHash = hashToken(devices.a[session]);
+  const oldCookie = devices.a[session];
+  const logoutHash = hashToken(oldCookie);
   await stream();
+  if (sessions) {
+    for (const options of [
+      { noCsrf: true },
+      { origin: 'https://other.example' },
+      { cross: true },
+    ]) {
+      await a(web.logout, 403, options);
+      assert.equal(one.ws.readyState, WebSocket.OPEN);
+      assert.equal(two.ws.readyState, WebSocket.OPEN);
+      assert(!messages.some((x) => x.disconnect));
+      if (room) assert.deepEqual(voice, ['ready']);
+    }
+  }
   await a(web.logout);
   await revoked([one], 1, true);
   assert.equal(two.ws.readyState, WebSocket.OPEN);
   assert.equal((await a(web.me)).user, null);
+  if (sessions) {
+    devices.a[session] = oldCookie;
+    assert.deepEqual(await a(web.me, 200, { denied: true }), { user: null });
+    delete devices.a[session];
+  }
   assert.equal((await call('b', 200, web.me)).user.email, email);
   await a(login);
   const three = await socket(devices.a, true);
@@ -298,12 +336,17 @@ module.exports = async function ({
   await stream();
   await guest(200, reset);
   await revoked([two, three], 0);
+  if (sessions) {
+    for (const device of ['a', 'b'])
+      assert.deepEqual(await call(device, 200, web.me, { denied: true }), { user: null });
+  }
   await guest(400, reset);
   await a(web.getPrivateProfile, 401);
   await call('b', 401, web.getPrivateProfile);
   await guest(429, login);
   // The first source IP exhausted its five logins. Exercise a separate bucket.
   changeAddress();
+  if (sessions) await guest(429, login, { forwarded: '192.0.2.1' });
   await guest(401, login);
   const updated = () => web.login({ email, password: next });
   await a(updated);

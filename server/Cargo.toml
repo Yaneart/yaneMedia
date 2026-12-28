@@ -26,6 +26,7 @@ tokio-util = { version = "0.7", features = ["io", "rt"] }
 unicode-normalization = "0.1"
 regex = "1"
 url = "2"
+percent-encoding = "2"
 libloading = "0.9"
 media-engine = { git = "https://github.com/Yaneart/media-engine.git", rev = "3c8ccd863bbde1faf9d68f953834073d466271fd", version = "=0.1.0" }
 hyper = { version = "1", features = ["client", "http1"] }
