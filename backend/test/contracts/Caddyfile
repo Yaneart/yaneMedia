@@ -26,7 +26,17 @@
 (registration) {
 	@registration {
 		method POST
-		path_regexp credentials (?i)^/api/v1/auth/(login|register|resend-verification|verify-email)/?$
+		path_regexp credentials (?i)^/api/v1/auth/(login|register|resend-verification|verify-email|email/(add|confirm)|telegram/start)/?$
+	}
+	@telegram {
+		method GET HEAD
+		path_regexp telegram (?i)^/api/v1/auth/telegram(/callback)?/?$
+	}
+	handle @telegram {
+		uri strip_suffix /
+		reverse_proxy 127.0.0.1:3200 {
+			header_down X-Pilot-Owner axum
+		}
 	}
 	handle @registration {
 		uri strip_suffix /

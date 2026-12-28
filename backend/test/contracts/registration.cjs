@@ -34,6 +34,7 @@ function receiver(letters, mode) {
           data = null;
           reply(
             letters.length === 1 ||
+              to === 'rejected-add@example.org' ||
               (to === 'reject@example.org' && letters.filter((l) => l.to === to).length === 2)
               ? '550 refused'
               : '250 accepted',
@@ -127,6 +128,9 @@ exports.history = async function ({ db, pilot, missing, base, proxy, origin, mod
   }
   try {
     if (missing) {
+      global.fetch = (url, init) => http(url.replace(base, proxy), init);
+      assert.deepEqual(await web.getTelegramStatus(), { enabled: false });
+      await post('telegram/start', { mode: 'login' }, 503);
       await post(reg, { ...fields, email: 'missing@example.org' }, 503);
       const old = await rows('select * from email_verification_tokens order by token_hash');
       await post(send, { email: 'race@example.org' }, 503);
@@ -321,6 +325,17 @@ exports.history = async function ({ db, pilot, missing, base, proxy, origin, mod
     await post('login', fields, 403, 0, false, false);
     global.fetch = http;
     await require('./login.cjs')({ rows, pilot, proxy, base, mode, fields, fourth, trace });
+    await require('./telegram.cjs')({
+      rows,
+      pilot,
+      proxy,
+      base,
+      mode,
+      trace,
+      origin,
+      letters,
+      password,
+    });
     return trace;
   } finally {
     global.fetch = http;

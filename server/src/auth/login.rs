@@ -73,8 +73,24 @@ pub(super) async fn login(
         ));
     }
 
-    let Some(token) = generate_token() else {
+    let Some(cookie) = create_session(tx, config, &id).await? else {
         return Ok(internal_error());
+    };
+    let user = Session::from_row(user).public_user();
+    Ok((
+        [(SET_COOKIE, cookie)],
+        response(StatusCode::OK, json!({"data":{"user":user}})),
+    )
+        .into_response())
+}
+
+pub(super) async fn create_session(
+    mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    config: &SessionConfig,
+    id: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    let Some(token) = generate_token() else {
+        return Ok(None);
     };
     let expires: i64 = sqlx::query_scalar(
         "INSERT INTO sessions (token_hash,user_id,expires_at)
@@ -92,10 +108,5 @@ pub(super) async fn login(
     let cookie = format!(
         "yanemedia_session={token}; Path=/; Expires={date}; HttpOnly{secure}; SameSite=Lax"
     );
-    let user = Session::from_row(user).public_user();
-    Ok((
-        [(SET_COOKIE, cookie)],
-        response(StatusCode::OK, json!({"data":{"user":user}})),
-    )
-        .into_response())
+    Ok(Some(cookie))
 }

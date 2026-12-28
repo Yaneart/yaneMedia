@@ -6,10 +6,11 @@ if (!process.env.TEST_SMTP)
     },
   });
 const { TelegramLoginService } = require('../../src/auth/telegram-login.service');
-TelegramLoginService.prototype.exchange = async function (code, verifier) {
-  if (code !== 'fixture' || !verifier) throw Error();
-  return { subject: '12345678', displayName: 'Telegram' };
-};
+if (!process.env.TEST_SMTP)
+  TelegramLoginService.prototype.exchange = async function (code, verifier) {
+    if (code !== 'fixture' || !verifier) throw Error();
+    return { subject: '12345678', displayName: 'Telegram' };
+  };
 
 const { FriendsSocket } = require('../../src/friends/friends.socket');
 const init = FriendsSocket.prototype.onModuleInit;

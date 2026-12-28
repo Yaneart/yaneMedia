@@ -442,6 +442,30 @@ probe/audio/timeline и переводит сессию в probing с новым
   пользователя, что и GET me, с Cache-Control: no-store. При откате
   сессии сохраняются, возвращаются общий лимит Caddy и риск выдачи сессии
   при одновременном сбросе пароля. Рабочий владелец и отзыв остаются у NestJS.
+- На [стенде B05-05](../backend/test/contracts/README.md#вход-через-telegram-b05-05)
+  [Axum](../server/src/auth/registration/telegram.rs) обслуживает в обоих режимах
+  GET `/api/v1/auth/telegram`, POST `telegram/start` и GET `telegram/callback`.
+  Нужны TELEGRAM_CLIENT_ID, TELEGRAM_CLIENT_SECRET и TELEGRAM_REDIRECT_URI
+  с путём `/api/v1/auth/telegram/callback`, HTTPS вне localhost и 127.0.0.1.
+  При отсутствующих, неполных или некорректных параметрах Axum отключает
+  интеграцию, как и при отсутствии SMTP. Статус возвращает enabled=false,
+  start для входа отвечает 503. NestJS при неполной или ошибочной конфигурации
+  прерывает запуск. До отката проверьте всю тройку параметров или уберите её.
+  Cookie потока действует десять минут, в production используется
+  `__Host-yanemedia_telegram`. При превышении бюджета cookie в 4000 байт
+  пропускаем returnTo. Callback сверяет state и исходную сессию, использует
+  PKCE S256 и [проверяет ID token RS256](../server/src/auth/registration/provider.rs).
+  При наличии azp он должен совпадать с клиентом. Откат на NestJS ослабляет
+  эту проверку при одном aud. Ответ 303 имеет no-store и no-referrer.
+- [Добавление почты](../server/src/auth/registration/email.rs) через POST
+  `/api/v1/auth/email/add` и `/api/v1/auth/email/confirm` требует сессии
+  владельца и CSRF. Адрес и пароль применяются вместе по ссылке
+  `/verify-email?add=1#token=…`. При конкуренции за адрес возвращается 409.
+  Лимиты start/add/confirm за минуту составляют 5/3/5, для письма действует
+  дополнительный интервал в минуту на аккаунт. Если SMTP явно отклоняет
+  новое письмо, Axum восстанавливает предыдущую ссылку, пока её не заменили
+  или не использовали. NestJS удаляет новую ссылку без восстановления старой.
+  Рабочий сервер остаётся на NestJS.
 - Избранное, история и прогресс изолированы по `userId`.
 - Профили, оценки, рецензии, комментарии и модерация разделены по предметным модулям и используют
   только канонические `work_*` media refs.

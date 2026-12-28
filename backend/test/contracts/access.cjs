@@ -48,6 +48,12 @@ async function run(mode, copy, missing = false) {
       }
     : {};
   if (registration && mode === 'public') settings.SESSION_TTL_DAYS = '7';
+  if (!missing)
+    Object.assign(settings, {
+      TELEGRAM_CLIENT_ID: '123',
+      TELEGRAM_CLIENT_SECRET: 'fixture',
+      TELEGRAM_REDIRECT_URI: origin + '/api/v1/auth/telegram/callback',
+    });
   const key = require('node:crypto').randomBytes(32).toString('hex');
   const name = mode + '_' + copy;
   if (!missing)
@@ -68,9 +74,6 @@ async function run(mode, copy, missing = false) {
       SMTP_PASSWORD: 'fixture',
       MAIL_FROM: 'test@example.org',
       ...settings,
-      TELEGRAM_CLIENT_ID: '123',
-      TELEGRAM_CLIENT_SECRET: 'fixture',
-      TELEGRAM_REDIRECT_URI: origin + '/api/v1/auth/telegram/callback',
     },
   });
   const pilot = (sessions || registration) && copy === 2;

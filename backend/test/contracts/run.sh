@@ -26,6 +26,7 @@ if [[ ${1:-} == --rust-db ]]; then
   auth=(-e POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256)
 fi
 if [[ ${1:-} == --media-switch ]]; then pg_args=(-c shared_preload_libraries=pg_stat_statements); fi
+if [[ ${1:-} == --registration ]]; then auth+=(--add-host oauth.telegram.org:127.0.0.1); fi
 db=$(docker run --rm -d --network none --tmpfs /var/lib/postgresql \
   "${auth[@]}" \
   -e POSTGRES_USER=pilot -e POSTGRES_PASSWORD=pilot -e POSTGRES_DB=pilot postgres:18.6-alpine "${pg_args[@]}")
@@ -59,7 +60,7 @@ if [[ ${1:-} == --registration || ${1:-} == --sessions || ${1:-} == --access || 
     if [[ $1 == --registration ]]; then
       smtp=$(mktemp -d "${TMPDIR:?}/smtp.XXXXXXXX")
       openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
-        -addext subjectAltName=IP:127.0.0.1,DNS:localhost -addext basicConstraints=CA:FALSE \
+        -addext subjectAltName=IP:127.0.0.1,DNS:localhost,DNS:oauth.telegram.org -addext basicConstraints=CA:FALSE \
         -keyout "$smtp/key.pem" -out "$smtp/cert.pem" 2>/dev/null
       probe+=(-v "$smtp:/smtp:ro")
     fi

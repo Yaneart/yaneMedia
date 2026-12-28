@@ -13,7 +13,12 @@ use std::{
     sync::{Arc, LazyLock},
 };
 
+mod email;
+mod provider;
+mod telegram;
+
 struct Credentials {
+    telegram: Option<provider::Provider>,
     pool: PgPool,
     origin: HeaderValue,
     mail: Option<Mail>,
@@ -27,7 +32,13 @@ pub(super) fn router(pool: PgPool, origin: HeaderValue, session: SessionConfig) 
         .route("/api/v1/auth/register", post(handle))
         .route("/api/v1/auth/resend-verification", post(handle))
         .route("/api/v1/auth/verify-email", post(handle))
+        .route("/api/v1/auth/telegram", get(telegram::status))
+        .route("/api/v1/auth/telegram/start", post(handle))
+        .route("/api/v1/auth/telegram/callback", get(telegram::callback))
+        .route("/api/v1/auth/email/add", post(handle))
+        .route("/api/v1/auth/email/confirm", post(handle))
         .with_state(Arc::new(Credentials {
+            telegram: provider::Provider::load(),
             pool,
             session,
             origin,
@@ -59,7 +70,18 @@ async fn handle(
         "/api/v1/auth/login" => ("login", 5),
         "/api/v1/auth/register" => ("register", 5),
         "/api/v1/auth/verify-email" => ("verify", 5),
+        "/api/v1/auth/telegram/start" => ("start", 5),
+        "/api/v1/auth/email/add" => ("add", 3),
+        "/api/v1/auth/email/confirm" => ("confirm", 5),
         _ => ("resend", 3),
+    };
+    let owner = if matches!(path, "add" | "confirm") {
+        match Session::required(&state.pool, req.headers()).await {
+            Ok(user) => Some(user),
+            Err(e) => return e.into_response(),
+        }
+    } else {
+        None
     };
     let headers = match state.limits.check(peer.ip(), req.headers(), path, limit) {
         Ok(h) => h,
@@ -77,7 +99,7 @@ async fn handle(
         }
     };
     let result = state
-        .process(path, req)
+        .process(path, req, owner)
         .await
         .unwrap_or_else(|_| internal_error());
     (no_store, headers, result).into_response()
@@ -150,7 +172,12 @@ async fn hash_password(password: String) -> Option<String> {
 const INVALID_LINK: &str = "Ссылка недействительна или срок её действия истёк";
 
 impl Credentials {
-    async fn process(self: Arc<Self>, path: &str, req: Request) -> Result<Response, sqlx::Error> {
+    async fn process(
+        self: Arc<Self>,
+        path: &str,
+        req: Request,
+        owner: Option<Session>,
+    ) -> Result<Response, sqlx::Error> {
         if !req
             .headers()
             .get(CONTENT_TYPE)
@@ -165,7 +192,9 @@ impl Credentials {
         {
             return Ok(bad_input());
         }
-        let Ok(bytes) = axum::body::to_bytes(req.into_body(), 102400).await else {
+        let (parts, body_stream) = req.into_parts();
+        let session = token_hash(&parts.headers);
+        let Ok(bytes) = axum::body::to_bytes(body_stream, 102400).await else {
             return Ok(error(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "PAYLOAD_TOO_LARGE",
@@ -175,10 +204,18 @@ impl Credentials {
         let Ok(body) = serde_json::from_slice::<Value>(&bytes) else {
             return Ok(invalid("Invalid request body"));
         };
-        if path == "verify" {
+        if path == "start" {
+            return telegram::start(&self, &parts.headers, &body).await;
+        }
+        if matches!(path, "verify" | "confirm") {
             let Some(token) = body["token"].as_str().filter(|s| s.chars().count() == 43) else {
                 return Ok(bad_input());
             };
+            if let Some(user) = owner {
+                return self
+                    .confirm(&user, &digest(token), session.as_deref().unwrap())
+                    .await;
+            }
             if !token
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
@@ -194,7 +231,8 @@ impl Credentials {
         let password = body["password"].as_str().unwrap_or_default();
         let register = path == "register";
         if (register && !valid_name(name))
-            || ((register || path == "login") && !(8..=128).contains(&dto_length(password)))
+            || ((register || matches!(path, "login" | "add"))
+                && !(8..=128).contains(&dto_length(password)))
         {
             return Ok(bad_input());
         }
@@ -209,6 +247,15 @@ impl Credentials {
         }
         // Once accepted, persist and send together even if the HTTP client disconnects.
         let name = name.to_owned();
+        if let Some(user) = owner {
+            let password = password.to_owned();
+            return tokio::spawn(async move {
+                self.add_email(user, email, password, session.unwrap())
+                    .await
+            })
+            .await
+            .unwrap_or_else(|_| Ok(internal_error()));
+        }
         let password = register.then(|| password.to_owned());
         tokio::spawn(async move { self.issue(email, &name, password).await })
             .await
@@ -255,39 +302,51 @@ impl Credentials {
             let Some(row) = self.resend(&address, &hash).await? else {
                 return Ok(success());
             };
-            previous = row.try_get::<Option<String>, _>("token_hash")?.map(|old| {
-                (
-                    old,
-                    row.get::<String, _>("created_at"),
-                    row.get::<String, _>("expires_at"),
-                )
-            });
+            previous = Some(row);
             success()
         };
         let url = format!(
             "{}/verify-email#token={token}",
             self.origin.to_str().unwrap()
         );
-        if let Err(failure) = mail.send(email, &url).await {
-            // Only release a rejected attempt. A timeout may follow a successful delivery.
+        self.send_verification(mail, email, &url, &hash, previous, result)
+            .await
+    }
+
+    async fn send_verification(
+        &self,
+        mail: &Mail,
+        email: Address,
+        url: &str,
+        hash: &str,
+        prior: Option<sqlx::postgres::PgRow>,
+        result: Response,
+    ) -> Result<Response, sqlx::Error> {
+        if let Err(failure) = mail.send(email, url).await {
             if matches!(failure, Failure::Rejected) {
-                if let Some((old, created, expires)) = previous {
+                // A timeout can follow successful delivery. Only undo an explicit rejection.
+                if let Some(prior) =
+                    prior.filter(|r| r.get::<Option<String>, _>("token_hash").is_some())
+                {
                     sqlx::query(
-                        r#"
-                        UPDATE email_verification_tokens
-                        SET token_hash=$2,created_at=$3::timestamptz,expires_at=$4::timestamptz
-                        WHERE token_hash=$1::char(64) AND pending_email IS NULL
-                    "#,
+                        "UPDATE email_verification_tokens SET token_hash=$2,created_at=$3::timestamptz,expires_at=$4::timestamptz,
+                        pending_email=$5,pending_password_hash=$6 WHERE token_hash=$1::char(64)",
                     )
-                    .bind(&hash)
-                    .bind(old)
-                    .bind(created)
-                    .bind(expires)
+                    .bind(hash)
+                    .bind(prior.get::<String, _>("token_hash"))
+                    .bind(prior.get::<String, _>("created_at"))
+                    .bind(prior.get::<String, _>("expires_at"))
+                    .bind(prior.get::<Option<String>, _>("pending_email"))
+                    .bind(prior.get::<Option<String>, _>("pending_password_hash"))
                     .execute(&self.pool)
                     .await?;
                 } else {
-                    sqlx::query("DELETE FROM email_verification_tokens WHERE token_hash=$1::char(64) AND pending_email IS NULL")
-                    .bind(hash).execute(&self.pool).await?;
+                    sqlx::query(
+                        "DELETE FROM email_verification_tokens WHERE token_hash=$1::char(64)",
+                    )
+                    .bind(hash)
+                    .execute(&self.pool)
+                    .await?;
                 }
             }
             return Ok(error(
@@ -383,7 +442,7 @@ impl Credentials {
                 created_at=now(), expires_at=excluded.expires_at
             WHERE email_verification_tokens.pending_email IS NULL
               AND email_verification_tokens.created_at<=now()-interval '60 seconds'
-            RETURNING old.token_hash::text,old.created_at::text,old.expires_at::text
+            RETURNING old.token_hash::text,old.created_at::text,old.expires_at::text,old.pending_email,old.pending_password_hash
         "#,
         )
         .bind(email)
@@ -444,6 +503,32 @@ fn initial_handle(id: &str, attempt: u32) -> String {
         name.push_str(&format!("{suffix:0width$}", width = digits as usize));
     }
     name
+}
+
+// Lock the user before the session, matching reset/ban. Revalidate after SMTP
+// preparation (Argon2) or after the external code exchange.
+async fn lock_owner(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    hash: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    let id: Option<String> = sqlx::query_scalar(
+        "SELECT id::text FROM users
+        WHERE id=(SELECT user_id FROM sessions WHERE token_hash=$1::char(64))
+          AND (email_verified_at IS NOT NULL OR telegram_subject IS NOT NULL)
+          AND (banned_at IS NULL OR banned_until<=clock_timestamp()) FOR UPDATE",
+    )
+    .bind(hash)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(id) = id else { return Ok(None) };
+    sqlx::query_scalar(
+        "SELECT user_id::text FROM sessions WHERE token_hash=$1::char(64)
+        AND user_id=$2::uuid AND expires_at>clock_timestamp() FOR SHARE",
+    )
+    .bind(hash)
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
 }
 
 #[cfg(test)]

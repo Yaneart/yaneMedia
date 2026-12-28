@@ -86,7 +86,7 @@ pub fn csrf(method: &Method, headers: &HeaderMap, origin: &HeaderValue) -> Resul
     }
 }
 
-fn token_hash(headers: &HeaderMap) -> Option<String> {
+fn cookie(headers: &HeaderMap, key: &str) -> Option<String> {
     let raw = headers
         .get_all(COOKIE)
         .iter()
@@ -94,15 +94,22 @@ fn token_hash(headers: &HeaderMap) -> Option<String> {
         .flat_map(|v| v.split(';'))
         .find_map(|pair| {
             let (name, value) = pair.split_once('=')?;
-            (name.trim() == "yanemedia_session").then(|| value.trim())
+            (name.trim() == key).then(|| value.trim())
         })?;
     let raw = raw
         .strip_prefix('"')
         .and_then(|v| v.strip_suffix('"'))
         .unwrap_or(raw);
-    let token = percent_encoding::percent_decode_str(raw)
-        .decode_utf8()
-        .ok()?;
+    Some(
+        percent_encoding::percent_decode_str(raw)
+            .decode_utf8()
+            .ok()?
+            .into_owned(),
+    )
+}
+
+fn token_hash(headers: &HeaderMap) -> Option<String> {
+    let token = cookie(headers, "yanemedia_session")?;
     if token.len() != 43
         || !token
             .bytes()
