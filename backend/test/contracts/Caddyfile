@@ -23,6 +23,20 @@
 	}
 }
 
+(switch-nest) {
+	forward_auth 127.0.0.1:3300 {
+		uri /check
+	}
+	import nest
+}
+
+(switch-axum) {
+	forward_auth 127.0.0.1:3300 {
+		uri /check
+	}
+	import registration
+}
+
 (registration) {
 	@registration {
 		method POST

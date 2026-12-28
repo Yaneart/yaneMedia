@@ -12,6 +12,7 @@ const session = 'yanemedia_session';
 const flow = 'yanemedia_telegram';
 const http = global.fetch;
 const proxy = base.replace(':3100/', ':18180/');
+const switching = process.argv[2] === '--auth-switch';
 const sessions = process.argv[2] === '--sessions';
 const registration = process.argv[2] === '--registration';
 let step = 'setup';
@@ -76,7 +77,7 @@ async function run(mode, copy, missing = false) {
       ...settings,
     },
   });
-  const pilot = (sessions || registration) && copy === 2;
+  const pilot = switching || ((sessions || registration) && copy === 2);
   const children = [child];
   const messages = [];
   child.on('message', (message) => messages.push(message));
@@ -108,14 +109,17 @@ async function run(mode, copy, missing = false) {
         env: {
           ...process.env,
           AUTH_PROXY_KEY: key,
-          PILOT: !pilot ? 'nest' : registration ? 'registration' : 'sessions',
+          PILOT: switching || !pilot ? 'nest' : registration ? 'registration' : 'sessions',
         },
       });
       children.push(caddy);
       for (let i = 0; ; i++) {
         assert(i < 100 && children.every((p) => p.exitCode === null));
-        const res = await http(proxy + '/auth/me').catch(() => null);
-        if (res?.ok && res.headers.get('x-pilot-owner') === (pilot ? 'axum' : 'nest')) break;
+        const res = await http(proxy + '/auth/me', { headers: { connection: 'close' } }).catch(
+          () => null,
+        );
+        if (res?.ok && res.headers.get('x-pilot-owner') === (pilot && !switching ? 'axum' : 'nest'))
+          break;
         await wait(100);
       }
     }
@@ -123,14 +127,14 @@ async function run(mode, copy, missing = false) {
       return await connected(name, (db) =>
         require('./registration.cjs').history({ db, pilot, missing, base, proxy, origin, mode }),
       );
-    return await connected(name, (db) => history(mode, db, child, messages, pilot));
+    return await connected(name, (db) => history(mode, db, child, messages, pilot, children, key));
   } finally {
     global.fetch = http;
     for (const proc of children.reverse()) if (proc.kill()) await once(proc, 'exit');
   }
 }
 
-async function history(mode, db, child, messages, pilot) {
+async function history(mode, db, child, messages, pilot, children, key) {
   let dispatcher;
   function changeAddress() {
     dispatcher = new Agent({ localAddress: '127.0.0.2' });
@@ -188,13 +192,15 @@ async function history(mode, db, child, messages, pilot) {
       if (options.cross) headers.set('Sec-Fetch-Site', 'cross-site');
       if (options.noCsrf) headers.delete('x-yanemedia-csrf');
       if (init.credentials === 'include' || options.redirect) headers.set('Cookie', cookie(jar));
+      if (switching) headers.set('Connection', 'close');
       if (options.forwarded) headers.set('X-Forwarded-For', options.forwarded);
       // Nest keys by socket IP. Keep the second independent login bucket direct.
       const viaProxy =
-        pilot && !options.direct && (path === '/auth/me' || !dispatcher || options.forwarded);
+        switching ||
+        (pilot && !options.direct && (path === '/auth/me' || !dispatcher || options.forwarded));
       const response = await http(viaProxy ? url.replace(base, proxy) : url, {
         ...init,
-        dispatcher: options.forwarded && !pilot ? undefined : dispatcher,
+        dispatcher: options.dispatcher ?? (options.forwarded && !pilot ? undefined : dispatcher),
         headers,
         redirect: 'manual',
         signal: AbortSignal.timeout(5000),
@@ -205,9 +211,11 @@ async function history(mode, db, child, messages, pilot) {
       if (viaProxy)
         assert.equal(
           h.get('x-pilot-owner'),
-          path === '/auth/me' || path.startsWith('/profile') ? 'axum' : 'nest',
+          options.owner ?? (path === '/auth/me' || path.startsWith('/profile') ? 'axum' : 'nest'),
         );
-      if (path === '/auth/me') {
+      if (options.owner === 'gate')
+        assert.equal(h.get('access-control-expose-headers'), 'Retry-After');
+      if (path === '/auth/me' || options.owner === 'gate') {
         assert.equal(h.get('access-control-allow-origin'), origin);
         assert.equal(h.get('access-control-allow-credentials'), 'true');
         assert.equal(h.get('etag'), null);
@@ -317,6 +325,20 @@ async function history(mode, db, child, messages, pilot) {
     if (!options.difference) trace.push(record);
     return result;
   }
+  if (switching)
+    return require('./auth-switch.cjs')({
+      mode,
+      rows,
+      call,
+      devices,
+      session,
+      cookie,
+      children,
+      key,
+      proxy,
+      origin,
+      http,
+    });
   await require('./access-history.cjs')({
     changeAddress,
     sessions,
@@ -359,6 +381,10 @@ function compare(first, second) {
 async function main() {
   await prepare();
   for (const mode of ['home', 'public']) {
+    if (switching) {
+      await run(mode, 1);
+      continue;
+    }
     if (registration) {
       const first = await run(mode, 1);
       console.log(mode, 'Nest baseline passed');

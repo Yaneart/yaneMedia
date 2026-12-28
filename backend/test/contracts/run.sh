@@ -25,7 +25,9 @@ fi
 if [[ ${1:-} == --rust-db ]]; then
   auth=(-e POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256)
 fi
-if [[ ${1:-} == --media-switch ]]; then pg_args=(-c shared_preload_libraries=pg_stat_statements); fi
+scenario=${1:-}
+if [[ $scenario == --auth-switch ]]; then set -- --sessions; fi
+if [[ $scenario == --auth-switch || $scenario == --media-switch ]]; then pg_args=(-c shared_preload_libraries=pg_stat_statements); fi
 if [[ ${1:-} == --registration ]]; then auth+=(--add-host oauth.telegram.org:127.0.0.1); fi
 db=$(docker run --rm -d --network none --tmpfs /var/lib/postgresql \
   "${auth[@]}" \
@@ -113,7 +115,7 @@ EOF
     -v "$PWD/package.json:/backend/package.json:ro" -v "$PWD/bun.lock:/current.lock:ro" \
     --tmpfs /fixture "${probe[@]}" -v "$output:/output" "$image" env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp \
     NODE_ENV=test DATABASE_URL=postgresql://pilot:pilot@127.0.0.1:5432/pilot \
-    sh -ec 'cmp bun.lock /current.lock && test ! -e .env && node -r ts-node/register/transpile-only test/contracts/"$2".cjs "$1"' sh "$1" "$suite"
+    sh -ec 'cmp bun.lock /current.lock && test ! -e .env && node -r ts-node/register/transpile-only test/contracts/"$2".cjs "$1"' sh "$scenario" "$suite"
   exit
 fi
 
