@@ -1,4 +1,5 @@
-mod cache;
+pub(crate) mod cache;
+pub(crate) use home::now;
 mod home;
 use cache::data;
 
@@ -15,19 +16,21 @@ use indexmap::IndexMap;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-pub(crate) fn router(pool: PgPool) -> Router {
+pub(crate) fn router(pool: PgPool, recommendations: Router) -> Router {
     Router::new()
+        .route("/api/v1/media/kids", get(home::kids))
         .route("/api/v1/media/home", get(home::feed))
         .route("/api/v1/media/home/featured", get(home::featured))
         .route("/api/v1/media/home/collections", get(home::page))
         .route("/api/v1/media/catalog", get(catalog))
         .route("/api/v1/media/catalog/{locator}", get(summary))
         .route("/api/v1/media/collections/editorial-picks", get(picks))
+        .with_state(pool)
+        .merge(recommendations)
         .route_layer(axum::middleware::from_fn_with_state(
             std::sync::Arc::new(std::sync::Mutex::new(cache::Cache::default())),
             cache::serve,
         ))
-        .with_state(pool)
 }
 
 pub(crate) fn response(status: StatusCode, body: Value) -> Response {

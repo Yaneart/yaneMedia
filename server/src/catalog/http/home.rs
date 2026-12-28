@@ -39,16 +39,17 @@ struct Group {
 
 type Groups = IndexMap<String, Group>;
 
-async fn load(pool: &PgPool, totals: bool) -> Result<(Groups, usize), CatalogError> {
+async fn load(pool: &PgPool, totals: bool, kids: bool) -> Result<(Groups, usize), CatalogError> {
     let mut snapshot = Snapshot::open(pool).await?;
-    let rows = snapshot
-        .collections(Scope::Home { kids: false }, None)
-        .await?;
+    let rows = snapshot.collections(Scope::Home { kids }, None).await?;
     let total = if totals {
         snapshot.count_items().await? as usize
     } else {
         0
     };
+    if kids && rows.is_empty() {
+        return Ok((Groups::new(), 0));
+    }
     let routes = snapshot.register_collections(&rows, None).await?;
     let mut groups = Groups::new();
     for row in &rows {
@@ -65,7 +66,7 @@ async fn load(pool: &PgPool, totals: bool) -> Result<(Groups, usize), CatalogErr
     Ok((groups, total))
 }
 
-pub(super) fn now() -> OffsetDateTime {
+pub(crate) fn now() -> OffsetDateTime {
     #[cfg(feature = "contract-clock")]
     if let Ok(ms) = std::fs::read_to_string("/fixture/clock") {
         return OffsetDateTime::from_unix_timestamp_nanos(ms.parse::<i128>().unwrap() * 1_000_000)
@@ -121,7 +122,7 @@ fn page_items(full_total: usize, groups: Groups, offset: usize, limit: usize) ->
 
 async fn with_featured(pool: PgPool, feed: bool) -> Result<Response, CatalogError> {
     let at = now();
-    let (mut groups, full_total) = load(&pool, feed).await?;
+    let (mut groups, full_total) = load(&pool, feed, false).await?;
     let Some((mut body, expiry)) = groups
         .shift_remove("featured")
         .and_then(|group| rotate(&group.items, at))
@@ -158,11 +159,46 @@ pub(super) async fn page(
     };
     let offset = q.offset.unwrap_or(0.);
     let limit = q.limit.unwrap_or(24) as usize;
-    let (mut groups, full_total) = load(&pool, true).await?;
+    let (mut groups, full_total) = load(&pool, true, false).await?;
     groups.shift_remove("featured");
     let total = groups.len();
     let items = page_items(full_total, groups, offset as usize, limit);
     Ok(list(
         json!({"collections":items,"offset":offset,"limit":limit,"total":total}),
     ))
+}
+
+pub(super) async fn kids(State(pool): State<PgPool>) -> Result<Response, CatalogError> {
+    let at = now();
+    let (groups, _) = load(&pool, false, true).await?;
+    let mut candidates = IndexMap::new();
+    for limit in [2, usize::MAX] {
+        for group in groups.values() {
+            for item in group
+                .items
+                .iter()
+                .filter(|item| item.get("backdrop").is_some())
+                .take(limit)
+            {
+                candidates.insert(item["mediaRef"].as_str().unwrap(), item);
+            }
+        }
+    }
+    let items: Vec<_> = candidates.into_values().take(10).cloned().collect();
+    let Some((mut body, expiry)) = rotate(&items, at) else {
+        return Ok(error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "UPSTREAM_UNAVAILABLE",
+            "Kids collections are unavailable",
+        ));
+    };
+    body["collections"] = Value::Array(
+        groups
+            .into_iter()
+            .map(|(id, g)| json!({"id":id,"title":g.title,"items":g.items}))
+            .collect(),
+    );
+    let mut result = super::data(body);
+    result.extensions_mut().insert(expiry);
+    Ok(result)
 }

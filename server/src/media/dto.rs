@@ -1,6 +1,6 @@
 use super::*;
 use indexmap::IndexSet;
-fn compact(mut value: Value) -> Value {
+pub(super) fn compact(mut value: Value) -> Value {
     value.as_object_mut().unwrap().retain(|_, v| !v.is_null());
     value
 }
@@ -37,7 +37,7 @@ fn allowed(u: &Url) -> bool {
         && prefixes.iter().any(|p| u.path().starts_with(p))
 }
 impl App {
-    fn image(&self, src: Option<&str>) -> Option<Value> {
+    pub(super) fn image(&self, src: Option<&str>) -> Option<Value> {
         let src = src?;
         if let Ok(url) = Url::parse(src) {
             if url

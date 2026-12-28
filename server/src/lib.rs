@@ -43,6 +43,7 @@ async fn serve(
     let listener = TcpListener::bind(("127.0.0.1", config.port)).await?;
     let origin = config.origin;
     let root = std::sync::Arc::new(std::fs::File::open(&config.media_root)?);
+    let mut warmup = None;
     let app = Router::new()
         .route("/api/v1/health", get(health))
         .route("/api/v1/media/assets/{kind}/{key}", get(assets::serve))
@@ -55,9 +56,8 @@ async fn serve(
             get(assets::serve),
         )
         .with_state(root)
-        .merge(pool.clone().map(catalog::http::router).unwrap_or_default())
         .merge(
-            pool.map(|pool| media::router(pool, engine))
+            pool.map(|pool| media::router(pool, engine, &mut warmup))
                 .unwrap_or_default(),
         )
         .fallback(not_found)
@@ -78,7 +78,13 @@ async fn serve(
         }
     });
     axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown())
+        .with_graceful_shutdown(async move {
+            shutdown().await;
+            if let Some(task) = warmup {
+                task.abort();
+                let _ = task.await;
+            }
+        })
         .await
 }
 

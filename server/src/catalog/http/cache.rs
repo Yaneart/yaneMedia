@@ -30,7 +30,7 @@ impl serde_json::ser::Formatter for Js {
     }
 }
 
-pub(super) fn data(value: Value) -> Response {
+pub(crate) fn data(value: Value) -> Response {
     #[derive(Serialize)]
     struct Envelope {
         data: Value,
@@ -47,7 +47,7 @@ pub(super) fn data(value: Value) -> Response {
 struct Reply(StatusCode, HeaderMap, Bytes);
 
 #[derive(Default)]
-pub(super) struct Cache {
+pub(crate) struct Cache {
     ready: IndexMap<String, (OffsetDateTime, Reply)>,
     pending: HashMap<String, watch::Receiver<Option<Reply>>>,
 }
@@ -158,16 +158,22 @@ async fn cached(cache: Shared, req: Request, next: Next) -> Response {
     (status, headers, Body::from(bytes)).into_response()
 }
 
-pub(super) async fn serve(State(cache): State<Shared>, req: Request, next: Next) -> Response {
+pub(crate) async fn serve(State(cache): State<Shared>, req: Request, next: Next) -> Response {
+    respond(Some(cache), req, next).await
+}
+pub(crate) async fn validate(req: Request, next: Next) -> Response {
+    respond(None, req, next).await
+}
+async fn respond(cache: Option<Shared>, req: Request, next: Next) -> Response {
     let validators = req
         .headers()
         .get_all(IF_NONE_MATCH)
         .iter()
         .cloned()
         .collect::<Vec<_>>();
-    let mut response = match *req.method() {
-        Method::GET => cached(cache, req, next).await,
-        Method::HEAD => next.run(req).await,
+    let mut response = match (req.method().clone(), cache) {
+        (Method::GET, Some(cache)) => cached(cache, req, next).await,
+        (Method::GET | Method::HEAD, _) => next.run(req).await,
         _ => return next.run(req).await,
     };
     let headers = response.headers_mut();

@@ -1,9 +1,11 @@
 //! One immutable engine per server or catalog sync process.
 mod country;
 mod dto;
+mod feeds;
 mod http;
 mod network;
 mod policy;
+mod releases;
 mod seasons;
 mod summaries;
 #[cfg(test)]
@@ -231,6 +233,8 @@ struct App {
     service: Service,
     summaries: summaries::Cache,
     seasons: seasons::Cache,
+    ages: feeds::AgeCache,
+    releases: releases::Cache,
 }
 
 enum Problem {

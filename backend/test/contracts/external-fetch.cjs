@@ -53,6 +53,10 @@ function anime(id) {
   };
 }
 function answer({ hostname, pathname: path, searchParams: params }, body) {
+  if (process.env.FEEDS_FIXTURE) {
+    const result = require('./feed-answers.cjs')({ hostname, path, params, body, film, anime });
+    if (result) return result;
+  }
   switch (hostname) {
     case 'shikimori.io': {
       const n = Number(body?.variables?.ids || 11);

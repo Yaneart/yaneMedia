@@ -12,8 +12,35 @@ use futures_util::future::join_all;
 use regex::Regex;
 use std::{collections::HashSet, sync::LazyLock};
 
-pub(crate) fn router(pool: PgPool, service: Service) -> Router {
+pub(crate) fn router(
+    pool: PgPool,
+    service: Service,
+    warmup: &mut Option<tokio::task::JoinHandle<()>>,
+) -> Router {
+    let app = Arc::new(App {
+        pool: pool.clone(),
+        service,
+        summaries: Default::default(),
+        seasons: Default::default(),
+        ages: Default::default(),
+        releases: Default::default(),
+    });
+    if std::env::var("YANEMEDIA_RELEASE_WARMUP").as_deref() == Ok("1") {
+        *warmup = Some(tokio::spawn(app.clone().warm()));
+    }
+    let recommendations = Router::new()
+        .route(
+            "/api/v1/media/{locator}/recommendations",
+            get(feeds::recommendations),
+        )
+        .with_state(app.clone());
+    let releases = Router::new()
+        .route("/api/v1/media/releases", get(releases::page))
+        .route_layer(axum::middleware::from_fn(catalog::http::cache::validate))
+        .with_state(app.clone());
     Router::new()
+        .route("/api/v1/media/kids/search", get(feeds::search))
+        .route("/api/v1/media/kids/details/{locator}", get(feeds::details))
         .route("/api/v1/media/search", get(search))
         .route("/api/v1/media/{locator}", get(details))
         .route("/api/v1/media/summaries/resolve", post(resolve))
@@ -22,12 +49,9 @@ pub(crate) fn router(pool: PgPool, service: Service) -> Router {
                 .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
             r
         }))
-        .with_state(Arc::new(App {
-            pool,
-            service,
-            summaries: Default::default(),
-            seasons: Default::default(),
-        }))
+        .with_state(app)
+        .merge(catalog::http::router(pool, recommendations))
+        .merge(releases)
 }
 impl IntoResponse for Problem {
     fn into_response(self) -> Response {
@@ -41,6 +65,9 @@ impl IntoResponse for Problem {
     }
 }
 const INVALID: Problem = Problem::Bad("Bad Request Exception");
+pub(super) fn trim(v: &str) -> &str {
+    v.trim_matches(|c: char| c == '\u{feff}' || c.is_whitespace() && c != '\u{85}')
+}
 fn parse(raw: &str) -> Result<(SearchQuery, Option<String>), Problem> {
     let mut q = SearchQuery {
         language: Some("ru".into()),
@@ -49,7 +76,7 @@ fn parse(raw: &str) -> Result<(SearchQuery, Option<String>), Problem> {
     let mut seen = HashSet::new();
     let mut country = None;
     for (k, v) in url::form_urlencoded::parse(raw.as_bytes()) {
-        let value = v.trim_matches(|c: char| c == '\u{feff}' || c.is_whitespace() && c != '\u{85}');
+        let value = trim(&v);
         let int = || number(value).ok_or(INVALID);
         match k.as_ref() {
             "query" | "genre" if value.chars().count() <= 100 => {

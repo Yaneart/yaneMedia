@@ -117,11 +117,21 @@ fn list(v: &Value) -> &[Value] {
     v.as_array().map_or(&[], Vec::as_slice)
 }
 impl Transport {
-    async fn country_json(
+    pub(super) async fn country_json(
         &self,
         source: &'static str,
         url: Url,
         body: Option<Value>,
+    ) -> Result<Value, ()> {
+        self.provider_json(source, url, body, Duration::from_secs(5))
+            .await
+    }
+    pub(super) async fn provider_json(
+        &self,
+        source: &'static str,
+        url: Url,
+        body: Option<Value>,
+        timeout: Duration,
     ) -> Result<Value, ()> {
         if source == "tmdb-official" && self.tmdb.is_empty() {
             return Err(());
@@ -140,7 +150,7 @@ impl Transport {
             req.headers
                 .insert(USER_AGENT, HeaderValue::from_static("yaneMedia"));
         }
-        let reply = tokio::time::timeout(Duration::from_secs(5), self.network.fetch(req))
+        let reply = tokio::time::timeout(timeout, self.network.fetch(req))
             .await
             .map_err(|_| ())?
             .map_err(|_| ())?;
