@@ -11,10 +11,15 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 
-pub(crate) fn router(pool: PgPool) -> Router {
+mod limits;
+mod mail;
+mod registration;
+
+pub(crate) fn router(pool: PgPool, origin: HeaderValue) -> Router {
     Router::new()
         .route("/api/v1/auth/me", get(me))
-        .with_state(pool)
+        .with_state(pool.clone())
+        .merge(registration::router(pool, origin))
 }
 
 pub struct Session {
@@ -94,12 +99,14 @@ fn token_hash(headers: &HeaderMap) -> Option<String> {
     {
         return None;
     }
-    Some(
-        Sha256::digest(token.as_bytes())
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect(),
-    )
+    Some(digest(&token))
+}
+
+fn digest(token: &str) -> String {
+    Sha256::digest(token.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 impl Session {

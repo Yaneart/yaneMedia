@@ -60,7 +60,7 @@ async fn serve(
         .with_state(root)
         .merge(
             pool.map(|pool| {
-                auth::router(pool.clone()).merge(media::router(
+                auth::router(pool.clone(), origin.clone()).merge(media::router(
                     pool,
                     engine,
                     &mut warmup,
@@ -99,15 +99,18 @@ async fn serve(
             eprintln!("TCP_NODELAY failed: {error}");
         }
     });
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async move {
-            shutdown().await;
-            if let Some(task) = warmup {
-                task.abort();
-                let _ = task.await;
-            }
-        })
-        .await
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        shutdown().await;
+        if let Some(task) = warmup {
+            task.abort();
+            let _ = task.await;
+        }
+    })
+    .await
 }
 
 async fn shutdown() {

@@ -13,6 +13,7 @@ const flow = 'yanemedia_telegram';
 const http = global.fetch;
 const proxy = base.replace(':3100/', ':18180/');
 const sessions = process.argv[2] === '--sessions';
+const registration = process.argv[2] === '--registration';
 let step = 'setup';
 
 function expectedLimit(method, path) {
@@ -33,9 +34,23 @@ const cookies = {
   '/auth/telegram/start': [[flow, true]],
 };
 
-async function run(mode, copy) {
+async function run(mode, copy, missing = false) {
+  const mail = registration
+    ? {
+        TEST_SMTP: '1',
+        SMTP_HOST: '127.0.0.1',
+        SMTP_PORT: mode === 'home' ? '465' : '1587',
+        SMTP_USER: 'fixture',
+        SMTP_PASSWORD: 'fixture',
+        MAIL_FROM: missing ? '' : 'test@example.org',
+        NODE_EXTRA_CA_CERTS: '/smtp/cert.pem',
+        SSL_CERT_FILE: '/smtp/cert.pem',
+      }
+    : {};
+  const key = require('node:crypto').randomBytes(32).toString('hex');
   const name = mode + '_' + copy;
-  await connected('postgres', (db) => db.query('create database ' + name + ' template fixture'));
+  if (!missing)
+    await connected('postgres', (db) => db.query('create database ' + name + ' template fixture'));
   const child = fork(require.resolve('./nest.cjs'), [mode, '--access', name], {
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     env: {
@@ -51,12 +66,13 @@ async function run(mode, copy) {
       SMTP_USER: 'fixture',
       SMTP_PASSWORD: 'fixture',
       MAIL_FROM: 'test@example.org',
+      ...mail,
       TELEGRAM_CLIENT_ID: '123',
       TELEGRAM_CLIENT_SECRET: 'fixture',
       TELEGRAM_REDIRECT_URI: origin + '/api/v1/auth/telegram/callback',
     },
   });
-  const pilot = sessions && copy === 2;
+  const pilot = (sessions || registration) && copy === 2;
   const children = [child];
   const messages = [];
   child.on('message', (message) => messages.push(message));
@@ -71,24 +87,37 @@ async function run(mode, copy) {
         stdio: 'ignore',
         env: {
           ...process.env,
+          ...mail,
+          AUTH_PROXY_KEY: key,
           PORT: '3200',
           DATABASE_URL: url + name,
           FRONTEND_ORIGIN: origin,
           MEDIA_ASSETS_ROOT: '/fixture/media',
         },
       });
+      children.push(rust);
+    }
+    if (pilot || registration) {
       const caddy = spawn('caddy', ['run', '--config', 'test/contracts/Caddyfile'], {
         stdio: 'ignore',
-        env: { ...process.env, PILOT: 'sessions' },
+        env: {
+          ...process.env,
+          AUTH_PROXY_KEY: key,
+          PILOT: !pilot ? 'nest' : registration ? 'registration' : 'sessions',
+        },
       });
-      children.push(rust, caddy);
+      children.push(caddy);
       for (let i = 0; ; i++) {
-        assert(i < 100 && rust.exitCode === null && caddy.exitCode === null);
+        assert(i < 100 && children.every((p) => p.exitCode === null));
         const res = await http(proxy + '/auth/me').catch(() => null);
-        if (res?.ok && res.headers.get('x-pilot-owner') === 'axum') break;
+        if (res?.ok && res.headers.get('x-pilot-owner') === (pilot ? 'axum' : 'nest')) break;
         await wait(100);
       }
     }
+    if (registration)
+      return await connected(name, (db) =>
+        require('./registration.cjs').history({ db, pilot, missing, base, proxy, origin, mode }),
+      );
     return await connected(name, (db) => history(mode, db, child, messages, pilot));
   } finally {
     global.fetch = http;
@@ -316,6 +345,16 @@ function compare(first, second) {
 async function main() {
   await prepare();
   for (const mode of ['home', 'public']) {
+    if (registration) {
+      const first = await run(mode, 1);
+      console.log(mode, 'Nest baseline passed');
+      const second = await run(mode, 2);
+      compare(first, second);
+      const unconfigured = await run(mode, 1, true);
+      compare(unconfigured, await run(mode, 2, true));
+      console.log(mode, 'registration, SMTP, limits and rollback passed');
+      continue;
+    }
     const first = await run(mode, 1);
     const second = await run(mode, 2);
     compare(first, second);
@@ -338,7 +377,7 @@ main().catch((error) => {
     error.code,
     error.stack
       ?.split('\n')
-      .filter((line) => line.includes('/contracts/access'))
+      .filter((line) => line.includes('/contracts/'))
       .slice(0, 4),
   );
   if (typeof error.actual === 'number' && typeof error.expected === 'number')

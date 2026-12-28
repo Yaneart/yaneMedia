@@ -41,21 +41,28 @@ if [[ ${1:-} == --rust-db ]]; then
   exit
 fi
 
-if [[ ${1:-} == --sessions || ${1:-} == --media-switch || ${1:-} == --sync || ${1:-} == --stream || ${1:-} == --availability || ${1:-} == --pages || ${1:-} == --feeds || ${1:-} == --metadata || ${1:-} == --variants || ${1:-} == --catalog-http ]]; then
+if [[ ${1:-} == --registration || ${1:-} == --sessions || ${1:-} == --media-switch || ${1:-} == --sync || ${1:-} == --stream || ${1:-} == --availability || ${1:-} == --pages || ${1:-} == --feeds || ${1:-} == --metadata || ${1:-} == --variants || ${1:-} == --catalog-http ]]; then
   feature=contract-clock
   if [[ $1 == --media-switch || $1 == --sync || $1 == --pages || $1 == --feeds ]]; then feature=contract-clock,contract-metadata; fi
   if [[ $1 == --stream || $1 == --availability || $1 == --metadata ]]; then feature=contract-metadata; fi
   build=(--bins --features "$feature")
-  if [[ $1 == --sessions ]]; then build=(--bin yanemedia-home --bin yanemedia-public); fi
+  if [[ $1 == --registration || $1 == --sessions ]]; then build=(--bin yanemedia-home --bin yanemedia-public); fi
   (cd .. && cargo build --locked -p yanemedia-server "${build[@]}")
   bins=$(cd .. && realpath "${CARGO_TARGET_DIR:-target}/debug")
   probe=(-v "$bins/yanemedia-home:/home-server:ro" -v "$bins/yanemedia-public:/public-server:ro")
 fi
 
-if [[ ${1:-} == --sessions || ${1:-} == --access || ${1:-} == --media-switch || ${1:-} == --sync || ${1:-} == --stream || ${1:-} == --availability || ${1:-} == --pages || ${1:-} == --feeds || ${1:-} == --metadata || ${1:-} == --variants || ${1:-} == --catalog-http || ${1:-} == --registry || ${1:-} == --rust-registry || ${1:-} == --rust-catalog || ${1:-} == --catalog || ${1:-} == --external ]]; then
+if [[ ${1:-} == --registration || ${1:-} == --sessions || ${1:-} == --access || ${1:-} == --media-switch || ${1:-} == --sync || ${1:-} == --stream || ${1:-} == --availability || ${1:-} == --pages || ${1:-} == --feeds || ${1:-} == --metadata || ${1:-} == --variants || ${1:-} == --catalog-http || ${1:-} == --registry || ${1:-} == --rust-registry || ${1:-} == --rust-catalog || ${1:-} == --catalog || ${1:-} == --external ]]; then
   suite=registry
-  if [[ $1 == --sessions || $1 == --access ]]; then
+  if [[ $1 == --registration || $1 == --sessions || $1 == --access ]]; then
     suite=access
+    if [[ $1 == --registration ]]; then
+      smtp=$(mktemp -d "${TMPDIR:?}/smtp.XXXXXXXX")
+      openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+        -addext subjectAltName=IP:127.0.0.1,DNS:localhost -addext basicConstraints=CA:FALSE \
+        -keyout "$smtp/key.pem" -out "$smtp/cert.pem" 2>/dev/null
+      probe+=(-v "$smtp:/smtp:ro")
+    fi
     client=$(mktemp -d "${TMPDIR:?}/web.XXXXXXXX")
     cat >"$client/client.ts" <<EOF
 export * from "$PWD/../frontend/src/entities/auth/api/authApi";
@@ -81,7 +88,7 @@ EOF
       --outfile="$client/web.cjs"
     probe+=(-v "$client/web.cjs:/web.cjs:ro")
   fi
-  if [[ $1 == --sessions || $1 == --stream || $1 == --media-switch ]]; then
+  if [[ $1 == --registration || $1 == --sessions || $1 == --stream || $1 == --media-switch ]]; then
     if [[ -z ${CADDY_BIN:-} ]]; then
       source_id=$(docker create "${CADDY_IMAGE:-caddy:2.11.9}")
       docker cp "$source_id:/usr/bin/caddy" "$client/caddy"

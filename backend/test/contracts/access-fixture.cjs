@@ -1,9 +1,10 @@
 // Loaded only by the isolated Nest child. Keep message rendering and OAuth flow.
-require('nodemailer').createTransport = () => ({
-  async sendMail({ to, subject, text }) {
-    process.send({ to, subject, text });
-  },
-});
+if (!process.env.TEST_SMTP)
+  require('nodemailer').createTransport = () => ({
+    async sendMail({ to, subject, text }) {
+      process.send({ to, subject, text });
+    },
+  });
 const { TelegramLoginService } = require('../../src/auth/telegram-login.service');
 TelegramLoginService.prototype.exchange = async function (code, verifier) {
   if (code !== 'fixture' || !verifier) throw Error();
