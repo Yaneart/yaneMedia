@@ -60,7 +60,7 @@ async fn serve(
         .with_state(root)
         .merge(
             pool.map(|pool| {
-                auth::router(pool.clone(), origin.clone()).merge(media::router(
+                auth::router(pool.clone(), origin.clone(), config.session).merge(media::router(
                     pool,
                     engine,
                     &mut warmup,

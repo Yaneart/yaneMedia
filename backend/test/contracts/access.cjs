@@ -35,7 +35,7 @@ const cookies = {
 };
 
 async function run(mode, copy, missing = false) {
-  const mail = registration
+  const settings = registration
     ? {
         TEST_SMTP: '1',
         SMTP_HOST: '127.0.0.1',
@@ -47,6 +47,7 @@ async function run(mode, copy, missing = false) {
         SSL_CERT_FILE: '/smtp/cert.pem',
       }
     : {};
+  if (registration && mode === 'public') settings.SESSION_TTL_DAYS = '7';
   const key = require('node:crypto').randomBytes(32).toString('hex');
   const name = mode + '_' + copy;
   if (!missing)
@@ -66,7 +67,7 @@ async function run(mode, copy, missing = false) {
       SMTP_USER: 'fixture',
       SMTP_PASSWORD: 'fixture',
       MAIL_FROM: 'test@example.org',
-      ...mail,
+      ...settings,
       TELEGRAM_CLIENT_ID: '123',
       TELEGRAM_CLIENT_SECRET: 'fixture',
       TELEGRAM_REDIRECT_URI: origin + '/api/v1/auth/telegram/callback',
@@ -87,8 +88,9 @@ async function run(mode, copy, missing = false) {
         stdio: 'ignore',
         env: {
           ...process.env,
-          ...mail,
+          ...settings,
           AUTH_PROXY_KEY: key,
+          NODE_ENV: registration && mode === 'public' ? 'production' : 'test',
           PORT: '3200',
           DATABASE_URL: url + name,
           FRONTEND_ORIGIN: origin,
@@ -352,7 +354,7 @@ async function main() {
       compare(first, second);
       const unconfigured = await run(mode, 1, true);
       compare(unconfigured, await run(mode, 2, true));
-      console.log(mode, 'registration, SMTP, limits and rollback passed');
+      console.log(mode, 'registration, login, SMTP, limits and rollback passed');
       continue;
     }
     const first = await run(mode, 1);

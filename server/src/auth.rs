@@ -1,5 +1,6 @@
 //! Cookie sessions shared with NestJS. Never serialize the internal principal.
 use crate::catalog::http::{error, internal_error, response};
+use crate::config::SessionConfig;
 use axum::{
     Router,
     extract::State,
@@ -12,14 +13,24 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 
 mod limits;
+mod login;
 mod mail;
 mod registration;
 
-pub(crate) fn router(pool: PgPool, origin: HeaderValue) -> Router {
+static PASSWORD_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+
+fn generate_token() -> Option<String> {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    let mut random = [0; 32];
+    getrandom::fill(&mut random).ok()?;
+    Some(URL_SAFE_NO_PAD.encode(random))
+}
+
+pub(crate) fn router(pool: PgPool, origin: HeaderValue, session: SessionConfig) -> Router {
     Router::new()
         .route("/api/v1/auth/me", get(me))
         .with_state(pool.clone())
-        .merge(registration::router(pool, origin))
+        .merge(registration::router(pool, origin, session))
 }
 
 pub struct Session {
@@ -128,7 +139,11 @@ impl Session {
                 AND (u.banned_at IS NULL OR u.banned_until <= statement_timestamp())
                 AND (u.email_verified_at IS NOT NULL OR u.telegram_subject IS NOT NULL)
         "#).bind(hash).fetch_optional(pool).await.map_err(|_| Denied::Database)?;
-        Ok(row.map(|r| Self {
+        Ok(row.map(Self::from_row))
+    }
+
+    fn from_row(r: sqlx::postgres::PgRow) -> Self {
+        Self {
             id: r.get("id"),
             admin: r.get("admin"),
             sponsor: r.get("sponsor"),
@@ -136,7 +151,7 @@ impl Session {
             email: r.get("email"),
             telegram_registration: r.get("registered_with_telegram"),
             created_at: r.get("created_at"),
-        }))
+        }
     }
 
     pub async fn required(pool: &PgPool, headers: &HeaderMap) -> Result<Self, Denied> {

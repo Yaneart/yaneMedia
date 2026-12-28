@@ -7,28 +7,29 @@ use axum::{
     extract::{ConnectInfo, Request},
     routing::post,
 };
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use lettre::Address;
 use std::{
     net::SocketAddr,
     sync::{Arc, LazyLock},
 };
-use tokio::sync::Semaphore;
 
-struct Registration {
+struct Credentials {
     pool: PgPool,
     origin: HeaderValue,
     mail: Option<Mail>,
     limits: Limits,
+    session: SessionConfig,
 }
 
-pub(super) fn router(pool: PgPool, origin: HeaderValue) -> Router {
+pub(super) fn router(pool: PgPool, origin: HeaderValue, session: SessionConfig) -> Router {
     Router::new()
+        .route("/api/v1/auth/login", post(handle))
         .route("/api/v1/auth/register", post(handle))
         .route("/api/v1/auth/resend-verification", post(handle))
         .route("/api/v1/auth/verify-email", post(handle))
-        .with_state(Arc::new(Registration {
+        .with_state(Arc::new(Credentials {
             pool,
+            session,
             origin,
             mail: Mail::load(),
             limits: Limits::new(),
@@ -46,7 +47,7 @@ fn success() -> Response {
 }
 
 async fn handle(
-    State(state): State<Arc<Registration>>,
+    State(state): State<Arc<Credentials>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     req: Request,
 ) -> Response {
@@ -55,6 +56,7 @@ async fn handle(
         return e.into_response();
     }
     let (path, limit) = match req.uri().path() {
+        "/api/v1/auth/login" => ("login", 5),
         "/api/v1/auth/register" => ("register", 5),
         "/api/v1/auth/verify-email" => ("verify", 5),
         _ => ("resend", 3),
@@ -88,14 +90,18 @@ fn valid_email(raw: &str) -> Option<Address> {
     let value = trim(raw).to_lowercase();
     let (local, domain) = value.rsplit_once('@')?;
     let (_, tld) = domain.rsplit_once('.')?;
-    // Keep newly registered addresses readable by the current Nest LoginDto.
+    // LoginDto accepts IDNs with combining marks, e.g. the Tamil virama.
+    static TLD: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"^(?:[a-z\x{A1}-\x{A8}\x{AA}-\x{D7FF}\x{F900}-\x{FDCF}\x{FDF0}-\x{FFEF}]{2,}|xn[a-z0-9-]{2,})$").unwrap()
+    });
     if value.encode_utf16().count() > 254
         || local.chars().any(|c| !matches!(c, '\x00'..='\x7f'|'\u{a1}'..='\u{d7ff}'|'\u{f900}'..='\u{fdcf}'|'\u{fdf0}'..='\u{ffef}'))
         || domain.contains(['。','．','｡'])
         || domain.chars().any(|c|matches!(c,'\u{ff01}'..='\u{ff5e}'))
         || local.len() > 64
-        || !(tld.starts_with("xn--")
-            || (tld.chars().count() >= 2 && tld.chars().all(char::is_alphabetic)))
+        || domain.len() > 254
+        || domain.split('.').any(|part| part.encode_utf16().count() > 63)
+        || !TLD.is_match(tld)
     {
         return None;
     }
@@ -129,8 +135,7 @@ async fn hash_password(password: String) -> Option<String> {
         Argon2, PasswordHasher,
         password_hash::{SaltString, rand_core::OsRng},
     };
-    static SLOTS: Semaphore = Semaphore::const_new(4);
-    let slot = SLOTS.acquire().await.ok()?;
+    let slot = PASSWORD_SLOTS.acquire().await.ok()?;
     tokio::task::spawn_blocking(move || {
         let _slot = slot;
         Argon2::default()
@@ -144,7 +149,7 @@ async fn hash_password(password: String) -> Option<String> {
 
 const INVALID_LINK: &str = "Ссылка недействительна или срок её действия истёк";
 
-impl Registration {
+impl Credentials {
     async fn process(self: Arc<Self>, path: &str, req: Request) -> Result<Response, sqlx::Error> {
         if !req
             .headers()
@@ -188,8 +193,19 @@ impl Registration {
         let name = trim(body["displayName"].as_str().unwrap_or_default());
         let password = body["password"].as_str().unwrap_or_default();
         let register = path == "register";
-        if register && (!valid_name(name) || !(8..=128).contains(&dto_length(password))) {
+        if (register && !valid_name(name))
+            || ((register || path == "login") && !(8..=128).contains(&dto_length(password)))
+        {
             return Ok(bad_input());
+        }
+        if path == "login" {
+            return login::login(
+                &self.pool,
+                &self.session,
+                email.as_ref(),
+                password.to_owned(),
+            )
+            .await;
         }
         // Once accepted, persist and send together even if the HTTP client disconnects.
         let name = name.to_owned();
@@ -212,11 +228,9 @@ impl Registration {
                 "Отправка писем не настроена. Можно продолжить без аккаунта.",
             ));
         };
-        let mut random = [0; 32];
-        if getrandom::fill(&mut random).is_err() {
+        let Some(token) = generate_token() else {
             return Ok(internal_error());
-        }
-        let token = URL_SAFE_NO_PAD.encode(random);
+        };
         let hash = digest(&token);
         let address = email.to_string();
         let mut previous = None;
@@ -455,6 +469,7 @@ mod tests {
             valid_email(" Alice+Test@EXAMPLE.org ").unwrap().to_string(),
             "alice+test@example.org"
         );
+        assert!(valid_email("a@example.இந்தியா").is_some());
         for value in [
             "a😀@example.org",
             "a@localhost",

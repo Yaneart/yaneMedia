@@ -135,6 +135,9 @@ exports.history = async function ({ db, pilot, missing, base, proxy, origin, mod
         old,
       );
       assert.equal((await rows("select from users where email='missing@example.org'")).length, 0);
+      global.fetch = (url, init) => http(url.replace(base, proxy), init);
+      const verified = 'return@example.org';
+      assert.equal((await web.login({ email: verified, password })).user.email, verified);
       assert.equal(letters.length, 0);
       return trace;
     }
@@ -223,20 +226,6 @@ exports.history = async function ({ db, pilot, missing, base, proxy, origin, mod
     await post(send, { email: 'unknown@example.org' }, 200);
     assert.equal(letters.length, before + 1);
     await post(reg, fields, 409, 1, true);
-    // Unchanged Web client. Caddy still sends login to Nest, which must read the new hash.
-    global.fetch = async (url, init) => {
-      const res = await http(url.replace(base, proxy), {
-        ...init,
-        headers: { ...Object.fromEntries(new Headers(init.headers)), Origin: origin },
-        dispatcher: agents[1],
-      });
-      assert.equal(
-        res.headers.get('x-pilot-owner'),
-        pilot && !url.endsWith('/login') ? 'axum' : 'nest',
-      );
-      return res;
-    };
-    assert.equal((await web.login({ email, password })).user.email, email);
     // Use a separate address for the Web flow so the exhausted Nest proxy bucket is irrelevant.
     global.fetch = (url, init) =>
       http(pilot ? url.replace(':3100', ':3200') : url, { ...init, dispatcher: agents[1] });
@@ -322,6 +311,16 @@ exports.history = async function ({ db, pilot, missing, base, proxy, origin, mod
     }
     assert.equal(letters.length, before + 6);
     assert.equal((await account(disconnected)).token_hash, hashToken(token(disconnected)));
+    // Express accepts a trailing slash. It must not open a second route to Nest.
+    for (const path of ['login', reg, send, verify]) {
+      const denied = await http(proxy + '/auth/' + path + '/', { method: 'POST' });
+      assert.equal(denied.status, 403);
+      assert.equal(denied.headers.get('x-pilot-owner'), pilot ? 'axum' : 'nest');
+      assert.equal(denied.headers.get('set-cookie'), null);
+    }
+    await post('login', fields, 403, 0, false, false);
+    global.fetch = http;
+    await require('./login.cjs')({ rows, pilot, proxy, base, mode, fields, fourth, trace });
     return trace;
   } finally {
     global.fetch = http;

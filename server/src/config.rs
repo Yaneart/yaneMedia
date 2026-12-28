@@ -8,7 +8,13 @@ pub enum Mode {
     Public,
 }
 
+pub struct SessionConfig {
+    pub days: u16,
+    pub secure: bool,
+}
+
 pub struct Config {
+    pub session: SessionConfig,
     pub database_url: Option<String>,
     pub port: u16,
     pub origin: HeaderValue,
@@ -69,7 +75,21 @@ impl Config {
                     .ok_or("invalid SEO_TEMPLATE_URL")
             })
             .transpose()?;
+        let days = match env::var("SESSION_TTL_DAYS") {
+            Err(env::VarError::NotPresent) => 30,
+            value => value
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .filter(|v| (1..=365).contains(v))
+                .ok_or("invalid SESSION_TTL_DAYS")?,
+        };
+        let secure = match env::var("NODE_ENV").as_deref() {
+            Ok("production") => true,
+            Ok("development" | "test") | Err(env::VarError::NotPresent) => false,
+            _ => return Err("invalid NODE_ENV"),
+        };
         Ok(Self {
+            session: SessionConfig { days, secure },
             template,
             database_url,
             port,
