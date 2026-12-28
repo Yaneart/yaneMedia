@@ -16,6 +16,16 @@ pub(super) struct Variant {
     encoding: &'static std::ffi::CStr,
 }
 
+pub(super) const WIDTHS: [(&str, &str, &[&str]); 3] = [
+    ("poster", "card-v1", &["192", "384", "512"]),
+    ("backdrop", "player-v1", &["640", "1280", "1920", "2560"]),
+    (
+        "backdrop",
+        "hero-v1",
+        &["640", "960", "1280", "1920", "2560", "2880"],
+    ),
+];
+
 pub(super) fn resolve(kind: &str, profile: &str, width: Option<&str>) -> Option<Variant> {
     let backdrop = c".webp[Q=76,effort=4,keep=none]";
     let (suffix, width, height, encoding) = match (kind, profile, width) {
@@ -27,12 +37,16 @@ pub(super) fn resolve(kind: &str, profile: &str, width: Option<&str>) -> Option<
             c".jpg[Q=86,optimize-coding,subsample-mode=on,keep=none]",
         ),
         (_, _, Some(w)) => {
-            let encoding = match (kind, profile, w) {
-                ("poster", "card-v1", "192" | "384" | "512") => c".webp[Q=78,effort=2,keep=none]",
-                ("backdrop", "player-v1", "640" | "1280" | "1920" | "2560") => backdrop,
-                ("backdrop", "hero-v1", "640" | "960" | "1280" | "1920" | "2560" | "2880") => {
-                    c".webp[Q=86,effort=4,smart-subsample,keep=none]"
-                }
+            if !WIDTHS
+                .iter()
+                .any(|&(k, p, widths)| k == kind && p == profile && widths.contains(&w))
+            {
+                return None;
+            }
+            let encoding = match profile {
+                "card-v1" => c".webp[Q=78,effort=2,keep=none]",
+                "player-v1" => backdrop,
+                "hero-v1" => c".webp[Q=86,effort=4,smart-subsample,keep=none]",
                 _ => return None,
             };
             (

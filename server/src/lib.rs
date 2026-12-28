@@ -175,4 +175,5 @@ async fn http(req: Request, next: Next, origin: HeaderValue) -> Response {
     eprintln!("Axum {method} {path} {}", response.status());
     response
 }
+pub use assets::cleanup::cleanup_catalog;
 pub use media::sync::sync_catalog;

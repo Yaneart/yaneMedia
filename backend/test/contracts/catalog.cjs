@@ -8,14 +8,15 @@ const { seed, root, hash } = require('./catalog-fixture.cjs');
 
 const origin = 'http://localhost:5173';
 const base = 'http://127.0.0.1:3100/api/v1/';
-async function run(mode, name, capture, rust = false, reuseMedia = false) {
-  await connected('postgres', (db) => db.query('create database ' + name + ' template fixture'));
+async function run(mode, name, capture, rust = false, reuseMedia = false, restart = false) {
+  if (!restart)
+    await connected('postgres', (db) => db.query('create database ' + name + ' template fixture'));
   const media = '/fixture/media';
   if (!reuseMedia) {
     fs.rmSync(media, { recursive: true, force: true });
     fs.cpSync(root, media, { recursive: true });
   }
-  const log = fs.openSync('/output/' + name + '.log', 'w');
+  const log = fs.openSync('/output/' + name + '.log', restart ? 'a' : 'w');
   const child = spawn(
     rust ? '/' + mode + '-server' : process.execPath,
     rust

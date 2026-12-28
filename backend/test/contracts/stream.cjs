@@ -243,4 +243,4 @@ async function record(name) {
   );
   return trace;
 }
-module.exports = { hold, record, proxy };
+module.exports = { hold, record, proxy, blocked: () => waiting > 0 };

@@ -25,14 +25,7 @@ pub async fn sync_catalog() -> Result<Value> {
         return Err("--dry-run and --rebuild cannot be used together".into());
     }
     let plan = manifest::load()?;
-    let pool = crate::database::connect(&env::var("DATABASE_URL")?).await?;
-    let mut db = pool.acquire().await?.detach();
-    if !sqlx::query_scalar::<_, bool>("select pg_try_advisory_lock(72152,1)")
-        .fetch_one(&mut db)
-        .await?
-    {
-        return Err("Another catalog command is running".into());
-    }
+    let (pool, mut db) = locked().await?;
     let existing = sqlx::query_as::<_, (String, String)>(
         "select id::text, status::text from catalog_revisions
          where source=$1 and status in ('published','staging') order by created_at desc limit 1",
@@ -181,4 +174,16 @@ fn digest(bytes: impl AsRef<[u8]>) -> String {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
+}
+
+pub(crate) async fn locked() -> Result<(PgPool, PgConnection)> {
+    let pool = crate::database::connect(&env::var("DATABASE_URL")?).await?;
+    let mut db = pool.acquire().await?.detach();
+    if !sqlx::query_scalar::<_, bool>("select pg_try_advisory_lock(72152,1)")
+        .fetch_one(&mut db)
+        .await?
+    {
+        return Err("Another catalog command is running".into());
+    }
+    Ok((pool, db))
 }

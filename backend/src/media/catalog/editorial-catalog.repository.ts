@@ -388,6 +388,15 @@ export class EditorialCatalogRepository {
     });
   }
 
+  async hasStagingRevision(): Promise<boolean> {
+    const [revision] = await this.databaseService.db
+      .select({ id: catalogRevisions.id })
+      .from(catalogRevisions)
+      .where(eq(catalogRevisions.status, 'staging'))
+      .limit(1);
+    return revision !== undefined;
+  }
+
   async findUnreferencedAssets(cutoff: Date): Promise<CatalogAssetCleanupCandidate[]> {
     return await this.databaseService.db
       .select({

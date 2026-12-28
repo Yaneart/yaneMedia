@@ -183,6 +183,8 @@ async function cleanup(db, rows) {
   const options = { now: new Date(Date.now() + 60 * 86400000) };
   const dry = await service.cleanup(options);
   assert.equal(dry.candidates.length, 2);
+  await assert.rejects(service.cleanup({ ...options, apply: true }), /staging revision/);
+  await db.query("update catalog_revisions set status='retired' where status='staging'");
   assert.equal((await service.cleanup({ ...options, apply: true })).deleted, 2);
   for (const dir of ['posters', 'backdrops']) {
     const paths = rows

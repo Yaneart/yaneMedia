@@ -1,3 +1,4 @@
+pub mod cleanup;
 mod variants;
 use crate::not_found;
 use axum::{

@@ -45,6 +45,11 @@ export class MediaAssetCleanupService {
       throw new Error('Asset cleanup grace period must be a positive whole number of days');
     }
 
+    // A failed sync can leave reusable files without item references.
+    if (options.apply && (await this.repository.hasStagingRevision())) {
+      throw new Error('Cannot delete assets while a staging revision exists');
+    }
+
     const cutoff = new Date(now.getTime() - gracePeriodDays * DAY_MS);
     const [databaseCandidates, databaseObjectKeys, storedFiles] = await Promise.all([
       this.repository.findUnreferencedAssets(cutoff),

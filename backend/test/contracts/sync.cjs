@@ -68,40 +68,13 @@ let limitedPath;
 async function scenario(mode, rustReader) {
   const name = mode + (rustReader ? '_2' : '_1');
   clock(0);
-  const command = async (rust, ...args) => {
-    const env = {
-      ...process.env,
-      DATABASE_URL: url + name,
-      MEDIA_ASSETS_ROOT: '/fixture/media',
-      LD_LIBRARY_PATH: '/backend/node_modules/@img/sharp-libvips-linux-x64/lib',
-      FRONTEND_ORIGIN: 'http://localhost:5173',
-      TORRENT_STREAMING_ENABLED: 'false',
-    };
-    const cli = rust
-      ? ['/catalog-sync']
-      : [
-          process.execPath,
-          '-r',
-          'ts-node/register/transpile-only',
-          'test/contracts/sync-fixture.cjs',
-        ];
-    try {
-      const { stdout, stderr } = await promisify(execFile)(cli[0], [...cli.slice(1), ...args], {
-        env,
-        timeout: 65000,
-      });
-      fs.appendFileSync('/output/' + name + '.cli', stderr + stdout);
-      return JSON.parse(stdout.slice(stdout.indexOf('{')));
-    } catch (e) {
-      fs.appendFileSync('/output/' + name + '.cli', e.stdout + e.stderr);
-      throw e;
-    }
-  };
+  const command = cli(name);
   return run(
     mode,
     name,
     async (db) => {
       const publisher = !rustReader;
+
       fs.writeFileSync('/fixture/requests', '');
       const old = await read();
       const before = await snapshot(db);
@@ -118,6 +91,13 @@ async function scenario(mode, rustReader) {
         broken = incomplete = limited = true;
         await assert.rejects(command(true), /below catalog requirements/);
         broken = false;
+        await db.query(
+          "update media_assets set created_at='2000-01-01' where mime_type='image/webp'",
+        );
+        for (const rust of [false, true]) {
+          assert.equal((await command(rust, 'cleanup')).candidates.length, 3);
+          await assert.rejects(command(rust, 'cleanup', '--delete'), /staging revision/);
+        }
         assert.equal(limitedPath, undefined);
         const retries = fs.readFileSync('/output/' + name + '.cli', 'utf8');
         assert.match(retries, /missing (fresh metadata|artwork).*Retry/);
@@ -149,6 +129,10 @@ async function scenario(mode, rustReader) {
           assert.ok(i < 999, 'publisher never reached gate');
         }
         await assert.rejects(command(!publisher), /Another catalog command is running/);
+        await assert.rejects(
+          command(true, 'cleanup', '--delete'),
+          /Another catalog command is running/,
+        );
         assert.deepEqual((await snapshot(db)).items, before.items);
         assert.deepEqual(await read(page + '&gate'), old);
       } finally {
@@ -205,6 +189,8 @@ async function scenario(mode, rustReader) {
         ).rowCount,
         0,
       );
+      await cleanup(db, command, publisher);
+      assert.deepEqual(await snapshot(db), current);
       const changed = structuredClone(manifest);
       changed.version++;
       changed.identityOverrides[anime].mediaRefs = ['kinopoisk:12346'];
@@ -221,7 +207,16 @@ async function scenario(mode, rustReader) {
 
 async function main() {
   await prepare();
-  await connected('fixture', seed);
+  const switching = process.argv[2] === '--media-switch';
+  const stream = switching ? require('./stream.cjs') : null;
+  await connected('fixture', async (db) => {
+    await seed(db);
+    await db.query("delete from catalog_revisions where status='staging'");
+    if (switching)
+      await db.query(
+        "update media_catalog_items set year=2025 where media_ref='imdb:tt0000001'; insert into media_work_aliases(namespace,value,media_ref) select 'tmdb',right(media_ref,1),media_ref from media_works where slug in ('north','south')",
+      );
+  });
   fs.writeFileSync('/fixture/manifest.json', JSON.stringify(manifest));
   for (const name of ['movie', 'anime']) {
     const background = name === 'movie' ? '#c86521' : '#356892';
@@ -245,6 +240,7 @@ async function main() {
   });
   const server = createServer(async (req, res) => {
     const u = new URL(req.url, 'https://' + req.headers.host);
+
     if (
       u.hostname === 'image.tmdb.org' ||
       u.pathname.startsWith('/uploads/') ||
@@ -267,6 +263,7 @@ async function main() {
     }
     let body = '';
     for await (const part of req) body += part;
+    if (stream && (await stream.hold(u, res))) return;
     const r = metadata(u, body ? JSON.parse(body) : undefined);
     if (incomplete && u.pathname === '/3/movie/1') {
       incomplete = false;
@@ -279,6 +276,7 @@ async function main() {
   server.listen(process.env.MEDIA_EGRESS_SOCKET);
   await once(server, 'listening');
   try {
+    if (switching) return await require('./media-switch.cjs')({ cli, cleanup, snapshot });
     for (const mode of ['home', 'public']) {
       const nest = await scenario(mode, true);
       const rust = await scenario(mode, false);
@@ -290,3 +288,100 @@ async function main() {
   }
 }
 main();
+
+function cli(name) {
+  return async (rust, ...args) => {
+    const clean = args[0] === 'cleanup';
+    if (clean) args.shift();
+    const env = {
+      ...process.env,
+      DATABASE_URL: url + name,
+      MEDIA_ASSETS_ROOT: '/fixture/media',
+      LD_LIBRARY_PATH: '/backend/node_modules/@img/sharp-libvips-linux-x64/lib',
+      FRONTEND_ORIGIN: 'http://localhost:5173',
+      TORRENT_STREAMING_ENABLED: 'false',
+    };
+    const executable = rust
+      ? [clean ? '/catalog-cleanup' : '/catalog-sync']
+      : [
+          process.execPath,
+          '-r',
+          'ts-node/register/transpile-only',
+          clean ? 'src/scripts/cleanup-editorial-assets.ts' : 'test/contracts/sync-fixture.cjs',
+        ];
+    try {
+      const { stdout, stderr } = await promisify(execFile)(
+        executable[0],
+        [...executable.slice(1), ...args],
+        {
+          env,
+          timeout: 65000,
+        },
+      );
+      fs.appendFileSync('/output/' + name + '.cli', stderr + stdout);
+      return JSON.parse(stdout.slice(stdout.indexOf('{')));
+    } catch (e) {
+      fs.appendFileSync('/output/' + name + '.cli', e.stdout + e.stderr);
+      throw e;
+    }
+  };
+}
+async function cleanup(db, command, rust) {
+  const old = new Date('2000-01-01T00:00:00.000Z');
+  const poster = 'a'.repeat(64) + '.webp',
+    backdrop = 'b'.repeat(64) + '.png';
+  const root = '/fixture/media/';
+  const files = [
+    'posters/' + poster,
+    'backdrops/' + backdrop,
+    'posters/' + poster + '.telegram-v1.jpg',
+    'backdrops/' + backdrop + '.hero-v1-960.webp',
+  ];
+  const fresh = root + 'posters/' + 'c'.repeat(64) + '.jpg';
+  fs.writeFileSync(fresh, 'fresh');
+  for (const file of files) {
+    fs.writeFileSync(root + file, 'orphan');
+    fs.utimesSync(root + file, old, old);
+  }
+  await db.query("update media_assets set created_at='2000-01-01'");
+  const insertPoster = () =>
+    db.query(
+      `insert into media_assets(kind,object_key,mime_type,width,height,byte_size,checksum,source_url,created_at)
+    values('poster',$1,'image/webp',1,1,6,repeat('a',64),'https://fixture.test/lost',$2)`,
+      [poster, old],
+    );
+  await insertPoster();
+  const report = {
+    dryRun: true,
+    gracePeriodDays: 30,
+    deleted: 0,
+    skipped: 0,
+    candidates: [
+      { kind: 'backdrop', objectKey: backdrop, createdAt: old.toISOString(), origin: 'filesystem' },
+      { kind: 'poster', objectKey: poster, createdAt: old.toISOString(), origin: 'database' },
+    ],
+  };
+  if (rust) await assert.rejects(command(true, 'cleanup', '--delete', '--bad'), /Unknown argument/);
+  assert.deepEqual(await command(rust, 'cleanup'), report);
+  assert.ok(files.every((f) => fs.existsSync(root + f)));
+  assert.deepEqual(await command(rust, 'cleanup', '--delete'), {
+    ...report,
+    dryRun: false,
+    deleted: 2,
+  });
+  assert.ok(files.every((f) => !fs.existsSync(root + f)));
+  assert.equal(fs.readFileSync(fresh, 'utf8'), 'fresh');
+  if (rust) {
+    // No original remains. A failed variant unlink must not lose the database candidate.
+    await insertPoster();
+    const blocked = root + files[2];
+    const remaining = root + files[0] + '.card-v1-192.webp';
+    fs.mkdirSync(blocked);
+    fs.writeFileSync(remaining, 'orphan');
+    await assert.rejects(command(true, 'cleanup', '--delete'), /Is a directory/);
+    fs.rmdirSync(blocked);
+    assert.equal((await command(true, 'cleanup', '--delete')).deleted, 1);
+    assert.ok(!fs.existsSync(remaining));
+  }
+  assert.deepEqual(await command(!rust, 'cleanup'), { ...report, candidates: [] });
+}

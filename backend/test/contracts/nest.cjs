@@ -21,7 +21,8 @@ function disable(provider, method) {
 }
 
 const src = '../../src/';
-disable(require(src + 'media/releases/releases.service').ReleasesService, 'startWarmup');
+if (process.env.YANEMEDIA_RELEASE_WARMUP !== '1')
+  disable(require(src + 'media/releases/releases.service').ReleasesService, 'startWarmup');
 if (process.argv[3] === '--switch') require('./switch-fixture.cjs');
 else disable(require(src + 'friends/friends.socket').FriendsSocket, 'onModuleInit');
 disable(

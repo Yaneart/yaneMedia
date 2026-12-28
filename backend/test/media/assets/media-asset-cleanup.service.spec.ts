@@ -9,6 +9,7 @@ const RECENT = new Date('2026-09-20T12:00:00.000Z');
 
 function setup() {
   const repository = {
+    hasStagingRevision: jest.fn().mockResolvedValue(false),
     findUnreferencedAssets: jest
       .fn()
       .mockResolvedValue([
@@ -50,6 +51,14 @@ describe('MediaAssetCleanupService', () => {
     expect(repository.findUnreferencedAssets).toHaveBeenCalledWith(
       new Date('2026-08-24T12:00:00.000Z'),
     );
+    expect(repository.deleteAssetIfUnreferenced).not.toHaveBeenCalled();
+    expect(assetStore.delete).not.toHaveBeenCalled();
+  });
+
+  it('blocks deletion before staging has item references', async () => {
+    const { service, repository, assetStore } = setup();
+    repository.hasStagingRevision.mockResolvedValue(true);
+    await expect(service.cleanup({ apply: true })).rejects.toThrow('staging revision');
     expect(repository.deleteAssetIfUnreferenced).not.toHaveBeenCalled();
     expect(assetStore.delete).not.toHaveBeenCalled();
   });
