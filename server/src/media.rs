@@ -1,4 +1,5 @@
 //! One immutable engine per server or catalog sync process.
+mod artwork;
 mod country;
 mod dto;
 mod feeds;
@@ -7,6 +8,7 @@ mod network;
 mod policy;
 mod releases;
 mod seasons;
+mod seo;
 mod summaries;
 #[cfg(test)]
 mod tests;
@@ -228,6 +230,12 @@ impl Transport {
     }
 }
 
+enum DetailView {
+    Summary,
+    Full,
+    Seo,
+}
+
 struct App {
     pool: PgPool,
     service: Service,
@@ -235,6 +243,8 @@ struct App {
     seasons: seasons::Cache,
     ages: feeds::AgeCache,
     releases: releases::Cache,
+    artwork: artwork::Cache,
+    pages: seo::Pages,
 }
 
 enum Problem {
@@ -309,7 +319,7 @@ impl App {
     async fn details(
         &self,
         locator: &str,
-        full: bool,
+        view: DetailView,
     ) -> Result<Option<(Value, bool, bool)>, Problem> {
         let known = registry::resolve(&self.pool, locator).await?;
         let mut snapshot = catalog::Snapshot::open(&self.pool).await?;
@@ -370,7 +380,15 @@ impl App {
                 language: Some("ru".into()),
             })
             .await?;
-        let Some(m) = reply.data else { return Ok(None) };
+        let Some(m) = reply.data else {
+            // A temporary upstream failure must not tell crawlers the page is gone.
+            if matches!(view, DetailView::Seo)
+                && (reply.stale || !reply.providers.failed.is_empty())
+            {
+                return Err(PROVIDERS);
+            }
+            return Ok(None);
+        };
         if published.is_some_and(|p| {
             Some(m.item.r#type) != kind
                 || p.year
@@ -383,7 +401,11 @@ impl App {
         let degraded =
             reply.stale || !reply.providers.failed.is_empty() || !reply.warnings.is_empty();
         let mut value = self.summary(&m, &route);
-        if full {
+        if matches!(view, DetailView::Seo) {
+            if let Some(description) = &m.fields.description {
+                value["description"] = json!(description);
+            }
+        } else if matches!(view, DetailView::Full) {
             self.extend_details(&mut value, &m)?;
             value = json!({"details":value,"degraded":degraded});
             if m.item.r#type == MediaType::Anime

@@ -12,7 +12,7 @@ fn strings(list: &[String]) -> Vec<&str> {
         .into_iter()
         .collect()
 }
-fn allowed(u: &Url) -> bool {
+pub(super) fn allowed(u: &Url) -> bool {
     let prefixes: &[&str] = match u.host_str().unwrap_or_default() {
         "image.tmdb.org" | "media.themoviedb.org" => &["/t/p/"],
         "shikimori.io" | "shikimori.one" => &[

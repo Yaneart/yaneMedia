@@ -326,7 +326,7 @@ pub(super) async fn details(
         }
     }
     let (body, ..) = app
-        .details(&work.route.media_ref, true)
+        .details(&work.route.media_ref, DetailView::Full)
         .await?
         .ok_or(Problem::Missing)?;
     Ok(response(StatusCode::OK, json!({"data":body})))

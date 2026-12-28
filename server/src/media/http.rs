@@ -16,6 +16,9 @@ pub(crate) fn router(
     pool: PgPool,
     service: Service,
     warmup: &mut Option<tokio::task::JoinHandle<()>>,
+    root: std::path::PathBuf,
+    template: Option<Url>,
+    origin: String,
 ) -> Router {
     let app = Arc::new(App {
         pool: pool.clone(),
@@ -24,6 +27,8 @@ pub(crate) fn router(
         seasons: Default::default(),
         ages: Default::default(),
         releases: Default::default(),
+        artwork: artwork::Cache::new(root),
+        pages: seo::Pages::new(origin, template),
     });
     if std::env::var("YANEMEDIA_RELEASE_WARMUP").as_deref() == Ok("1") {
         *warmup = Some(tokio::spawn(app.clone().warm()));
@@ -49,6 +54,10 @@ pub(crate) fn router(
                 .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
             r
         }))
+        .route("/api/v1/media/artwork/external", get(artwork::serve))
+        .route("/api/v1/media/artwork/poster", get(artwork::serve))
+        .route("/api/v1/media/artwork/backdrop", get(artwork::serve))
+        .fallback(seo::serve)
         .with_state(app)
         .merge(catalog::http::router(pool, recommendations))
         .merge(releases)
@@ -164,7 +173,10 @@ async fn details(
     State(app): State<Arc<App>>,
     Path(key): Path<String>,
 ) -> Result<Response, Problem> {
-    let (data, ..) = app.details(&key, true).await?.ok_or(Problem::Missing)?;
+    let (data, ..) = app
+        .details(&key, DetailView::Full)
+        .await?
+        .ok_or(Problem::Missing)?;
     Ok(response(S::OK, json!({"data":data})))
 }
 async fn resolve(

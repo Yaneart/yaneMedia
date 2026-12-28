@@ -115,11 +115,34 @@ function answer({ hostname, pathname: path, searchParams: params }, body) {
       if (params.get('search') === 'Empty') return Response.json({ search: [] });
       break;
     case 'template.test':
+      if (process.env.PAGES_FIXTURE)
+        return fs.existsSync('/fixture/offline')
+          ? new Response(null, { status: 503 })
+          : new Response(fs.readFileSync('/template.html'));
       return new Response(
         '<html><head><title>Test</title></head><body><div id="root"></div></body></html>',
         { headers: { 'content-type': 'text/html' } },
       );
     case 'image.tmdb.org':
+      if (process.env.PAGES_FIXTURE) {
+        const match = path.match(/\/(gif|jpeg|avif|webp|pixels)\.png$/);
+        if (match)
+          return new Response(fs.readFileSync('/fixture/' + match[1]), {
+            headers: {
+              'content-type': 'IMAGE/' + (match[1] === 'pixels' ? 'png' : match[1]) + '; a=b',
+            },
+          });
+        if (path.endsWith('bad.png'))
+          return new Response('bad', { headers: { 'content-type': 'image/png' } });
+        if (path.endsWith('mime.png')) return new Response('bad');
+        if (path.endsWith('missing.png')) return new Response(null, { status: 404 });
+        if (path.endsWith('large.png'))
+          return new Response(Buffer.alloc(10485761), { headers: { 'content-type': 'image/png' } });
+        if (path.endsWith('redirect.png'))
+          return Response.redirect('https://image.tmdb.org/t/p/north.png');
+        if (path.endsWith('denied.png'))
+          return Response.redirect('https://image.tmdb.org/not-allowed');
+      }
       if (path.endsWith('limit.png'))
         return new Response(null, { status: 429, headers: { 'retry-after': '5' } });
       return new Response(

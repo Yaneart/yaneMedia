@@ -1,4 +1,4 @@
-mod vips;
+pub(crate) mod vips;
 
 use super::regular;
 use rustix::fs::{AtFlags, CWD, Mode, OFlags, linkat, openat};

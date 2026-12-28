@@ -134,7 +134,12 @@ impl App {
                         ..Default::default()
                     })
                 } else {
-                    cached(&self.summaries, &refs[i], self.details(&refs[i], false)).await
+                    cached(
+                        &self.summaries,
+                        &refs[i],
+                        self.details(&refs[i], DetailView::Summary),
+                    )
+                    .await
                 }
             },
         ))

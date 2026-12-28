@@ -312,6 +312,15 @@ impl App {
     }
 }
 
+pub(super) async fn links(app: &Arc<App>, schedule: bool) -> Result<Value, Problem> {
+    let target = if schedule {
+        Target("series", "schedule")
+    } else {
+        Target("movie", "recent")
+    };
+    Ok(app.snapshot(target, false).await?.first["items"].clone())
+}
+
 pub(super) async fn page(
     State(app): State<Arc<App>>,
     RawQuery(raw): RawQuery,

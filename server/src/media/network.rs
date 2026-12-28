@@ -44,6 +44,7 @@ pub(super) struct Network {
     #[cfg(test)]
     pub(super) answers: Option<Vec<IpAddr>>,
     pub(super) tls: TlsConnector,
+    artwork_pauses: Mutex<HashMap<String, Instant>>,
     pauses: Mutex<HashMap<String, Instant>>,
     bypass: Mutex<HashMap<String, Instant>>,
 }
@@ -164,6 +165,7 @@ impl Network {
             #[cfg(test)]
             answers: None,
             tls: TlsConnector::from(Arc::new(config)),
+            artwork_pauses: Mutex::default(),
             pauses: Mutex::default(),
             bypass: Mutex::default(),
         })
@@ -179,7 +181,7 @@ impl Network {
             while let Some(end) = remaining(&self.pauses, host) {
                 sleep_until(end).await
             }
-            let mut pending = self.route(&req).await?;
+            let mut pending = self.route(&req, false).await?;
             let response = &mut pending.response;
             let status = response.status();
             let headers = response.headers().clone();
@@ -226,7 +228,7 @@ impl Network {
         }
     }
 
-    async fn route(&self, req: &Request) -> Result<Pending> {
+    async fn route(&self, req: &Request, artwork: bool) -> Result<Pending> {
         let replay = req.body.as_ref().is_none_or(|b| {
             b["operationName"].is_null()
                 && b["query"].as_str().is_some_and(|s| {
@@ -242,14 +244,16 @@ impl Network {
         }
         let origin = req.url.origin().ascii_serialization();
         let shiki = matches!(req.url.host_str(), Some("shikimori.io" | "shikimori.one"));
-        let ms = if shiki {
+        let ms = if artwork {
+            3000
+        } else if shiki {
             1500
         } else if req.streaming {
             1900
         } else {
             900
         };
-        for _ in 0..if shiki { 3 } else { 1 } {
+        for _ in 0..if shiki && !artwork { 3 } else { 1 } {
             if remaining(&self.bypass, &origin).is_some() {
                 break;
             }
@@ -450,4 +454,100 @@ async fn bounded(response: &mut Response<Incoming>, limit: usize) -> Result<Vec<
         }
     }
     Ok(bytes)
+}
+
+impl Network {
+    // Only a server-configured frontend endpoint may use private addresses.
+    pub(super) async fn template(&self, url: &Url) -> Result<String> {
+        let host = url.host_str().ok_or(INVALID)?.trim_matches(['[', ']']);
+        let port = url.port_or_known_default().ok_or(INVALID)?;
+        let mut pending = self
+            .send(
+                url,
+                &HeaderMap::new(),
+                None,
+                "",
+                lookup_host((host, port))
+                    .await
+                    .map_err(|_| DOWN)?
+                    .next()
+                    .ok_or(DOWN)?,
+            )
+            .await?;
+        if !pending.response.status().is_success() {
+            return Err(DOWN);
+        }
+        String::from_utf8(bounded(&mut pending.response, 2 * 1024 * 1024).await?)
+            .map_err(|_| INVALID)
+    }
+
+    pub(super) async fn artwork(
+        &self,
+        url: Url,
+    ) -> std::result::Result<(Bytes, String), artwork::Failure> {
+        use artwork::Failure::{Down, Limited, Missing};
+        let mut req = Request {
+            url,
+            headers: HeaderMap::new(),
+            body: None,
+            streaming: false,
+            redirects: 3,
+            limit: artwork::MAX,
+            optional: false,
+        };
+        for _ in 0..=req.redirects {
+            if !dto::allowed(&req.url) || req.url.as_str().len() > 2048 {
+                return Err(Down);
+            }
+            let host = req.url.host_str().unwrap();
+            if remaining(&self.artwork_pauses, host).is_some() {
+                return Err(Limited);
+            }
+            let mut pending = self.route(&req, true).await.map_err(|_| Down)?;
+            let response = &mut pending.response;
+            let headers = response.headers();
+            match response.status().as_u16() {
+                301 | 302 | 303 | 307 | 308 => {
+                    let location = headers
+                        .get(LOCATION)
+                        .and_then(|s| s.to_str().ok())
+                        .ok_or(Down)?;
+                    req.url = req.url.join(location).map_err(|_| Down)?;
+                }
+                404 => return Err(Missing),
+                429 => {
+                    let delay = headers
+                        .get(RETRY_AFTER)
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(retry_after)
+                        .filter(|d| !d.is_zero())
+                        .unwrap_or(Duration::from_secs(5));
+                    pause(
+                        &self.artwork_pauses,
+                        host,
+                        delay.min(Duration::from_secs(60)),
+                    );
+                    return Err(Down);
+                }
+                200..=299 => {
+                    let mime = headers
+                        .get(CONTENT_TYPE)
+                        .and_then(|v| v.to_str().ok())
+                        .ok_or(Down)?
+                        .split(';')
+                        .next()
+                        .unwrap()
+                        .trim()
+                        .to_ascii_lowercase();
+                    if !artwork::supported(&mime) {
+                        return Err(Down);
+                    }
+                    let bytes = bounded(response, req.limit).await.map_err(|_| Down)?;
+                    return Ok((bytes.into(), mime));
+                }
+                _ => return Err(Down),
+            }
+        }
+        Err(Down)
+    }
 }

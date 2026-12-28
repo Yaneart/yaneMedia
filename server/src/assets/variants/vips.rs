@@ -33,6 +33,55 @@ fn library() -> io::Result<&'static Library> {
 }
 
 pub(super) fn encode(v: &Variant, bytes: &[u8]) -> io::Result<Vec<u8>> {
+    convert(v, bytes, false)
+}
+pub(crate) fn external(bytes: &[u8], width: i32) -> io::Result<Vec<u8>> {
+    convert(
+        &Variant {
+            width,
+            height: width * 2,
+            suffix: String::new(),
+            encoding: c".webp[Q=78,effort=2,keep=none]",
+        },
+        bytes,
+        true,
+    )
+}
+pub(crate) fn pixels(bytes: &[u8]) -> io::Result<i64> {
+    let lib = library()?;
+    // SAFETY: inspect the header while the borrowed buffer is alive, then release the image.
+    unsafe {
+        type Load = unsafe extern "C" fn(*const u8, usize, *const c_char, ...) -> Image;
+        type Dimension = unsafe extern "C" fn(Image) -> i32;
+        let load = lib
+            .get::<Load>(b"vips_image_new_from_buffer")
+            .map_err(io::Error::other)?;
+        let width = lib
+            .get::<Dimension>(b"vips_image_get_width")
+            .map_err(io::Error::other)?;
+        let height = lib
+            .get::<Dimension>(b"vips_image_get_height")
+            .map_err(io::Error::other)?;
+        let unref = lib
+            .get::<Release>(b"g_object_unref")
+            .map_err(io::Error::other)?;
+        let image = load(
+            bytes.as_ptr(),
+            bytes.len(),
+            c"".as_ptr(),
+            ptr::null::<c_char>(),
+        );
+        if image.is_null() {
+            lib.get::<unsafe extern "C" fn()>(b"vips_error_clear")
+                .map_err(io::Error::other)?();
+            return Err(io::Error::other("invalid image"));
+        }
+        let count = i64::from(width(image)) * i64::from(height(image));
+        unref(image);
+        Ok(count)
+    }
+}
+fn convert(v: &Variant, bytes: &[u8], rotate: bool) -> io::Result<Vec<u8>> {
     let lib = library()?;
     // SAFETY: libvips 8.18 C signatures. Both option lists end in NULL.
     // The borrowed input stays alive until evaluation and image release.
@@ -67,6 +116,9 @@ pub(super) fn encode(v: &Variant, bytes: &[u8]) -> io::Result<Vec<u8>> {
             let height = lib
                 .get::<Dimension>(b"vips_image_get_height")
                 .map_err(io::Error::other)?;
+            let swap = lib
+                .get::<Dimension>(b"vips_image_get_orientation_swap")
+                .map_err(io::Error::other)?;
             let resize = lib
                 .get::<Resize>(b"vips_thumbnail_image")
                 .map_err(io::Error::other)?;
@@ -89,7 +141,14 @@ pub(super) fn encode(v: &Variant, bytes: &[u8]) -> io::Result<Vec<u8>> {
                 clear();
                 return Err(io::Error::other("invalid JPEG header"));
             }
-            let ratio = (width(input) / v.width).max(height(input) / v.height);
+            // DCT shrink happens before EXIF autorotation. Compare the target
+            // with the dimensions the thumbnail will have after rotation.
+            let (w, h) = if rotate && swap(input) != 0 {
+                (height(input), width(input))
+            } else {
+                (width(input), height(input))
+            };
+            let ratio = (w / v.width).max(h / v.height);
             let factor = match ratio {
                 9.. => 8,
                 5..=8 => 4,
@@ -113,7 +172,7 @@ pub(super) fn encode(v: &Variant, bytes: &[u8]) -> io::Result<Vec<u8>> {
                 c"size".as_ptr(),
                 2,
                 c"no-rotate".as_ptr(),
-                1,
+                i32::from(!rotate),
                 end,
             );
             unref(input);
@@ -129,7 +188,7 @@ pub(super) fn encode(v: &Variant, bytes: &[u8]) -> io::Result<Vec<u8>> {
                 c"size".as_ptr(),
                 2, // VIPS_SIZE_DOWN
                 c"no-rotate".as_ptr(),
-                1,
+                i32::from(!rotate),
                 c"fail-on".as_ptr(),
                 3,
                 end,

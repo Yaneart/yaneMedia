@@ -44,6 +44,7 @@ async fn serve(
     let origin = config.origin;
     let root = std::sync::Arc::new(std::fs::File::open(&config.media_root)?);
     let mut warmup = None;
+    let seo = pool.is_some() && config.template.is_some();
     let app = Router::new()
         .route("/api/v1/health", get(health))
         .route("/api/v1/media/assets/{kind}/{key}", get(assets::serve))
@@ -57,13 +58,33 @@ async fn serve(
         )
         .with_state(root)
         .merge(
-            pool.map(|pool| media::router(pool, engine, &mut warmup))
-                .unwrap_or_default(),
+            pool.map(|pool| {
+                media::router(
+                    pool,
+                    engine,
+                    &mut warmup,
+                    config.media_root.join("external"),
+                    config.template,
+                    origin.to_str().unwrap().to_owned(),
+                )
+            })
+            .unwrap_or_else(|| Router::new().fallback(not_found)),
         )
-        .fallback(not_found)
         .method_not_allowed_fallback(not_found)
-        .layer(middleware::from_fn(move |req, next| {
-            http(req, next, origin.clone())
+        .layer(middleware::from_fn(move |req: Request, next: Next| {
+            let origin = origin.clone();
+            async move {
+                let api = req
+                    .uri()
+                    .path()
+                    .split('/')
+                    .nth(1)
+                    .is_some_and(|p| p.eq_ignore_ascii_case("api"));
+                if seo && !api && matches!(*req.method(), Method::GET | Method::HEAD) {
+                    return next.run(req).await;
+                }
+                http(req, next, origin).await
+            }
         }));
 
     eprintln!(

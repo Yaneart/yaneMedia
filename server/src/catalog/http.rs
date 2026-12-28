@@ -189,8 +189,22 @@ async fn catalog(
         (Some(_), Some(_)) => return Ok(internal_error()),
         _ => return Ok(invalid()),
     };
-    let scope = Scope::Catalog(Some(&kind));
-    let mut snapshot = Snapshot::open(&pool).await?;
+    Ok(list(catalog_data(&pool, &kind, page, offset, limit).await?))
+}
+
+pub(crate) async fn seo_items(pool: &PgPool, kind: &str) -> Result<Value, CatalogError> {
+    Ok(catalog_data(pool, kind, None, None, None).await?["items"].take())
+}
+
+async fn catalog_data(
+    pool: &PgPool,
+    kind: &str,
+    page: Option<(i64, i64)>,
+    offset: Option<f64>,
+    limit: Option<i64>,
+) -> Result<Value, CatalogError> {
+    let scope = Scope::Catalog(Some(kind));
+    let mut snapshot = Snapshot::open(pool).await?;
     let rows = snapshot.collections(scope, page).await?;
     let total = if page.is_some() {
         Some(snapshot.count_collections(scope).await?)
@@ -227,7 +241,7 @@ async fn catalog(
         body["limit"] = json!(limit);
         body["total"] = json!(total);
     }
-    Ok(list(body))
+    Ok(body)
 }
 
 async fn picks(
@@ -268,14 +282,21 @@ async fn summary(
     State(pool): State<PgPool>,
     Path(locator): Path<String>,
 ) -> Result<Response, CatalogError> {
-    let identity = registry::resolve(&pool, &locator).await?;
+    Ok(match published(&pool, &locator).await? {
+        Some(value) => data(value),
+        None => crate::not_found().await,
+    })
+}
+
+pub(crate) async fn published(pool: &PgPool, locator: &str) -> Result<Option<Value>, CatalogError> {
+    let identity = registry::resolve(pool, locator).await?;
     let aliases = match &identity {
         Some(id) => id.aliases.iter().map(String::as_str).collect(),
-        None => vec![locator.as_str()],
+        None => vec![locator],
     };
-    let mut snapshot = Snapshot::open(&pool).await?;
+    let mut snapshot = Snapshot::open(pool).await?;
     let Some((_, item)) = snapshot.item_matches(&aliases).await?.into_iter().next() else {
-        return Ok(crate::not_found().await);
+        return Ok(None);
     };
     let route = match identity {
         Some(id) => id.route,
@@ -285,5 +306,5 @@ async fn summary(
             .swap_remove(item.media_ref.as_str())
             .ok_or(RegistryError::Unavailable)?,
     };
-    Ok(data(card(&item, &route)))
+    Ok(Some(card(&item, &route)))
 }

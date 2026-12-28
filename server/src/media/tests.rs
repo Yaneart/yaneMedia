@@ -496,3 +496,27 @@ async fn anilist_graphql_limit_also_delays_identity_calls() {
     let (answer, _) = tokio::join!(&mut next, happ.reply(IP, OK));
     answer.unwrap();
 }
+
+#[tokio::test]
+async fn artwork_cooldown_is_bounded_and_does_not_block_other_hosts() {
+    use artwork::Failure::{Down, Limited, Missing};
+    let (transport, happ, _) = fixture(false);
+    let net = &transport.network;
+    let source = Url::parse("https://shikimori.one/uploads/poster/1.jpg").unwrap();
+    let other = Url::parse("https://shikimori.io/uploads/poster/1.jpg").unwrap();
+    for (header, delay) in [("0", 5), ("90", 60)] {
+        let response = format!("429 Busy\r\nRetry-After: {header}\r\n\r\n");
+        let (result, _) = tokio::join!(net.artwork(source.clone()), happ.reply(IP, &response));
+        assert!(matches!(result, Err(Down)));
+        let missing = "404 Missing\r\nContent-Length: 0\r\n\r\n";
+        let (result, _) = tokio::join!(net.artwork(other.clone()), happ.reply(IP, missing));
+        assert!(matches!(result, Err(Missing)));
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(delay - 1)).await;
+        assert!(matches!(net.artwork(source.clone()).await, Err(Limited)));
+        tokio::time::advance(Duration::from_secs(2)).await;
+        tokio::time::resume();
+        let (result, _) = tokio::join!(net.artwork(source.clone()), happ.reply(IP, missing));
+        assert!(matches!(result, Err(Missing)));
+    }
+}

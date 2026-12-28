@@ -12,6 +12,7 @@ pub struct Config {
     pub database_url: Option<String>,
     pub port: u16,
     pub origin: HeaderValue,
+    pub template: Option<Url>,
     pub media_root: PathBuf,
 }
 
@@ -54,7 +55,22 @@ impl Config {
         let database_url = env::var_os("DATABASE_URL")
             .map(|url| url.into_string().map_err(|_| "invalid DATABASE_URL"))
             .transpose()?;
+        let template = env::var_os("SEO_TEMPLATE_URL")
+            .map(|s| {
+                s.to_str()
+                    .and_then(|s| Url::parse(s).ok())
+                    .filter(|u| {
+                        matches!(u.scheme(), "http" | "https")
+                            && u.has_host()
+                            && u.username().is_empty()
+                            && u.password().is_none()
+                            && u.fragment().is_none()
+                    })
+                    .ok_or("invalid SEO_TEMPLATE_URL")
+            })
+            .transpose()?;
         Ok(Self {
+            template,
             database_url,
             port,
             origin,
