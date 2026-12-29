@@ -111,6 +111,10 @@ module.exports = async function library({ db, call, devices, session, trace, pil
     await a(action, 400);
   await a(() => web.getOwnRating(work(9)), 404);
   await a(() => web.recordAccountOpening(work(9)), 400);
+  await a(() => web.addAccountFavorites([work(6), work(9)]), 400);
+  await a(() => web.addAccountFavorites([work(6), 'tmdb:0']), 400);
+  await a(() => web.addAccountFavorites([]), 400);
+  await a(() => web.deleteAccountFavorite('bad'), 400);
   await a(() => web.deleteAccountOpening('bad'), 400);
 
   assert.deepEqual((await a(web.getAccountFavorites)).mediaRefs, [work(1)]);
@@ -204,7 +208,23 @@ module.exports = async function library({ db, call, devices, session, trace, pil
     ).size,
     15,
   );
-  await require('./history.cjs')({ db, call, owners, pilot, work });
+  const token = generateToken();
+  devices.phone = { [session]: token };
+  await db.query(
+    "insert into sessions(token_hash,user_id,expires_at) values($1,$2,now()+interval '1 day')",
+    [hashToken(token), owners.a],
+  );
+  const keys = (
+    await db.query(`with works as (
+      insert into media_works(media_ref,type,slug)
+      select 'work_10000000-0000-4000-8000-'||lpad(i::text,12,'0'),'movie','library-'||i
+      from generate_series(1,101) i returning media_ref)
+    select media_ref from works order by media_ref`)
+  ).rows.map((r) => r.media_ref);
+  const context = { db, call, owners, pilot, work, keys };
+  await require('./favorites.cjs')(context);
+  await require('./history.cjs')(context);
+  await require('./library-races.cjs')(context);
   trace[0].initial = initial;
   return JSON.parse(JSON.stringify(trace, (k, v) => (/(_at|At)$/.test(k) && v ? 'date' : v)));
 };

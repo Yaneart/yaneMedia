@@ -3,6 +3,7 @@ mod artwork;
 mod availability;
 mod country;
 mod dto;
+mod favorites;
 mod feeds;
 pub(crate) mod history;
 mod http;

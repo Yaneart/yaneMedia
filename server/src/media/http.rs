@@ -58,6 +58,7 @@ pub(crate) fn router(
             get(availability::stream),
         )
         .route("/api/v1/media/summaries/resolve", post(resolve))
+        .merge(favorites::router(origin.clone()))
         .merge(history::router(origin))
         .route_layer(axum::middleware::map_response(async |mut r: Response| {
             r.headers_mut()
@@ -220,14 +221,19 @@ async fn resolve(
     if !body.is_object() && !body.is_array() {
         return Err(Problem::Bad("Invalid request body"));
     }
+    let refs = batch_refs(&body)?;
+    Ok(response(
+        S::CREATED,
+        json!({"data":app.resolve(&refs).await?}),
+    ))
+}
+
+pub(super) fn batch_refs(body: &Value) -> Result<Vec<String>, Problem> {
     let refs: Vec<String> =
         serde_json::from_value(body["mediaRefs"].clone()).map_err(|_| INVALID)?;
     let mut unique = HashSet::new();
     if !(1..=100).contains(&refs.len()) || refs.iter().any(|s| !valid_ref(s) || !unique.insert(s)) {
         return Err(INVALID);
     }
-    Ok(response(
-        S::CREATED,
-        json!({"data":app.resolve(&refs).await?}),
-    ))
+    Ok(refs)
 }

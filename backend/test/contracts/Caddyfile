@@ -63,8 +63,8 @@
 }
 
 (library) {
-	@history path /api/v1/history /api/v1/history/*
-	handle @history {
+	@library path /api/v1/history /api/v1/history/* /api/v1/favorites /api/v1/favorites/*
+	handle @library {
 		uri strip_suffix /
 		reverse_proxy 127.0.0.1:3200 {
 			header_down X-Pilot-Owner axum

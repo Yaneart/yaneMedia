@@ -124,28 +124,39 @@ impl App {
             .collect())
     }
 
-    pub(super) async fn resolve(&self, refs: &[String]) -> Result<Value, Problem> {
+    async fn resolutions(&self, refs: &[String]) -> Result<Vec<Resolution>, Problem> {
         let published = self.published(refs).await?;
-        let results: Vec<_> = stream::iter(published.into_iter().enumerate().map(
-            |(i, card)| async move {
-                if card.is_some() {
-                    Ok(Resolution {
-                        card,
-                        ..Default::default()
-                    })
-                } else {
-                    cached(
-                        &self.summaries,
-                        &refs[i],
-                        self.details(&refs[i], DetailView::Summary),
-                    )
-                    .await
-                }
-            },
-        ))
+        stream::iter(
+            published
+                .into_iter()
+                .enumerate()
+                .map(|(i, card)| async move {
+                    if card.is_some() {
+                        Ok(Resolution {
+                            card,
+                            ..Default::default()
+                        })
+                    } else {
+                        cached(
+                            &self.summaries,
+                            &refs[i],
+                            self.details(&refs[i], DetailView::Summary),
+                        )
+                        .await
+                    }
+                }),
+        )
         .buffered(3)
         .try_collect()
-        .await?;
+        .await
+    }
+
+    pub(super) async fn require_cards(&self, refs: &[String]) -> Result<(), Problem> {
+        check_cards(&self.resolutions(refs).await?)
+    }
+
+    pub(super) async fn resolve(&self, refs: &[String]) -> Result<Value, Problem> {
+        let results = self.resolutions(refs).await?;
         let mut items = IndexMap::new();
         let mut matches = vec![];
         let mut degraded = false;
@@ -173,10 +184,49 @@ impl App {
     }
 }
 
+// Writes require every card. A definite miss takes precedence over a temporary outage.
+fn check_cards(results: &[Resolution]) -> Result<(), Problem> {
+    if results.iter().any(|r| r.card.is_none() && !r.unavailable) {
+        return Err(Problem::Missing);
+    }
+    if results.iter().any(|r| r.card.is_none()) {
+        return Err(PROVIDERS);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use tokio::time::{Duration, advance};
+
+    #[test]
+    fn batch_with_card_and_outage_is_retryable() {
+        let found = Resolution {
+            card: Some(json!({})),
+            ..Default::default()
+        };
+        let outage = Resolution {
+            unavailable: true,
+            ..Default::default()
+        };
+        assert!(matches!(
+            check_cards(&[found, outage]),
+            Err(Problem::Unavailable(_))
+        ));
+    }
+
+    #[test]
+    fn batch_with_outage_and_definite_miss_is_not_found() {
+        let outage = Resolution {
+            unavailable: true,
+            ..Default::default()
+        };
+        assert!(matches!(
+            check_cards(&[outage, Resolution::default()]),
+            Err(Problem::Missing)
+        ));
+    }
 
     #[tokio::test(start_paused = true)]
     async fn stale_after_miss_or_failure_never_extends_expiration() {

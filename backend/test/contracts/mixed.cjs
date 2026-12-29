@@ -35,6 +35,10 @@ async function waiting(db, blocker, mode) {
       } else if (mode === 'row') {
         assert.equal(lock.locktype, 'transactionid');
         assert.match(lock.query, lock.held.length ? /for no key update/i : /for update/i);
+      } else if (mode === 'favorite') {
+        assert.equal(lock.locktype, 'transactionid');
+        assert.deepEqual(lock.held, [shared]);
+        assert.match(lock.query, /insert into "?favorites"?/i);
       } else if (mode === 'alias') {
         assert.equal(lock.objsubid, 1);
         assert.equal(lock.mode, exclusive);

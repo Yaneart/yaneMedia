@@ -222,7 +222,7 @@ async function history(mode, db, child, messages, pilot, children, key) {
         assert.equal(
           h.get('x-pilot-owner'),
           options.owner ??
-            ((library && path.startsWith('/history')) ||
+            ((library && (path.startsWith('/history') || path.startsWith('/favorites'))) ||
             path === '/auth/me' ||
             (!library && path.startsWith('/profile'))
               ? 'axum'
