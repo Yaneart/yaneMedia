@@ -4,7 +4,10 @@ const { execFile, execFileSync } = require('node:child_process');
 const { readFileSync, writeFileSync } = require('node:fs');
 const { drizzle } = require('drizzle-orm/node-postgres');
 const { MediaRegistryService } = require('../../src/media/registry/media-registry.service');
-const { canonicalizeUserMedia } = require('../../src/user-media/user-media-canonicalization');
+const {
+  canonicalizeUserMedia,
+  canonicalizeAllUsersMedia,
+} = require('../../src/user-media/user-media-canonicalization');
 
 const { connected, snapshot, tables, prepare: migrate } = require('./postgres.cjs');
 
@@ -87,7 +90,9 @@ async function invoke(registry, method, input, status, db) {
     const value =
       method === 'canonicalizeUserMedia'
         ? await canonicalizeUserMedia(db, input.mappings, input.userId)
-        : await registry[method](input);
+        : method === 'canonicalizeAllUsersMedia'
+          ? await canonicalizeAllUsersMedia(db, input.mappings)
+          : await registry[method](input);
     result = value instanceof Map ? [...value] : (value ?? null);
     assert.equal(status, undefined);
   } catch (error) {
@@ -493,7 +498,16 @@ async function compareMerges() {
     userId: owner,
     mappings: [mapping(source, target), mapping('third', target), mapping(source, target)],
   };
+  // An absent owner used to move both users' history. Reject even a no-op.
+  const invalid = [{}, { userId: '' }, { userId: null }, { userId: ' ' }].flatMap((input) =>
+    [[mapping(source, target)], [], [mapping(source, source)]].map((mappings) => [
+      'canonicalizeUserMedia',
+      { ...input, mappings },
+      400,
+    ]),
+  );
   const operations = [
+    ...invalid,
     verified(combined, 'anime', 500),
     verified({ ...combined, tvdb: 18 }, 'anime', 409),
     verified(bridge.ids, 'movie', 409),
@@ -509,9 +523,9 @@ async function compareMerges() {
     verified({ tmdb: 32, tvdb: 33 }, 'movie'),
     verified({ tmdb: 32, kinopoisk: 34 }, 'movie'),
     ['resolve', 'beta'],
-    ['canonicalizeUserMedia', { mappings: [mapping(target, 'work_b')] }],
-    ['canonicalizeUserMedia', { mappings: [mapping('work_c', 'work_c')] }],
-    ['canonicalizeUserMedia', { mappings: [mapping('work_c', 'cycle1')] }, 409],
+    ['canonicalizeAllUsersMedia', { mappings: [mapping(target, 'work_b')] }],
+    ['canonicalizeAllUsersMedia', { mappings: [mapping('work_c', 'work_c')] }],
+    ['canonicalizeAllUsersMedia', { mappings: [mapping('work_c', 'cycle1')] }, 409],
   ];
   const baseline = await connected('merge_baseline', (db) => record(db, 'nest-merge', operations));
   const replay = await connected('merge_replay', (db) =>
@@ -519,10 +533,32 @@ async function compareMerges() {
   );
   assert.deepEqual(replay[0].before, baseline[0].before);
   assert.deepEqual(normalize(replay), normalize(baseline));
-  for (const i of [6, 8]) assert.deepEqual(replay[i].before, replay[i].after);
-  assert.equal(replay[7].result.mediaRef, target);
-  assert.equal(replay[12].result.mediaRef, 'work_a');
-  assert.equal(replay[13].result.mediaRef, 'work_c');
+  const merged = replay.slice(invalid.length);
+  const { before, after } = merged[5];
+  const owners = (state) =>
+    state.history_items.filter((row) => row.media_ref === source).map((row) => row.user_id);
+  assert.equal(owners(before).length, 2);
+  assert.ok(owners(before).includes(owner));
+  assert.deepEqual(
+    owners(after),
+    owners(before).filter((id) => id !== owner),
+  );
+  const outsideOwner = (state) => {
+    const notifications = new Set(
+      state.release_notifications.filter((row) => row.user_id === owner).map((row) => row.id),
+    );
+    return tables.map((table) =>
+      state[table].filter(
+        (row) => row.user_id !== owner && !notifications.has(row.notification_id),
+      ),
+    );
+  };
+  assert.deepEqual(outsideOwner(after), outsideOwner(before));
+  assert.deepEqual(owners(merged[7].after), []);
+  for (const i of [6, 8]) assert.deepEqual(merged[i].before, merged[i].after);
+  assert.equal(merged[7].result.mediaRef, target);
+  assert.equal(merged[12].result.mediaRef, 'work_a');
+  assert.equal(merged[13].result.mediaRef, 'work_c');
   await require('./handover.cjs')({
     connected,
     snapshot,
@@ -531,7 +567,7 @@ async function compareMerges() {
       ...baseline.filter(({ method }) =>
         ['resolve', 'resolveRefs', 'resolveRoutes'].includes(method),
       ),
-      baseline[8],
+      baseline[invalid.length + 8],
     ],
   });
   console.log(operations.length + ' merge operations matched across ' + tables.length + ' tables.');

@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { lockUserMedia, resolveWriteRefs } from './user-media-write';
 import { inArray, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -24,7 +25,25 @@ function isMove({ sourceMediaRef, canonicalMediaRef }: MediaRefMapping) {
 export async function canonicalizeUserMedia(
   database: Database,
   mappings: readonly MediaRefMapping[],
-  userId?: string,
+  userId: string,
+) {
+  if (typeof userId !== 'string' || !userId.trim()) {
+    throw new BadRequestException('User ID is required');
+  }
+  return canonicalize(database, mappings, userId);
+}
+
+export function canonicalizeAllUsersMedia(
+  database: Database,
+  mappings: readonly MediaRefMapping[],
+) {
+  return canonicalize(database, mappings, null);
+}
+
+async function canonicalize(
+  database: Database,
+  mappings: readonly MediaRefMapping[],
+  userId: string | null,
 ) {
   if (!mappings.some(isMove)) return mappings;
 
@@ -35,15 +54,22 @@ export async function canonicalizeUserMedia(
       mappings.map((m) => m.canonicalMediaRef),
     );
     const current = mappings.map((m, i) => ({ ...m, canonicalMediaRef: refs[i] }));
-    await canonicalizeUserMediaInTransaction(tx, current, userId);
+    await moveMedia(tx, current, userId);
     return current;
   });
 }
 
-export async function canonicalizeUserMediaInTransaction(
+export function canonicalizeAllUsersMediaInTransaction(
   transaction: UserMediaDatabase,
   mappings: readonly MediaRefMapping[],
-  userId?: string,
+) {
+  return moveMedia(transaction, mappings, null);
+}
+
+async function moveMedia(
+  transaction: UserMediaDatabase,
+  mappings: readonly MediaRefMapping[],
+  userId: string | null,
 ): Promise<void> {
   // Group only after the caller has rechecked destinations under the merge lock.
   const grouped = new Map<string, Set<string>>();
@@ -56,14 +82,14 @@ export async function canonicalizeUserMediaInTransaction(
   }
   if (grouped.size === 0) return;
 
-  if (userId) {
+  if (userId !== null) {
     await transaction.execute(sql`select 1 from ${users} where ${users.id} = ${userId} for update`);
   }
 
   for (const [canonicalMediaRef, sourceRefs] of grouped) {
     const sources = [...sourceRefs];
     const mediaRefs = [canonicalMediaRef, ...sources];
-    const owner = userId ? sql`and user_id = ${userId}` : sql``;
+    const owner = userId !== null ? sql`and user_id = ${userId}` : sql``;
     // Only consume deleted source rows. Compare timestamps in PostgreSQL at full precision.
     await transaction.execute(sql`
       with moved as (

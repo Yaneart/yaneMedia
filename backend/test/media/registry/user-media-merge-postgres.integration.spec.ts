@@ -18,7 +18,7 @@ import { ReleaseNotificationsService } from '../../../src/release-notifications/
 import { releaseNotifications } from '../../../src/release-notifications/release-notification.entity';
 import {
   canonicalizeUserMedia,
-  canonicalizeUserMediaInTransaction,
+  canonicalizeAllUsersMediaInTransaction,
 } from '../../../src/user-media/user-media-canonicalization';
 import { UserMediaCanonicalizationService } from '../../../src/user-media/user-media-canonicalization.service';
 import type { MediaCatalogService } from '../../../src/media/catalog/media-catalog.service';
@@ -208,7 +208,7 @@ describePostgres('concurrent user media merge', () => {
       const self = { sourceMediaRef: target, canonicalMediaRef: target };
       const run = (pairs: (typeof move)[]) =>
         existing
-          ? db.transaction((tx) => canonicalizeUserMediaInTransaction(tx, pairs, userId))
+          ? db.transaction((tx) => canonicalizeAllUsersMediaInTransaction(tx, pairs))
           : canonicalizeUserMedia(db, pairs, userId);
       await run([]);
       await run([self]);

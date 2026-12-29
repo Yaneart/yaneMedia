@@ -3,13 +3,17 @@ use sqlx::{PgPool, Row, postgres::PgRow};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod canonicalization;
-pub use canonicalization::{MediaRefMapping, canonicalize_user_media};
+pub use canonicalization::{
+    MediaRefMapping, canonicalize_all_users_media, canonicalize_user_media,
+};
 mod merge;
 mod registration;
 pub use registration::{MediaType, Registration, resolve_or_create, resolve_or_merge_verified};
 
 #[derive(Debug, thiserror::Error)]
 pub enum RegistryError {
+    #[error("User ID is required")]
+    MissingOwner,
     #[error("Cyclic media redirect")]
     Cycle,
     #[error("Media redirect target is unavailable")]

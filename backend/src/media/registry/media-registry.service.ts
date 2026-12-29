@@ -10,7 +10,7 @@ import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
 import { DatabaseService } from '../../database/database.service';
 import { createMediaSlug } from './media-slug';
 import { mediaWorkAliases, mediaWorks } from './media-registry.schema';
-import { canonicalizeUserMediaInTransaction } from '../../user-media/user-media-canonicalization';
+import { canonicalizeAllUsersMediaInTransaction } from '../../user-media/user-media-canonicalization';
 
 export interface CanonicalMediaIdentity {
   mediaRef: string;
@@ -256,7 +256,7 @@ export class MediaRegistryService {
             first.mediaRef.localeCompare(second.mediaRef),
         )[0];
         const redirectedRefs = matchedRefs.filter((mediaRef) => mediaRef !== work.mediaRef);
-        await canonicalizeUserMediaInTransaction(
+        await canonicalizeAllUsersMediaInTransaction(
           transaction,
           redirectedRefs.map((sourceMediaRef) => ({
             sourceMediaRef,

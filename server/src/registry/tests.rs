@@ -34,11 +34,19 @@ async fn run(pool: &PgPool, case: &Value) -> Result<Value, RegistryError> {
         tx.commit().await?;
         return Ok(Value::Null);
     }
-    if method == "canonicalizeUserMedia" {
+    if matches!(
+        method,
+        "canonicalizeUserMedia" | "canonicalizeAllUsersMedia"
+    ) {
         let mappings = serde_json::from_value(input["mappings"].clone()).unwrap();
-        return Ok(json!(
-            canonicalize_user_media(pool, mappings, input["userId"].as_str()).await?
-        ));
+        return Ok(json!(if method == "canonicalizeAllUsersMedia" {
+            canonicalize_all_users_media(pool, mappings).await?
+        } else {
+            let owner = input["userId"]
+                .as_str()
+                .ok_or(RegistryError::MissingOwner)?;
+            canonicalize_user_media(pool, mappings, owner).await?
+        }));
     }
     if matches!(method, "resolveOrCreate" | "resolveOrMergeVerified") {
         let registration = serde_json::from_value(input.clone()).unwrap();
@@ -138,6 +146,9 @@ async fn call() -> sqlx::Result<()> {
             json!({"status":500,"message":e.message()})
         }
         Err(RegistryError::Database(e)) => return Err(e),
+        Err(error @ RegistryError::MissingOwner) => {
+            json!({"status":400,"message":error.to_string()})
+        }
         Err(error) => {
             json!({"status": if matches!(error,RegistryError::Unavailable) {404} else {409}, "message": error.to_string()})
         }

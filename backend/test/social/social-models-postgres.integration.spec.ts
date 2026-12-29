@@ -5,7 +5,7 @@ import { Client } from 'pg';
 import { mediaWorks } from '../../src/media/registry/media-registry.schema';
 import { ratings } from '../../src/ratings/entities/rating.entity';
 import { reviews } from '../../src/reviews/entities/review.entity';
-import { canonicalizeUserMediaInTransaction } from '../../src/user-media/user-media-canonicalization';
+import { canonicalizeAllUsersMediaInTransaction } from '../../src/user-media/user-media-canonicalization';
 import { users } from '../../src/users/entities/user.entity';
 
 const describePostgres = process.env.SOCIAL_MODELS_POSTGRES_TEST === '1' ? describe : describe.skip;
@@ -165,7 +165,7 @@ describePostgres('rating and review models with PostgreSQL', () => {
       ])
       .returning({ reviewId: reviews.reviewId });
 
-    await canonicalizeUserMediaInTransaction(drizzle(client), [
+    await canonicalizeAllUsersMediaInTransaction(drizzle(client), [
       { sourceMediaRef, canonicalMediaRef },
     ]);
 

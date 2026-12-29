@@ -42,8 +42,26 @@ pub(super) async fn resolve_write_refs(
 
 pub async fn canonicalize_user_media(
     pool: &PgPool,
+    mappings: Vec<MediaRefMapping>,
+    user_id: &str,
+) -> Result<Vec<MediaRefMapping>, RegistryError> {
+    if user_id.trim().is_empty() {
+        return Err(RegistryError::MissingOwner);
+    }
+    canonicalize(pool, mappings, Some(user_id)).await
+}
+
+pub async fn canonicalize_all_users_media(
+    pool: &PgPool,
+    mappings: Vec<MediaRefMapping>,
+) -> Result<Vec<MediaRefMapping>, RegistryError> {
+    canonicalize(pool, mappings, None).await
+}
+
+async fn canonicalize(
+    pool: &PgPool,
     mut mappings: Vec<MediaRefMapping>,
-    user_id: Option<&str>,
+    owner: Option<&str>,
 ) -> Result<Vec<MediaRefMapping>, RegistryError> {
     if mappings
         .iter()
@@ -71,7 +89,6 @@ pub async fn canonicalize_user_media(
                 .insert(&mapping.source_media_ref);
         }
     }
-    let owner = user_id.filter(|id| !id.is_empty());
     if !groups.is_empty()
         && let Some(id) = owner
     {
