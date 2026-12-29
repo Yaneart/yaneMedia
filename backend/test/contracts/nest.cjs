@@ -32,7 +32,20 @@ disable(
   'onModuleInit',
 );
 const notifications = src + 'release-notifications/';
-disable(require(notifications + 'notification-delivery').NotificationDelivery, 'onModuleInit');
+const { NotificationDelivery } = require(notifications + 'notification-delivery');
+if (access && process.env.TEST_COMMUNITY === '1') {
+  const init = NotificationDelivery.prototype.onModuleInit;
+  NotificationDelivery.prototype.onModuleInit = function () {
+    init.call(this);
+    const show = this.live.showNotice.bind(this.live);
+    this.live.showNotice = async (user, tag, notice) => {
+      const received = await show(user, tag, notice);
+      process.send({ user, tag, received });
+      return received;
+    };
+    this.friends.notices.on('friend', (user, actor, kind) => process.send({ user, actor, kind }));
+  };
+} else disable(NotificationDelivery, 'onModuleInit');
 disable(
   require(notifications + 'push-notifications.service').PushNotificationsService,
   'onApplicationBootstrap',

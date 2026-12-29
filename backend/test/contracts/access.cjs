@@ -14,6 +14,7 @@ const http = global.fetch;
 const proxy = base.replace(':3100/', ':18180/');
 const handover = process.argv[2] === '--library-switch';
 const switching = handover || process.argv[2] === '--auth-switch';
+const community = process.argv[2] === '--community';
 const sessions = process.argv[2] === '--sessions';
 const registration = process.argv[2] === '--registration';
 const browser = handover || process.argv[2] === '--library-web';
@@ -21,6 +22,7 @@ const library = browser || process.argv[2] === '--library';
 let step = 'setup';
 
 function expectedLimit(method, path) {
+  if (community) return path.startsWith('/profiles/') ? 60 : 0;
   if (library) return method !== 'GET' && path.endsWith('/rating') ? 30 : 0;
   if (path.startsWith('/admin/')) return 30;
   if (method === 'PATCH') return 10;
@@ -60,6 +62,7 @@ async function run(mode, copy, missing = false) {
       TELEGRAM_REDIRECT_URI: origin + '/api/v1/auth/telegram/callback',
     });
   const key = require('node:crypto').randomBytes(32).toString('hex');
+  if (community) settings.TEST_COMMUNITY = '1';
   if (library) settings.CURSOR_SECRET = require('node:crypto').randomBytes(32).toString('hex');
   const name = mode + '_' + copy;
   if (!missing)
@@ -206,7 +209,9 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
       const method = init.method ?? 'GET';
       step = mode + ' ' + trace.length + ' ' + device + ' ' + method + ' ' + path;
       const headers = new Headers(init.headers);
-      if (path.startsWith('/profile') || path === '/auth/me')
+      if (community && path.startsWith('/profiles/')) {
+        assert.equal(init.credentials, undefined);
+      } else if (community || path.startsWith('/profile') || path === '/auth/me')
         assert.equal(init.credentials, 'include');
       if (method !== 'GET') {
         assert.equal(init.credentials, 'include');
@@ -312,7 +317,11 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
         limit,
         changes,
       };
-      if (library) {
+      if (community) {
+        record.location = h.get('content-location');
+        record.secFetchSite = headers.get('sec-fetch-site');
+      }
+      if (library || community) {
         record.query = new URL(url).search;
         record.csrf = headers.get('x-yanemedia-csrf');
         if (init.body) record.request = JSON.parse(init.body);
@@ -369,6 +378,18 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
     if (!options.difference) trace.push(record);
     return result;
   }
+  if (community)
+    return require('./community.cjs')({
+      mode,
+      db,
+      call,
+      devices,
+      session,
+      trace,
+      base,
+      origin,
+      messages,
+    });
   if (library)
     return require('./library.cjs')({ db, call, devices, session, trace, pilot, cursorSecret });
   if (switching)
@@ -446,11 +467,15 @@ async function main() {
     const second = await run(mode, 2);
     if (browser) continue;
     compare(first, second);
-    if (library) {
+    if (library || community) {
       const output = JSON.stringify(first, null, 2);
       assert(!/token_hash|yanemedia_session|password_hash/.test(output));
       writeFileSync('/output/' + mode + '.json', output);
-      console.log(mode, first.length, 'library requests per copy, 15 routes');
+      console.log(
+        mode,
+        first.length,
+        community ? 'community requests per copy' : 'library requests per copy, 15 routes',
+      );
       continue;
     }
     const logout = second.find(

@@ -28,6 +28,7 @@ if [[ ${1:-} == --rust-db ]]; then
 fi
 scenario=${1:-}
 browser=false
+if [[ $scenario == --community ]]; then set -- --access; fi
 if [[ $scenario == --library-web || $scenario == --library-switch ]]; then browser=true; fi
 if [[ $scenario == --library || $browser == true ]]; then set -- --sessions; fi
 if [[ $scenario == --auth-switch ]]; then set -- --sessions; fi
@@ -77,6 +78,12 @@ export {getPrivateProfile, updateProfile, getProfileSettings, updateProfileSetti
 export * from "$PWD/../frontend/src/features/kids-lock/kidsPin";
 export {apiRequest} from "$PWD/../frontend/src/shared/api/apiClient";
 EOF
+    if [[ $scenario == --community ]]; then
+      cat >>"$client/client.ts" <<EOF
+export {getPublicProfile, getPublicFavorites} from "$PWD/../frontend/src/entities/profile/api/profileApi";
+export {getAdminReports, setAdminAccountBan} from "$PWD/../frontend/src/entities/moderation/api/moderationWorkspaceApi";
+EOF
+    fi
     if [[ $scenario == --library ]]; then
       cat >>"$client/client.ts" <<EOF
 export * from "$PWD/../frontend/src/features/opening-history/api/historyApi";
