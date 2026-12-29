@@ -66,7 +66,7 @@ async fn serve(
                     &mut warmup,
                     config.media_root.join("external"),
                     config.template,
-                    origin.to_str().unwrap().to_owned(),
+                    origin.clone(),
                 ))
             })
             .unwrap_or_else(|| Router::new().fallback(not_found)),

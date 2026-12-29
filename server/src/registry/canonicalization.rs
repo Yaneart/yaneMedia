@@ -11,7 +11,7 @@ pub struct MediaRefMapping {
 }
 
 // Read in a separate statement after acquiring the transaction lock.
-pub(super) async fn resolve_write_refs(
+pub(crate) async fn resolve_write_refs(
     tx: &mut Transaction<'_, Postgres>,
     refs: &[&str],
 ) -> Result<Vec<String>, RegistryError> {
@@ -70,15 +70,49 @@ async fn canonicalize(
         return Ok(mappings);
     }
     let mut tx = pool.begin().await?;
+    migrate(&mut tx, &mut mappings, owner).await?;
+    tx.commit().await?;
+    Ok(mappings)
+}
+
+// Choose the lock before touching rows. A personal move and the following
+// write must both roll back if either fails. Never upgrade a shared lock.
+pub(crate) async fn begin_user_write(
+    pool: &PgPool,
+    user_id: &str,
+    mut mappings: Vec<MediaRefMapping>,
+) -> Result<Transaction<'static, Postgres>, RegistryError> {
+    if user_id.trim().is_empty() {
+        return Err(RegistryError::MissingOwner);
+    }
+    let mut tx = pool.begin().await?;
+    if mappings
+        .iter()
+        .any(|m| m.source_media_ref != m.canonical_media_ref)
+    {
+        migrate(&mut tx, &mut mappings, Some(user_id)).await?;
+    } else {
+        sqlx::query("select pg_advisory_xact_lock_shared(725134, 7)")
+            .execute(&mut *tx)
+            .await?;
+    }
+    Ok(tx)
+}
+
+async fn migrate(
+    tx: &mut Transaction<'_, Postgres>,
+    mappings: &mut [MediaRefMapping],
+    owner: Option<&str>,
+) -> Result<(), RegistryError> {
     sqlx::query("select pg_advisory_xact_lock(725134, 7)")
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     // Follow only destinations after the lock. An unknown ref stays unchanged.
     let refs: Vec<_> = mappings
         .iter()
         .map(|m| m.canonical_media_ref.as_str())
         .collect();
-    let resolved = resolve_write_refs(&mut tx, &refs).await?;
+    let resolved = resolve_write_refs(tx, &refs).await?;
     let mut groups = IndexMap::<&str, IndexSet<&str>>::new();
     for (mapping, target) in mappings.iter_mut().zip(resolved) {
         mapping.canonical_media_ref = target;
@@ -94,20 +128,13 @@ async fn canonicalize(
     {
         sqlx::query("select 1 from users where id=$1::text::uuid for update")
             .bind(id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
     }
     for (target, sources) in groups {
-        move_library(
-            &mut tx,
-            target,
-            &sources.into_iter().collect::<Vec<_>>(),
-            owner,
-        )
-        .await?;
+        move_library(tx, target, &sources.into_iter().collect::<Vec<_>>(), owner).await?;
     }
-    tx.commit().await?;
-    Ok(mappings)
+    Ok(())
 }
 
 pub(super) async fn move_library(

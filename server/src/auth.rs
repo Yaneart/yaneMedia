@@ -17,6 +17,7 @@ mod login;
 mod mail;
 mod profile;
 mod registration;
+pub(crate) use registration::json_body;
 
 static PASSWORD_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
 

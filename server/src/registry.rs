@@ -6,6 +6,7 @@ mod canonicalization;
 pub use canonicalization::{
     MediaRefMapping, canonicalize_all_users_media, canonicalize_user_media,
 };
+pub(crate) use canonicalization::{begin_user_write, resolve_write_refs};
 mod merge;
 mod registration;
 pub use registration::{MediaType, Registration, resolve_or_create, resolve_or_merge_verified};

@@ -62,6 +62,17 @@
 	import sessions
 }
 
+(library) {
+	@history path /api/v1/history /api/v1/history/*
+	handle @history {
+		uri strip_suffix /
+		reverse_proxy 127.0.0.1:3200 {
+			header_down X-Pilot-Owner axum
+		}
+	}
+	import sessions
+}
+
 (sessions) {
 	@profile path_regexp profile (?i)^/api/v1/profile(/(settings|handle-availability|kids-pin(/verify)?))?/?$
 	handle @profile {

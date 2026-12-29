@@ -4,6 +4,7 @@ mod availability;
 mod country;
 mod dto;
 mod feeds;
+pub(crate) mod history;
 mod http;
 mod network;
 mod policy;

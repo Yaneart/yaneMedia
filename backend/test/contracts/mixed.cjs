@@ -364,3 +364,5 @@ module.exports = async function mixed({
   }
   console.log(count + ' mixed races passed.');
 };
+
+module.exports.race = race;

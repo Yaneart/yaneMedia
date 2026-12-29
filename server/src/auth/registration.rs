@@ -171,7 +171,7 @@ pub(super) async fn hash_password(password: String) -> Option<String> {
 
 const INVALID_LINK: &str = "Ссылка недействительна или срок её действия истёк";
 
-pub(super) async fn json_body(
+pub(crate) async fn json_body(
     req: Request,
 ) -> Result<(axum::http::request::Parts, Value), Response> {
     if !req

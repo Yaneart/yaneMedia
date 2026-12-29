@@ -79,7 +79,7 @@ async function run(mode, copy, missing = false) {
       ...settings,
     },
   });
-  const pilot = switching || ((sessions || registration) && copy === 2);
+  const pilot = switching || ((library || sessions || registration) && copy === 2);
   const children = [child];
   const messages = [];
   child.on('message', (message) => messages.push(message));
@@ -111,7 +111,14 @@ async function run(mode, copy, missing = false) {
         env: {
           ...process.env,
           AUTH_PROXY_KEY: key,
-          PILOT: switching || !pilot ? 'nest' : registration ? 'registration' : 'sessions',
+          PILOT:
+            switching || !pilot
+              ? 'nest'
+              : library
+                ? 'library'
+                : registration
+                  ? 'registration'
+                  : 'sessions',
         },
       });
       children.push(caddy);
@@ -214,7 +221,12 @@ async function history(mode, db, child, messages, pilot, children, key) {
       if (viaProxy)
         assert.equal(
           h.get('x-pilot-owner'),
-          options.owner ?? (path === '/auth/me' || path.startsWith('/profile') ? 'axum' : 'nest'),
+          options.owner ??
+            ((library && path.startsWith('/history')) ||
+            path === '/auth/me' ||
+            (!library && path.startsWith('/profile'))
+              ? 'axum'
+              : 'nest'),
         );
       if (options.owner === 'gate')
         assert.equal(h.get('access-control-expose-headers'), 'Retry-After');
@@ -333,7 +345,7 @@ async function history(mode, db, child, messages, pilot, children, key) {
     if (!options.difference) trace.push(record);
     return result;
   }
-  if (library) return require('./library.cjs')({ db, call, devices, session, trace });
+  if (library) return require('./library.cjs')({ db, call, devices, session, trace, pilot });
   if (switching)
     return require('./auth-switch.cjs')({
       mode,

@@ -18,7 +18,7 @@ pub(crate) fn router(
     warmup: &mut Option<tokio::task::JoinHandle<()>>,
     root: std::path::PathBuf,
     template: Option<Url>,
-    origin: String,
+    origin: HeaderValue,
 ) -> Router {
     let app = Arc::new(App {
         pool: pool.clone(),
@@ -29,7 +29,7 @@ pub(crate) fn router(
         ages: Default::default(),
         releases: Default::default(),
         artwork: artwork::Cache::new(root),
-        pages: seo::Pages::new(origin, template),
+        pages: seo::Pages::new(origin.to_str().unwrap().to_owned(), template),
     });
     if std::env::var("YANEMEDIA_RELEASE_WARMUP").as_deref() == Ok("1") {
         *warmup = Some(tokio::spawn(app.clone().warm()));
@@ -58,6 +58,7 @@ pub(crate) fn router(
             get(availability::stream),
         )
         .route("/api/v1/media/summaries/resolve", post(resolve))
+        .merge(history::router(origin))
         .route_layer(axum::middleware::map_response(async |mut r: Response| {
             r.headers_mut()
                 .entry(CACHE_CONTROL)
@@ -83,7 +84,7 @@ impl IntoResponse for Problem {
         }
     }
 }
-const INVALID: Problem = Problem::Bad("Bad Request Exception");
+pub(super) const INVALID: Problem = Problem::Bad("Bad Request Exception");
 pub(super) fn trim(v: &str) -> &str {
     v.trim_matches(|c: char| c == '\u{feff}' || c.is_whitespace() && c != '\u{85}')
 }
@@ -189,14 +190,17 @@ async fn details(
         .ok_or(Problem::Missing)?;
     Ok(response(S::OK, json!({"data":data})))
 }
+pub(super) fn valid_ref(value: &str) -> bool {
+    static REF: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i-u)^(?:work_[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|imdb:tt\d{7,12}|wikidata:q[1-9]\d{0,11}|(?:tmdb|kinopoisk|tvdb|shikimori|anilist|myanimelist|worldart):\d{1,12})$").unwrap()
+    });
+    REF.is_match(value)
+}
 async fn resolve(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, Problem> {
-    static REF: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i-u)^(?:work_[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|imdb:tt\d{7,12}|wikidata:q[1-9]\d{0,11}|(?:tmdb|kinopoisk|tvdb|shikimori|anilist|myanimelist|worldart):\d{1,12})$").unwrap()
-    });
     if !headers
         .get(CONTENT_TYPE)
         .and_then(|h| h.to_str().ok())
@@ -219,9 +223,7 @@ async fn resolve(
     let refs: Vec<String> =
         serde_json::from_value(body["mediaRefs"].clone()).map_err(|_| INVALID)?;
     let mut unique = HashSet::new();
-    if !(1..=100).contains(&refs.len())
-        || refs.iter().any(|s| !REF.is_match(s) || !unique.insert(s))
-    {
+    if !(1..=100).contains(&refs.len()) || refs.iter().any(|s| !valid_ref(s) || !unique.insert(s)) {
         return Err(INVALID);
     }
     Ok(response(

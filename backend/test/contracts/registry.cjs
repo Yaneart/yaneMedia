@@ -573,4 +573,5 @@ async function compareMerges() {
   console.log(operations.length + ' merge operations matched across ' + tables.length + ' tables.');
 }
 
-main();
+if (require.main === module) main();
+module.exports = { callRust };

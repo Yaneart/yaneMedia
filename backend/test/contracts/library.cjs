@@ -32,7 +32,7 @@ const deletes = [
   web.clearAccountHistory,
 ];
 
-module.exports = async function library({ db, call, devices, session, trace }) {
+module.exports = async function library({ db, call, devices, session, trace, pilot }) {
   await db.query(
     `insert into media_works(media_ref,type,slug,redirect_media_ref)
     values ($1,'movie','extra-six',null),($2,'movie','extra-seven',null),($3,'movie','old-eight',$4)`,
@@ -110,6 +110,8 @@ module.exports = async function library({ db, call, devices, session, trace }) {
   ])
     await a(action, 400);
   await a(() => web.getOwnRating(work(9)), 404);
+  await a(() => web.recordAccountOpening(work(9)), 400);
+  await a(() => web.deleteAccountOpening('bad'), 400);
 
   assert.deepEqual((await a(web.getAccountFavorites)).mediaRefs, [work(1)]);
   assert.equal(secondOwner(state).find((row) => row.added_at).media_ref, work(8));
@@ -202,6 +204,7 @@ module.exports = async function library({ db, call, devices, session, trace }) {
     ).size,
     15,
   );
+  await require('./history.cjs')({ db, call, owners, pilot, work });
   trace[0].initial = initial;
   return JSON.parse(JSON.stringify(trace, (k, v) => (/(_at|At)$/.test(k) && v ? 'date' : v)));
 };
