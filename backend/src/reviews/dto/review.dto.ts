@@ -6,12 +6,13 @@ import {
   IsISO8601,
   IsOptional,
   IsString,
-  Length,
   Matches,
   Max,
   MaxLength,
   Min,
   MinLength,
+  NotContains,
+  ValidateIf,
 } from 'class-validator';
 import type { MediaSummaryDto } from '../../media/dto/media-summary.dto';
 import { MEDIA_REF_PATTERN } from '../../media/media-ref';
@@ -19,7 +20,9 @@ import { MEDIA_REF_PATTERN } from '../../media/media-ref';
 const REVIEW_ID_PATTERN =
   /^review_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const API_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
-const PLAIN_TEXT_PATTERN = /^[^<>]*$/u;
+// Count Unicode code points like the Web editor and PostgreSQL char_length.
+const TITLE_PATTERN = /^[^<>]{1,120}$/u;
+const BODY_PATTERN = /^[^<>]{20,10000}$/u;
 
 export class ReviewMediaRefDto {
   @IsString()
@@ -57,14 +60,14 @@ export class ReviewListQueryDto {
 export class CreateReviewDto {
   @Transform(({ value }) => normalizeTitle(value))
   @IsString()
-  @Length(1, 120)
-  @Matches(PLAIN_TEXT_PATTERN)
+  @NotContains('\0')
+  @Matches(TITLE_PATTERN)
   title!: string;
 
   @Transform(({ value }) => normalizeBody(value))
   @IsString()
-  @Length(20, 10_000)
-  @Matches(PLAIN_TEXT_PATTERN)
+  @NotContains('\0')
+  @Matches(BODY_PATTERN)
   body!: string;
 
   @IsBoolean()
@@ -72,21 +75,21 @@ export class CreateReviewDto {
 }
 
 export class UpdateReviewDto {
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @Transform(({ value }) => normalizeTitle(value))
   @IsString()
-  @Length(1, 120)
-  @Matches(PLAIN_TEXT_PATTERN)
+  @NotContains('\0')
+  @Matches(TITLE_PATTERN)
   title?: string;
 
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @Transform(({ value }) => normalizeBody(value))
   @IsString()
-  @Length(20, 10_000)
-  @Matches(PLAIN_TEXT_PATTERN)
+  @NotContains('\0')
+  @Matches(BODY_PATTERN)
   body?: string;
 
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsBoolean()
   isSpoiler?: boolean;
 

@@ -85,17 +85,24 @@ pub(crate) async fn begin_user_write(
     if user_id.trim().is_empty() {
         return Err(RegistryError::MissingOwner);
     }
-    let mut tx = pool.begin().await?;
     if mappings
         .iter()
-        .any(|m| m.source_media_ref != m.canonical_media_ref)
+        .all(|m| m.source_media_ref == m.canonical_media_ref)
     {
-        migrate(&mut tx, &mut mappings, Some(user_id)).await?;
-    } else {
-        sqlx::query("select pg_advisory_xact_lock_shared(725134, 7)")
-            .execute(&mut *tx)
-            .await?;
+        return begin_media_write(pool).await;
     }
+    let mut tx = pool.begin().await?;
+    migrate(&mut tx, &mut mappings, Some(user_id)).await?;
+    Ok(tx)
+}
+
+pub(crate) async fn begin_media_write(
+    pool: &PgPool,
+) -> Result<Transaction<'static, Postgres>, RegistryError> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("select pg_advisory_xact_lock_shared(725134, 7)")
+        .execute(&mut *tx)
+        .await?;
     Ok(tx)
 }
 

@@ -285,6 +285,16 @@ describe('ReviewsService', () => {
     });
   });
 
+  it('rechecks public and own detail after card resolution retires the review', async () => {
+    findPublicById.mockResolvedValueOnce(review).mockResolvedValueOnce(undefined);
+    findById
+      .mockResolvedValueOnce(review)
+      .mockResolvedValueOnce({ ...review, deletedAt: new Date() });
+    const missing = { response: { code: 'REVIEW_NOT_FOUND' } };
+    await expect(service.get(review.reviewId)).rejects.toMatchObject(missing);
+    await expect(service.getOwn(userId, review.reviewId)).rejects.toMatchObject(missing);
+  });
+
   it('anonymizes a retained review after its author account is deleted', async () => {
     findPublicById.mockResolvedValue({
       ...review,
@@ -348,13 +358,22 @@ describe('ReviewsService', () => {
       expect.objectContaining({
         reviewId: review.reviewId,
       }),
+      'public',
     );
+  });
+
+  it('drops reviews retired by alias resolution on public and private pages', async () => {
+    findPublicProfilePage.mockResolvedValueOnce([review]);
+    findOwnProfilePage.mockResolvedValueOnce([review]);
+    const empty = { items: [], nextCursor: null };
+    await expect(service.listProfile('yaneart', { limit: 1 })).resolves.toEqual(empty);
+    await expect(service.listOwn(userId, { limit: 1 })).resolves.toEqual(empty);
   });
 
   it('keeps profile cursors bound to the account across a handle change', async () => {
     profileDecode.mockReturnValue({ createdAt: review.createdAt, reviewId: review.reviewId });
     await service.listProfile('newhandle', { limit: 20, cursor: 'cursor' });
-    expect(profileDecode).toHaveBeenCalledWith('cursor', userId);
+    expect(profileDecode).toHaveBeenCalledWith('cursor', userId, 'public');
   });
 
   it('lists moderation-hidden reviews for their author without exposing the body', async () => {
@@ -510,6 +529,7 @@ describe('ReviewsService', () => {
   });
 
   it('updates only meaningful content using the expected version', async () => {
+    findById.mockResolvedValueOnce(review).mockResolvedValueOnce({ ...review, isSpoiler: false });
     await expect(
       service.update(userId, review.reviewId, {
         isSpoiler: false,

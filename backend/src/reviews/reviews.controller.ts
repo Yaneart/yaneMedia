@@ -168,6 +168,7 @@ export class OwnProfileReviewsController {
   }
 
   @Get('media/:mediaRef')
+  @Header('Cache-Control', 'private, no-store')
   getForMedia(
     @CurrentUser() user: AuthenticatedUser,
     @Param(strictValidation) { mediaRef }: ReviewMediaRefDto,
@@ -176,6 +177,7 @@ export class OwnProfileReviewsController {
   }
 
   @Get(':reviewId')
+  @Header('Cache-Control', 'private, no-store')
   get(
     @CurrentUser() user: AuthenticatedUser,
     @Param(strictValidation) { reviewId }: ReviewIdDto,

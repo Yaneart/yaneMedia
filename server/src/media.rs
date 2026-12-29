@@ -2,6 +2,7 @@
 mod artwork;
 mod availability;
 mod country;
+mod cursor;
 mod dto;
 mod favorites;
 mod feeds;
@@ -14,6 +15,7 @@ mod policy;
 mod profiles;
 mod ratings;
 mod releases;
+mod reviews;
 mod seasons;
 mod seo;
 mod summaries;

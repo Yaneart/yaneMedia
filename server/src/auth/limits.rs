@@ -31,7 +31,7 @@ impl Limits {
         }
     }
 
-    fn client(&self, peer: IpAddr, h: &HeaderMap) -> IpAddr {
+    pub(crate) fn client(&self, peer: IpAddr, h: &HeaderMap) -> IpAddr {
         if peer.is_loopback()
             && self
                 .key

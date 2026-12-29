@@ -26,7 +26,7 @@ fn data(value: Value) -> Response {
     response(S::OK, json!({"data":value}))
 }
 
-async fn card(app: &App, key: String) -> Result<Value, Response> {
+pub(super) async fn card(app: &App, key: String) -> Result<Value, Response> {
     if !http::valid_ref(&key) {
         return Err(http::INVALID.into_response());
     }
@@ -172,7 +172,7 @@ async fn stale(pool: &PgPool, owner: &str) -> Result<Vec<registry::MediaRefMappi
 }
 
 // A global merge may have committed between card resolution and the shared lock.
-async fn current(
+pub(super) async fn current(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     media: &mut Value,
 ) -> Result<String, Problem> {

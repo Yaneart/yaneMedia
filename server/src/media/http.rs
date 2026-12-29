@@ -62,6 +62,7 @@ pub(crate) fn router(
         )
         .route("/api/v1/media/summaries/resolve", post(resolve))
         .merge(profiles::router())
+        .merge(reviews::router(origin.clone()))
         .merge(ratings::router(origin.clone()))
         .merge(favorites::router(origin.clone()))
         .merge(watching::router(origin.clone()))

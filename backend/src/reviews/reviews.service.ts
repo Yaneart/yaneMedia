@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { DrizzleQueryError } from 'drizzle-orm';
 import { DatabaseError } from 'pg';
@@ -134,8 +135,13 @@ export class ReviewsService {
       throw error;
     }
 
-    const rating = await this.reviewsRepository.findRating(userId, media.mediaRef);
-    return toReviewDetail(review, media, author, rating, 0, viewerCanModerate);
+    // A merge may have committed while the write waited for the shared lock.
+    const canonical =
+      review.mediaRef === media.mediaRef
+        ? media
+        : await this.mediaCatalogService.requireMedia(review.mediaRef);
+    const rating = await this.reviewsRepository.findRating(userId, review.mediaRef);
+    return toReviewDetail(review, canonical, author, rating, 0, viewerCanModerate);
   }
 
   async get(
@@ -150,8 +156,11 @@ export class ReviewsService {
       this.mediaCatalogService.requireMedia(review.mediaRef),
       viewerId ? this.reviewsRepository.findAuthor(viewerId) : undefined,
     ]);
+    // Card resolution can merge works and retire this review.
+    const current = await this.reviewsRepository.findPublicById(reviewId);
+    if (!current) throwReviewNotFound();
     return toPublicReviewDetail(
-      review,
+      current,
       media,
       viewerId,
       isAccountVerified(viewer),
@@ -178,20 +187,14 @@ export class ReviewsService {
     if (!owner) throwProfileNotFound();
 
     const boundary = query.cursor
-      ? this.profileCursorService.decode(query.cursor, owner.id)
+      ? this.profileCursorService.decode(query.cursor, owner.id, 'public')
       : undefined;
-    const [rows, viewer] = await Promise.all([
-      this.reviewsRepository.findPublicProfilePage(owner.id, boundary, query.limit + 1),
+    const [{ pageRows, hasNextPage, mediaByIndex }, viewer] = await Promise.all([
+      this.profilePage(query.limit, () =>
+        this.reviewsRepository.findPublicProfilePage(owner.id, boundary, query.limit + 1),
+      ),
       viewerId ? this.reviewsRepository.findAuthor(viewerId) : undefined,
     ]);
-    const hasNextPage = rows.length > query.limit;
-    const pageRows = rows.slice(0, query.limit);
-    const resolution = await this.mediaCatalogService.resolveMediaRefs(
-      pageRows.map(({ mediaRef }) => mediaRef),
-    );
-    const mediaByIndex = new Map(
-      resolution.matches.map(({ requestIndex, item }) => [requestIndex, item]),
-    );
     const items = pageRows.map((row, index) => {
       const media = mediaByIndex.get(index);
       if (!media) throw new Error(`Canonical review media was not resolved: ${row.mediaRef}`);
@@ -201,7 +204,8 @@ export class ReviewsService {
 
     return {
       items,
-      nextCursor: hasNextPage && last ? this.profileCursorService.encode(owner.id, last) : null,
+      nextCursor:
+        hasNextPage && last ? this.profileCursorService.encode(owner.id, last, 'public') : null,
     };
   }
 
@@ -211,16 +215,10 @@ export class ReviewsService {
     viewerCanModerate = false,
   ): Promise<OwnReviewCursorPageDto> {
     const boundary = query.cursor
-      ? this.profileCursorService.decode(query.cursor, userId)
+      ? this.profileCursorService.decode(query.cursor, userId, 'own')
       : undefined;
-    const rows = await this.reviewsRepository.findOwnProfilePage(userId, boundary, query.limit + 1);
-    const hasNextPage = rows.length > query.limit;
-    const pageRows = rows.slice(0, query.limit);
-    const resolution = await this.mediaCatalogService.resolveMediaRefs(
-      pageRows.map(({ mediaRef }) => mediaRef),
-    );
-    const mediaByIndex = new Map(
-      resolution.matches.map(({ requestIndex, item }) => [requestIndex, item]),
+    const { pageRows, hasNextPage, mediaByIndex } = await this.profilePage(query.limit, () =>
+      this.reviewsRepository.findOwnProfilePage(userId, boundary, query.limit + 1),
     );
     const items = pageRows.map((row, index) => {
       const media = mediaByIndex.get(index);
@@ -239,8 +237,27 @@ export class ReviewsService {
 
     return {
       items,
-      nextCursor: hasNextPage && last ? this.profileCursorService.encode(userId, last) : null,
+      nextCursor:
+        hasNextPage && last ? this.profileCursorService.encode(userId, last, 'own') : null,
     };
+  }
+
+  private async profilePage(limit: number, load: () => Promise<PublicReviewRow[]>) {
+    let rows = await load();
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const refs = rows.slice(0, limit).map((row) => row.mediaRef);
+      const resolution = await this.mediaCatalogService.resolveMediaRefs(refs);
+      // Resolve can merge aliases, retire duplicates and move the page boundary.
+      if (refs.length) rows = await load();
+      const pageRows = rows.slice(0, limit);
+      if (pageRows.length !== refs.length || pageRows.some((row, i) => row.mediaRef !== refs[i]))
+        continue;
+      const mediaByIndex = new Map(
+        resolution.matches.map(({ requestIndex, item }) => [requestIndex, item]),
+      );
+      return { pageRows, mediaByIndex, hasNextPage: rows.length > limit };
+    }
+    throw new ServiceUnavailableException('Media catalog is temporarily unavailable');
   }
 
   async getOwn(
@@ -250,18 +267,12 @@ export class ReviewsService {
   ): Promise<OwnReviewDetailDto> {
     const review = await this.reviewsRepository.findById(reviewId);
     if (!review || review.deletedAt || review.userId !== userId) throwReviewNotFound();
-    const [media, author, rating, commentCount] = await Promise.all([
-      this.mediaCatalogService.requireMedia(review.mediaRef),
-      this.requireAuthor(userId),
-      this.reviewsRepository.findRating(userId, review.mediaRef),
-      this.reviewsRepository.countPublicComments(review.reviewId),
-    ]);
-    const detail = toReviewDetail(review, media, author, rating, commentCount, viewerCanModerate);
+    const { detail, current } = await this.ownerDetail(review, userId, viewerCanModerate);
     return {
       ...detail,
-      body: review.body,
+      body: current.body,
       bodyState: 'visible',
-      publicationState: toPublicationState(review.publicationState),
+      publicationState: toPublicationState(current.publicationState),
     };
   }
 
@@ -307,13 +318,21 @@ export class ReviewsService {
         : await this.reviewsRepository.update(reviewId, userId, expectedUpdatedAt, changes);
     if (!review) throwEditConflict();
 
-    const [media, author, rating, commentCount] = await Promise.all([
-      this.mediaCatalogService.requireMedia(review.mediaRef),
+    return (await this.ownerDetail(review, userId, viewerCanModerate)).detail;
+  }
+
+  private async ownerDetail(review: Review, userId: string, viewerCanModerate: boolean) {
+    const { reviewId } = review;
+    const media = await this.mediaCatalogService.requireMedia(review.mediaRef);
+    const current = await this.reviewsRepository.findById(reviewId);
+    if (!current || current.deletedAt || current.userId !== userId) throwReviewNotFound();
+    const [author, rating, commentCount] = await Promise.all([
       this.requireAuthor(userId),
-      this.reviewsRepository.findRating(userId, review.mediaRef),
-      this.reviewsRepository.countPublicComments(review.reviewId),
+      this.reviewsRepository.findRating(userId, current.mediaRef),
+      this.reviewsRepository.countPublicComments(reviewId),
     ]);
-    return toReviewDetail(review, media, author, rating, commentCount, viewerCanModerate);
+    const detail = toReviewDetail(current, media, author, rating, commentCount, viewerCanModerate);
+    return { current, detail };
   }
 
   async delete(userId: string, reviewId: string): Promise<void> {

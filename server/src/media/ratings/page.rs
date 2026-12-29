@@ -1,30 +1,5 @@
 use super::*;
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as B64};
-use hmac::{Hmac, KeyInit, Mac};
-use sha2::Sha256;
-use std::{
-    sync::LazyLock,
-    time::{SystemTime, UNIX_EPOCH},
-};
-
-fn signer() -> Hmac<Sha256> {
-    static KEY: LazyLock<Vec<u8>> = LazyLock::new(|| match std::env::var("CURSOR_SECRET") {
-        Ok(s) if s.len() >= 32 => s.into_bytes(),
-        _ => {
-            let mut key = vec![0; 32];
-            getrandom::fill(&mut key).expect("cursor secret");
-            key
-        }
-    });
-    Hmac::new_from_slice(&KEY).expect("HMAC key")
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as u64
-}
+use crate::media::cursor::{self, now};
 
 struct Scope<'a> {
     collection: &'a str,
@@ -41,21 +16,11 @@ impl Scope<'_> {
         if let Some(binding) = &self.binding {
             payload["owner"] = json!(binding);
         }
-        let encoded = B64.encode(payload.to_string());
-        let signature = signer()
-            .chain_update(encoded.as_bytes())
-            .finalize()
-            .into_bytes();
-        format!("{encoded}.{}", B64.encode(signature))
+        cursor::encode(payload)
     }
 
     fn decode(&self, cursor: &str) -> Option<(String, String)> {
-        let (encoded, sig) = cursor.split_once('.')?;
-        signer()
-            .chain_update(encoded.as_bytes())
-            .verify_slice(&B64.decode(sig).ok()?)
-            .ok()?;
-        let body: Value = serde_json::from_slice(&B64.decode(encoded).ok()?).ok()?;
+        let body = cursor::decode(cursor)?;
         let date = body["addedAt"].as_str()?;
         let key = body["mediaRef"].as_str()?;
         let len = match body["version"].as_u64()? {
@@ -68,7 +33,6 @@ impl Scope<'_> {
             || body
                 .get("owner")
                 .is_some_and(|v| v.as_str() != self.binding.as_deref())
-            || body["expiresAt"].as_u64()? <= now()
             || !key.starts_with("work_")
             || !http::valid_ref(key)
             || date.len() != len
@@ -148,11 +112,8 @@ async fn page(
         let Some(id) = public_owner(app, collection, handle).await? else {
             return Ok(profiles::missing());
         };
-        let digest = signer()
-            .chain_update(format!("profile:{handle}:{id}"))
-            .finalize()
-            .into_bytes();
-        (id, Some(B64.encode(digest)))
+        let digest = cursor::digest(&format!("profile:{handle}:{id}"));
+        (id, Some(digest))
     };
     let scope = Scope {
         collection,

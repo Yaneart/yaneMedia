@@ -21,10 +21,13 @@ const browser = handover || process.argv[2] === '--library-web';
 const avatars = process.argv[2] === '--avatars';
 const profiles = process.argv[2] === '--profiles';
 const friends = process.argv[2] === '--friends';
-const library = friends || avatars || profiles || browser || process.argv[2] === '--library';
+const reviews = process.argv[2] === '--reviews';
+const library =
+  reviews || friends || avatars || profiles || browser || process.argv[2] === '--library';
 let step = 'setup';
 
 function expectedLimit(method, path) {
+  if (reviews) return method !== 'GET' ? 10 : path.startsWith('/profiles/') ? 60 : 0;
   if (profiles) return 60;
   if (community) return path.startsWith('/profiles/') ? 60 : 0;
   if (library) return method !== 'GET' && path.endsWith('/rating') ? 30 : 0;
@@ -129,17 +132,19 @@ async function run(mode, copy, missing = false, production = true) {
           PILOT:
             switching || !pilot
               ? 'nest'
-              : friends
-                ? 'friends'
-                : avatars
-                  ? 'avatars'
-                  : profiles
-                    ? 'profiles'
-                    : library
-                      ? 'library'
-                      : registration
-                        ? 'registration'
-                        : 'sessions',
+              : reviews
+                ? 'reviews'
+                : friends
+                  ? 'friends'
+                  : avatars
+                    ? 'avatars'
+                    : profiles
+                      ? 'profiles'
+                      : library
+                        ? 'library'
+                        : registration
+                          ? 'registration'
+                          : 'sessions',
         },
       });
       children.push(caddy);
@@ -234,6 +239,17 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
   };
   async function call(device, status, action, options = {}) {
     const jar = devices[device];
+    const reviewState = () =>
+      rows(
+        `select (select jsonb_agg(r order by review_id) from reviews r) reviews,
+        (select jsonb_agg(s order by id) from review_list_snapshots s) snapshots,
+        (select jsonb_agg(i order by snapshot_id,position) from review_list_snapshot_items i) items,
+        (select jsonb_agg(v order by user_id,media_ref) from ratings v) ratings`,
+      );
+    const reviewBefore =
+      reviews && !options.difference && !options.merge && status >= 400
+        ? await reviewState()
+        : null;
     const before = status >= 400 || options.denied ? await raw() : null;
     const count = messages.filter((x) => x.to || x.hash).length;
     let record;
@@ -243,7 +259,9 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
       const method = init.method ?? 'GET';
       step = mode + ' ' + trace.length + ' ' + device + ' ' + method + ' ' + path;
       const headers = new Headers(init.headers);
-      if (profiles) {
+      if (reviews) {
+        assert.equal(init.credentials, path.endsWith('/content') ? undefined : 'include');
+      } else if (profiles) {
         assert.equal(init.credentials, path.endsWith('/ratings') ? 'same-origin' : undefined);
       } else if (community && path.startsWith('/profiles/')) {
         assert.equal(init.credentials, undefined);
@@ -284,7 +302,8 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
           h.get('x-pilot-owner'),
           options.owner ??
             ((library &&
-              (friends ||
+              (reviews ||
+                friends ||
                 path.startsWith('/history') ||
                 path.startsWith('/favorites') ||
                 path.startsWith('/continue-watching') ||
@@ -331,7 +350,10 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
       const cache = h.get('cache-control');
       assert.equal(
         cache,
-        path === '/profile/kids-pin' && method === 'GET' && status === 200
+        (reviews && path.endsWith('/content')) ||
+          ((path === '/profile/kids-pin' || (reviews && path.startsWith('/profile/reviews/'))) &&
+            method === 'GET' &&
+            (status === 200 || (reviews && status !== 401)))
           ? 'private, no-store'
           : 'no-store',
       );
@@ -342,7 +364,7 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
         if (expected) {
           const reset = Number(h.get('x-ratelimit-reset'));
           assert(reset > 0 && reset <= (expected === 10 ? 600 : 60));
-          if (expected === 10) assert(reset > 540);
+          if (expected === 10 && (!reviews || method === 'POST')) assert(reset > 540);
         }
       }
       const retry = Number(h.get('retry-after'));
@@ -355,7 +377,7 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
         limit,
         changes,
       };
-      if (profiles) assert.equal(h.get('etag'), null);
+      if (profiles || reviews) assert.equal(h.get('etag'), null);
       if (community || profiles) {
         record.location = h.get('content-location');
         record.secFetchSite = headers.get('sec-fetch-site');
@@ -367,7 +389,9 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
       }
       if (!options.redirect) assert.deepEqual(changes, status === 200 ? (cookies[path] ?? []) : []);
       if (status === 429) {
-        const longWindow = method === 'PATCH' && ['/profile', '/profile/settings'].includes(path);
+        const longWindow =
+          (reviews && method === 'POST') ||
+          (method === 'PATCH' && ['/profile', '/profile/settings'].includes(path));
         assert(retry > 0 && retry <= (longWindow ? 600 : 60));
         if (longWindow) assert(retry > 540);
         record.retryAfter = true;
@@ -409,6 +433,7 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
       assert.deepEqual(error.fields, record.body.error.details?.fields ?? []);
       if (status === 429) assert(error.retryAfterMs > 0);
     }
+    if (reviewBefore) assert.deepEqual(await reviewState(), reviewBefore);
     if (before) {
       assert.deepEqual(await raw(), before);
       assert.equal(messages.filter((x) => x.to || x.hash).length, count);
@@ -417,6 +442,17 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
     if (!options.difference) trace.push(record);
     return result;
   }
+  if (reviews)
+    return require('./reviews.cjs')({
+      db,
+      call,
+      devices,
+      session,
+      trace,
+      pilot,
+      http,
+      base: pilot ? proxy : base,
+    });
   if (friends)
     return require('./friends.cjs')({
       db,
@@ -537,15 +573,17 @@ async function main() {
     console.log(
       mode,
       first.length,
-      friends
-        ? 'friend checks per copy'
-        : avatars
-          ? 'avatar checks per copy'
-          : profiles
-            ? 'profile requests per copy'
-            : community
-              ? 'community requests per copy'
-              : 'library requests per copy, 15 routes',
+      reviews
+        ? 'review checks per copy'
+        : friends
+          ? 'friend checks per copy'
+          : avatars
+            ? 'avatar checks per copy'
+            : profiles
+              ? 'profile requests per copy'
+              : community
+                ? 'community requests per copy'
+                : 'library requests per copy, 15 routes',
     );
     return;
   }

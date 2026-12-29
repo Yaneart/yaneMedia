@@ -7,6 +7,8 @@ export interface ProfileReviewBoundary {
   reviewId: string;
 }
 
+type Scope = 'public' | 'own';
+
 interface CursorPayload {
   version: 1;
   ownerKey: string;
@@ -23,10 +25,10 @@ export class ProfileReviewCursorService {
     this.cursor = new SignedCursor(config);
   }
 
-  encode(ownerId: string, boundary: ProfileReviewBoundary): string {
+  encode(ownerId: string, boundary: ProfileReviewBoundary, scope: Scope): string {
     const payload: CursorPayload = {
       version: 1,
-      ownerKey: this.ownerKey(ownerId),
+      ownerKey: this.ownerKey(ownerId, scope),
       createdAt: boundary.createdAt.toISOString(),
       reviewId: boundary.reviewId,
       expiresAt: Date.now() + CURSOR_TTL_MS,
@@ -34,15 +36,15 @@ export class ProfileReviewCursorService {
     return this.cursor.encode(payload);
   }
 
-  decode(cursor: string, ownerId: string): ProfileReviewBoundary {
+  decode(cursor: string, ownerId: string, scope: Scope): ProfileReviewBoundary {
     const payload = this.cursor.decode(cursor, (value): value is CursorPayload =>
-      isCursorPayload(value, this.ownerKey(ownerId)),
+      isCursorPayload(value, this.ownerKey(ownerId, scope)),
     );
     return { createdAt: new Date(payload.createdAt), reviewId: payload.reviewId };
   }
 
-  private ownerKey(ownerId: string): string {
-    return this.cursor.digest('review-profile:' + ownerId);
+  private ownerKey(ownerId: string, scope: Scope): string {
+    return this.cursor.digest(`review-profile:${scope}:${ownerId}`);
   }
 }
 
