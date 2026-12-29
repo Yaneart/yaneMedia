@@ -15,7 +15,8 @@ const proxy = base.replace(':3100/', ':18180/');
 const switching = process.argv[2] === '--auth-switch';
 const sessions = process.argv[2] === '--sessions';
 const registration = process.argv[2] === '--registration';
-const library = process.argv[2] === '--library';
+const browser = process.argv[2] === '--library-web';
+const library = browser || process.argv[2] === '--library';
 let step = 'setup';
 
 function expectedLimit(method, path) {
@@ -133,6 +134,10 @@ async function run(mode, copy, missing = false) {
         await wait(100);
       }
     }
+    if (browser)
+      return await connected(name, (db) =>
+        require('./library-bridge.cjs')(db, name, pilot ? proxy : base),
+      );
     if (registration)
       return await connected(name, (db) =>
         require('./registration.cjs').history({ db, pilot, missing, base, proxy, origin, mode }),
@@ -433,6 +438,7 @@ async function main() {
     }
     const first = await run(mode, 1);
     const second = await run(mode, 2);
+    if (browser) continue;
     compare(first, second);
     if (library) {
       const output = JSON.stringify(first, null, 2);

@@ -1,7 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { getAuthAccountKey, clearAccountQueries, useAuth } from '@/entities/auth';
+import {
+  useGuestMigration,
+  getAuthAccountKey,
+  clearAccountQueries,
+  useAuth,
+} from '@/entities/auth';
 import {
   isMediaRef,
   type CanonicalMediaRef,
@@ -24,7 +29,6 @@ import {
   loadOpeningHistory,
   loadOpeningHistoryUndo,
   OPENING_HISTORY_UNDO_DURATION_MS,
-  removeOpeningHistory,
   removeOpeningHistoryUndo,
   restoreOpeningHistory,
   saveOpeningHistory,
@@ -63,7 +67,11 @@ type AccountHistoryRollback = {
   queryKey: ReturnType<typeof accountHistoryQueryKey>;
 };
 
-async function executeAccountMutation(mutation: AccountHistoryMutation): Promise<AccountHistory> {
+async function executeAccountMutation(
+  mutation: AccountHistoryMutation,
+  checkOwner: () => void,
+): Promise<AccountHistory> {
+  checkOwner();
   if (mutation.type === 'record') {
     return recordAccountOpening(mutation.entry.mediaRef);
   }
@@ -88,6 +96,7 @@ async function executeAccountMutation(mutation: AccountHistoryMutation): Promise
 
   // The API owns timestamps, so replay oldest first to retain the desired newest-first order.
   for (const entry of [...entries].reverse()) {
+    checkOwner();
     result = await recordAccountOpening(entry.mediaRef);
   }
 
@@ -97,13 +106,19 @@ async function executeAccountMutation(mutation: AccountHistoryMutation): Promise
 export function OpeningHistoryProvider({ children }: OpeningHistoryProviderProps) {
   const { state: authState, setGuest, refresh: refreshAuth } = useAuth();
   const queryClient = useQueryClient();
-  const [guestEntries, setGuestEntries] = useState<OpeningHistoryEntry[]>(loadOpeningHistory);
   const [historyUndo, setHistoryUndo] = useState<OpeningHistoryUndo | null>(loadOpeningHistoryUndo);
   const [undoPendingOwnerId, setUndoPendingOwnerId] = useState<string | null | undefined>();
   const historyUndoRef = useRef(historyUndo);
   const undoPendingOwnerIdRef = useRef(undoPendingOwnerId);
   const accountUserId =
     authState.status === 'authenticated' ? getAuthAccountKey(authState.user) : null;
+  const [guestEntries, setGuestEntries] = useGuestMigration(
+    accountUserId,
+    loadOpeningHistory,
+    saveOpeningHistory,
+    [],
+    (guest, pending) => ({ guest: [], pending: mergeHistoryEntries(guest, pending) }),
+  );
   const currentUserIdRef = useRef(accountUserId);
   const renderedUserIdRef = useRef(accountUserId);
   const mutationStateUserIdRef = useRef(accountUserId);
@@ -165,15 +180,6 @@ export function OpeningHistoryProvider({ children }: OpeningHistoryProviderProps
     renderedUserIdRef.current = accountUserId;
   }, [accountUserId, queryClient]);
 
-  useEffect(() => {
-    if (guestEntries.length === 0) {
-      removeOpeningHistory();
-      return;
-    }
-
-    saveOpeningHistory(guestEntries);
-  }, [guestEntries]);
-
   const accountQuery = useQuery({
     queryKey: accountHistoryQueryKey(accountUserId ?? 'inactive'),
     queryFn: ({ signal }) => getAccountHistory(signal),
@@ -189,7 +195,11 @@ export function OpeningHistoryProvider({ children }: OpeningHistoryProviderProps
     AccountHistoryMutation,
     AccountHistoryRollback | undefined
   >({
-    mutationFn: executeAccountMutation,
+    mutationFn: (variables) =>
+      executeAccountMutation(variables, () => {
+        if (currentUserIdRef.current !== variables.userId)
+          throw new DOMException('Account changed', 'AbortError');
+      }),
     onMutate: async (variables) => {
       const queryKey = accountHistoryQueryKey(variables.userId);
       await queryClient.cancelQueries({ queryKey, exact: true });
@@ -275,9 +285,9 @@ export function OpeningHistoryProvider({ children }: OpeningHistoryProviderProps
         });
       }
     },
-    onSettled: (_result, error) => {
+    onSettled: (_result, error, variables) => {
       mutationActiveRef.current = false;
-      if (!error) runNextMutationRef.current();
+      if (!error || currentUserIdRef.current !== variables.userId) runNextMutationRef.current();
     },
   });
   const { isError: isMutationError, mutate, reset } = mutation;
@@ -393,7 +403,7 @@ export function OpeningHistoryProvider({ children }: OpeningHistoryProviderProps
         runAccountMutation({ userId: accountUserId, type: 'record', entry });
       }
     },
-    [accountUserId, authState.status, runAccountMutation],
+    [setGuestEntries, accountUserId, authState.status, runAccountMutation],
   );
 
   const removeOpening = useCallback(
@@ -410,7 +420,7 @@ export function OpeningHistoryProvider({ children }: OpeningHistoryProviderProps
         runAccountMutation({ userId: accountUserId, type: 'remove', mediaRef });
       }
     },
-    [accountUserId, canManageHistory, runAccountMutation, storageMode],
+    [setGuestEntries, accountUserId, canManageHistory, runAccountMutation, storageMode],
   );
 
   const clearHistory = useCallback(() => {
@@ -427,6 +437,7 @@ export function OpeningHistoryProvider({ children }: OpeningHistoryProviderProps
       runAccountMutation({ userId: accountUserId, type: 'clear' });
     }
   }, [
+    setGuestEntries,
     accountUserId,
     canManageHistory,
     guestEntries,
@@ -454,6 +465,7 @@ export function OpeningHistoryProvider({ children }: OpeningHistoryProviderProps
       if (!accepted) finishHistoryUndo(accountUserId);
     }
   }, [
+    setGuestEntries,
     accountUserId,
     canManageHistory,
     clearedEntries,
@@ -494,7 +506,7 @@ export function OpeningHistoryProvider({ children }: OpeningHistoryProviderProps
         });
       }
     },
-    [storeHistoryUndo],
+    [setGuestEntries, storeHistoryUndo],
   );
 
   return (
