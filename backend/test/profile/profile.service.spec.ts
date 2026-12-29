@@ -243,7 +243,7 @@ describe('ProfileService', () => {
     expect(findPublicFavoritesPage).toHaveBeenCalledWith(user.id, undefined, 3);
     expect(resolveMediaRefs).toHaveBeenCalledWith([first.mediaRef, second.mediaRef]);
     expect(resolveMediaRefs).toHaveBeenCalledTimes(1);
-    expect(encodeCursor).toHaveBeenCalledWith('favorites', user.handle, second);
+    expect(encodeCursor).toHaveBeenCalledWith('favorites', user.handle, second, user.id);
   });
 
   it.each([
@@ -263,23 +263,15 @@ describe('ProfileService', () => {
   });
 
   it('rechecks visibility before every page and rejects an old cursor after the collection closes', async () => {
-    findPublicCollectionOwner
-      .mockResolvedValueOnce({
-        id: user.id,
-        handle: user.handle,
-        ratingsPublic: true,
-        favoritesPublic: true,
-      })
-      .mockResolvedValueOnce({
-        id: user.id,
-        handle: user.handle,
-        ratingsPublic: true,
-        favoritesPublic: false,
-      });
-
     await expect(service.getPublicFavorites(user.handle, { limit: 20 })).resolves.toEqual({
       items: [],
       nextCursor: null,
+    });
+    findPublicCollectionOwner.mockResolvedValueOnce({
+      id: user.id,
+      handle: user.handle,
+      ratingsPublic: true,
+      favoritesPublic: false,
     });
     await expect(
       service.getPublicFavorites(user.handle, { limit: 20, cursor: 'old-cursor' }),
@@ -341,10 +333,15 @@ describe('ProfileService', () => {
     expect(findRatingsPage).toHaveBeenCalledWith(user.id, undefined, 3);
     expect(resolveMediaRefs).toHaveBeenCalledWith([first.mediaRef, second.mediaRef]);
     expect(resolveMediaRefs).toHaveBeenCalledTimes(1);
-    expect(encodeCursor).toHaveBeenCalledWith('ratings', user.handle, {
-      addedAt: second.addedAt,
-      mediaRef: second.mediaRef,
-    });
+    expect(encodeCursor).toHaveBeenCalledWith(
+      'ratings',
+      user.handle,
+      {
+        addedAt: second.addedAt,
+        mediaRef: second.mediaRef,
+      },
+      user.id,
+    );
   });
 
   it('updates all submitted profile fields in one repository call', async () => {

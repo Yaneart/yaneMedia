@@ -30,7 +30,7 @@ scenario=${1:-}
 browser=false
 if [[ $scenario == --community ]]; then set -- --access; fi
 if [[ $scenario == --library-web || $scenario == --library-switch ]]; then browser=true; fi
-if [[ $scenario == --library || $browser == true ]]; then set -- --sessions; fi
+if [[ $scenario == --profiles || $scenario == --library || $browser == true ]]; then set -- --sessions; fi
 if [[ $scenario == --auth-switch ]]; then set -- --sessions; fi
 if [[ $scenario == --auth-switch || $scenario == --library-switch || $scenario == --media-switch ]]; then pg_args=(-c shared_preload_libraries=pg_stat_statements); fi
 if [[ ${1:-} == --registration ]]; then auth+=(--add-host oauth.telegram.org:127.0.0.1); fi
@@ -78,9 +78,9 @@ export {getPrivateProfile, updateProfile, getProfileSettings, updateProfileSetti
 export * from "$PWD/../frontend/src/features/kids-lock/kidsPin";
 export {apiRequest} from "$PWD/../frontend/src/shared/api/apiClient";
 EOF
-    if [[ $scenario == --community ]]; then
+    if [[ $scenario == --community || $scenario == --profiles ]]; then
       cat >>"$client/client.ts" <<EOF
-export {getPublicProfile, getPublicFavorites} from "$PWD/../frontend/src/entities/profile/api/profileApi";
+export {getPublicProfile, getPublicFavorites, searchPublicProfiles, getProfileRatings} from "$PWD/../frontend/src/entities/profile/api/profileApi";
 export {getAdminReports, setAdminAccountBan} from "$PWD/../frontend/src/entities/moderation/api/moderationWorkspaceApi";
 EOF
     fi

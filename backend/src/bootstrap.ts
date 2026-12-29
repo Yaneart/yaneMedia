@@ -53,6 +53,7 @@ export async function bootstrap(applicationModule: Type) {
       '/api/v1/history',
       '/api/v1/continue-watching',
       '/api/v1/profile',
+      '/api/v1/profiles',
     ],
     (_request: Request, response: Response, next: NextFunction) => {
       response.setHeader('Cache-Control', 'no-store');

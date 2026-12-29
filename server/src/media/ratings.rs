@@ -8,7 +8,7 @@ use axum::{
     routing::get,
 };
 use catalog::http::{error, response};
-mod page;
+pub(super) mod page;
 
 pub(super) fn router(origin: HeaderValue) -> Router<Arc<App>> {
     Router::new()

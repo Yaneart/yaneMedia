@@ -206,13 +206,17 @@ impl Profile {
     }
 }
 
-fn normalize_handle(raw: &str) -> Option<String> {
-    let handle = trim(raw).to_lowercase();
-    // Reserved names containing a dash or shorter than three already fail the format.
-    if !(3..=30).contains(&handle.len())
-        || !handle
+pub(crate) fn handle_format(handle: &str) -> bool {
+    (3..=30).contains(&handle.len())
+        && handle
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+pub(crate) fn normalize_handle(raw: &str) -> Option<String> {
+    let handle = trim(raw).to_lowercase();
+    // Reserved names containing a dash or shorter than three already fail the format.
+    if !handle_format(&handle)
         || matches!(
             handle.as_str(),
             "admin"

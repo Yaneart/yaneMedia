@@ -114,7 +114,9 @@ export class ProfileRepository {
     return user;
   }
 
-  searchPublicProfiles(query: string) {
+  async searchPublicProfiles(
+    query: string,
+  ): Promise<Pick<User, 'handle' | 'displayName' | 'role' | 'avatarAssetId'>[]> {
     const search = profileSearch(query);
     if (!search) return [];
     return this.databaseService.db

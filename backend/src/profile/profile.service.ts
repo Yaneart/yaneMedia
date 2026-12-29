@@ -105,7 +105,7 @@ export class ProfileService {
   ): Promise<CursorPageDto<MediaSummaryDto>> {
     const owner = await this.requirePublicCollectionOwner(rawHandle, 'favorites');
     const boundary = query.cursor
-      ? this.cursorService.decode(query.cursor, 'favorites', owner.handle)
+      ? this.cursorService.decode(query.cursor, 'favorites', owner.handle, owner.id)
       : undefined;
     const rows = await this.profileRepository.findPublicFavoritesPage(
       owner.id,
@@ -120,12 +120,16 @@ export class ProfileService {
     const items = resolution.matches
       .sort((left, right) => left.requestIndex - right.requestIndex)
       .map(({ item }) => item);
+    if ((await this.requirePublicCollectionOwner(owner.handle, 'favorites')).id !== owner.id)
+      throwProfileNotFound();
     const last = pageRows.at(-1);
 
     return {
       items,
       nextCursor:
-        hasNextPage && last ? this.cursorService.encode('favorites', owner.handle, last) : null,
+        hasNextPage && last
+          ? this.cursorService.encode('favorites', owner.handle, last, owner.id)
+          : null,
     };
   }
 
@@ -134,14 +138,17 @@ export class ProfileService {
     query: PublicProfileCollectionQueryDto,
   ): Promise<CursorPageDto<PublicRatingDto>> {
     const owner = await this.requirePublicCollectionOwner(rawHandle, 'ratings');
-    return this.getRatingsPage(owner.id, owner.handle, query);
+    const page = await this.getRatingsPage(owner.id, query, owner.handle);
+    if ((await this.requirePublicCollectionOwner(owner.handle, 'ratings')).id !== owner.id)
+      throwProfileNotFound();
+    return page;
   }
 
   getOwnRatings(
     userId: string,
     query: PublicProfileCollectionQueryDto,
   ): Promise<CursorPageDto<PublicRatingDto>> {
-    return this.getRatingsPage(userId, `owner:${userId}`, query);
+    return this.getRatingsPage(userId, query);
   }
 
   async updateProfile(userId: string, dto: UpdateProfileDto): Promise<PrivateProfileDto> {
@@ -226,11 +233,13 @@ export class ProfileService {
 
   private async getRatingsPage(
     userId: string,
-    cursorOwner: string,
     query: PublicProfileCollectionQueryDto,
+    publicHandle?: string,
   ): Promise<CursorPageDto<PublicRatingDto>> {
+    const cursorOwner = publicHandle ?? `owner:${userId}`;
+    const publicOwnerId = publicHandle ? userId : undefined;
     const boundary = query.cursor
-      ? this.cursorService.decode(query.cursor, 'ratings', cursorOwner)
+      ? this.cursorService.decode(query.cursor, 'ratings', cursorOwner, publicOwnerId)
       : undefined;
     const rows = await this.profileRepository.findRatingsPage(userId, boundary, query.limit + 1);
     const hasNextPage = rows.length > query.limit;
@@ -255,10 +264,15 @@ export class ProfileService {
       items,
       nextCursor:
         hasNextPage && last
-          ? this.cursorService.encode('ratings', cursorOwner, {
-              addedAt: last.addedAt,
-              mediaRef: last.mediaRef,
-            })
+          ? this.cursorService.encode(
+              'ratings',
+              cursorOwner,
+              {
+                addedAt: last.addedAt,
+                mediaRef: last.mediaRef,
+              },
+              publicOwnerId,
+            )
           : null,
     };
   }

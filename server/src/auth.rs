@@ -16,6 +16,7 @@ pub(crate) mod limits;
 mod login;
 mod mail;
 mod profile;
+pub(crate) use profile::{handle_format, normalize_handle};
 mod registration;
 pub(crate) use registration::json_body;
 

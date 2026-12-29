@@ -18,10 +18,12 @@ const community = process.argv[2] === '--community';
 const sessions = process.argv[2] === '--sessions';
 const registration = process.argv[2] === '--registration';
 const browser = handover || process.argv[2] === '--library-web';
-const library = browser || process.argv[2] === '--library';
+const profiles = process.argv[2] === '--profiles';
+const library = profiles || browser || process.argv[2] === '--library';
 let step = 'setup';
 
 function expectedLimit(method, path) {
+  if (profiles) return 60;
   if (community) return path.startsWith('/profiles/') ? 60 : 0;
   if (library) return method !== 'GET' && path.endsWith('/rating') ? 30 : 0;
   if (path.startsWith('/admin/')) return 30;
@@ -120,11 +122,13 @@ async function run(mode, copy, missing = false) {
           PILOT:
             switching || !pilot
               ? 'nest'
-              : library
-                ? 'library'
-                : registration
-                  ? 'registration'
-                  : 'sessions',
+              : profiles
+                ? 'profiles'
+                : library
+                  ? 'library'
+                  : registration
+                    ? 'registration'
+                    : 'sessions',
         },
       });
       children.push(caddy);
@@ -209,7 +213,9 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
       const method = init.method ?? 'GET';
       step = mode + ' ' + trace.length + ' ' + device + ' ' + method + ' ' + path;
       const headers = new Headers(init.headers);
-      if (community && path.startsWith('/profiles/')) {
+      if (profiles) {
+        assert.equal(init.credentials, path.endsWith('/ratings') ? 'same-origin' : undefined);
+      } else if (community && path.startsWith('/profiles/')) {
         assert.equal(init.credentials, undefined);
       } else if (community || path.startsWith('/profile') || path === '/auth/me')
         assert.equal(init.credentials, 'include');
@@ -220,7 +226,8 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
       if (options.origin !== null) headers.set('Origin', options.origin ?? origin);
       if (options.cross) headers.set('Sec-Fetch-Site', 'cross-site');
       if (options.noCsrf) headers.delete('x-yanemedia-csrf');
-      if (init.credentials === 'include' || options.redirect) headers.set('Cookie', cookie(jar));
+      if (init.credentials === 'include' || options.redirect || profiles)
+        headers.set('Cookie', cookie(jar));
       if (switching) headers.set('Connection', 'close');
       if (options.forwarded) headers.set('X-Forwarded-For', options.forwarded);
       // Nest keys by socket IP. Keep the second independent login bucket direct.
@@ -317,7 +324,8 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
         limit,
         changes,
       };
-      if (community) {
+      if (profiles) assert.equal(h.get('etag'), null);
+      if (community || profiles) {
         record.location = h.get('content-location');
         record.secFetchSite = headers.get('sec-fetch-site');
       }
@@ -378,6 +386,17 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
     if (!options.difference) trace.push(record);
     return result;
   }
+  if (profiles)
+    return require('./profiles.cjs')({
+      db,
+      call,
+      devices,
+      session,
+      trace,
+      http,
+      base: pilot ? proxy : base,
+      cursorSecret,
+    });
   if (community)
     return require('./community.cjs')({
       mode,
@@ -474,7 +493,11 @@ async function main() {
       console.log(
         mode,
         first.length,
-        community ? 'community requests per copy' : 'library requests per copy, 15 routes',
+        profiles
+          ? 'profile requests per copy'
+          : community
+            ? 'community requests per copy'
+            : 'library requests per copy, 15 routes',
       );
       continue;
     }
