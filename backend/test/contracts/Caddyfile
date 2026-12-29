@@ -62,7 +62,22 @@
 	import sessions
 }
 
+(switch-library) {
+	forward_auth 127.0.0.1:3300 {
+		uri /check
+	}
+	import library-routes
+	handle {
+		import nest
+	}
+}
+
 (library) {
+	import library-routes
+	import sessions
+}
+
+(library-routes) {
 	@library path_regexp library (?i)^/api/v1/((history|favorites|continue-watching)(/.*)?|media/[^/]+/(rating|ratings/summary)|profile/ratings)/?$
 	handle @library {
 		uri strip_suffix /
@@ -70,7 +85,6 @@
 			header_down X-Pilot-Owner axum
 		}
 	}
-	import sessions
 }
 
 (sessions) {

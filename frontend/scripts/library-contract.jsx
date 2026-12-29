@@ -5,6 +5,9 @@ import { login, logout, useAuth } from '@/entities/auth';
 import { FavoriteProvider, useFavorites } from '@/features/favorite';
 import { OpeningHistoryProvider, useOpeningHistory } from '@/features/opening-history';
 import { PlaybackSessionProvider, usePlaybackSession } from '@/features/playback-session';
+import { recordAccountOpening } from '@/features/opening-history/api/historyApi';
+import { addAccountFavorites } from '@/features/favorite/api/favoritesApi';
+import { getOwnRating, upsertRating } from '@/entities/rating/api/ratingApi';
 import { saveAccountContinueWatching } from '@/features/playback-session/api/continueWatchingApi';
 
 export function Probe() {
@@ -32,6 +35,10 @@ export function Probe() {
       f.retry();
       p.retry();
     },
+    recordAccountOpening,
+    addAccountFavorites,
+    getOwnRating,
+    upsertRating,
     saveAccountContinueWatching,
   };
   return null;

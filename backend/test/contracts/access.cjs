@@ -12,10 +12,11 @@ const session = 'yanemedia_session';
 const flow = 'yanemedia_telegram';
 const http = global.fetch;
 const proxy = base.replace(':3100/', ':18180/');
-const switching = process.argv[2] === '--auth-switch';
+const handover = process.argv[2] === '--library-switch';
+const switching = handover || process.argv[2] === '--auth-switch';
 const sessions = process.argv[2] === '--sessions';
 const registration = process.argv[2] === '--registration';
-const browser = process.argv[2] === '--library-web';
+const browser = handover || process.argv[2] === '--library-web';
 const library = browser || process.argv[2] === '--library';
 let step = 'setup';
 
@@ -136,7 +137,12 @@ async function run(mode, copy, missing = false) {
     }
     if (browser)
       return await connected(name, (db) =>
-        require('./library-bridge.cjs')(db, name, pilot ? proxy : base),
+        require('./library-bridge.cjs')(
+          db,
+          name,
+          pilot ? proxy : base,
+          handover ? { children, origin } : null,
+        ),
       );
     if (registration)
       return await connected(name, (db) =>

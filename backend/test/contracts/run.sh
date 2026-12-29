@@ -27,9 +27,11 @@ if [[ ${1:-} == --rust-db ]]; then
   auth=(-e POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256)
 fi
 scenario=${1:-}
-if [[ $scenario == --library || $scenario == --library-web ]]; then set -- --sessions; fi
+browser=false
+if [[ $scenario == --library-web || $scenario == --library-switch ]]; then browser=true; fi
+if [[ $scenario == --library || $browser == true ]]; then set -- --sessions; fi
 if [[ $scenario == --auth-switch ]]; then set -- --sessions; fi
-if [[ $scenario == --auth-switch || $scenario == --media-switch ]]; then pg_args=(-c shared_preload_libraries=pg_stat_statements); fi
+if [[ $scenario == --auth-switch || $scenario == --library-switch || $scenario == --media-switch ]]; then pg_args=(-c shared_preload_libraries=pg_stat_statements); fi
 if [[ ${1:-} == --registration ]]; then auth+=(--add-host oauth.telegram.org:127.0.0.1); fi
 db=$(docker run --rm -d --network none --tmpfs /var/lib/postgresql \
   "${auth[@]}" \
@@ -120,11 +122,11 @@ EOF
   if [[ $1 == --rust-catalog ]]; then suite=catalog-read; fi
   output=$(mktemp -d "${TMPDIR:?Set TMPDIR to a private task directory}/$suite.XXXXXXXX")
   echo "$suite artifacts: $output"
-  if [[ $scenario == --library-web ]]; then
-    bun build ../frontend/scripts/library-contract.jsx --production --define 'import.meta.env={"VITE_API_BASE_URL":"/api/v1"}' --outfile="$output/home.js"
-    bun build ../frontend/scripts/library-contract.jsx --production --define 'import.meta.env={"VITE_API_BASE_URL":"/api/v1","VITE_SERVER_TORRENT_ENABLED":"false"}' --outfile="$output/public.js"
-    node test/contracts/library-web.mjs "$output" &
-    browser=$!
+  if $browser; then
+    bun build ../frontend/scripts/library-contract.jsx --production --define 'import.meta.env={"VITE_API_BASE_URL":"http://localhost:5173/api/v1"}' --outfile="$output/home.js"
+    bun build ../frontend/scripts/library-contract.jsx --production --define 'import.meta.env={"VITE_API_BASE_URL":"http://localhost:5173/api/v1","VITE_SERVER_TORRENT_ENABLED":"false"}' --outfile="$output/public.js"
+    node test/contracts/library-web.mjs "$output" "$scenario" &
+    browser_pid=$!
   fi
   docker run --rm --network "container:$db" \
     -v "$PWD/src:/backend/src:ro" -v "$PWD/test:/backend/test:ro" \
@@ -133,7 +135,7 @@ EOF
     --tmpfs /fixture "${probe[@]}" -v "$output:/output" "$image" env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp \
     NODE_ENV=test DATABASE_URL=postgresql://pilot:pilot@127.0.0.1:5432/pilot \
     sh -ec 'cmp bun.lock /current.lock && test ! -e .env && node -r ts-node/register/transpile-only test/contracts/"$2".cjs "$1"' sh "$scenario" "$suite"
-  if [[ $scenario == --library-web ]]; then wait "$browser"; fi
+  if $browser; then wait "$browser_pid"; fi
   exit
 fi
 

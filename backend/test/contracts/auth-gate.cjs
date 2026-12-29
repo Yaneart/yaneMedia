@@ -29,8 +29,11 @@ module.exports = function gate(rows, origin) {
         .replace(/^\/api\/v1/, '')
         .replace(/\/$/, '');
       const method = h['x-forwarded-method'];
-      const operation = (method === 'HEAD' ? 'GET' : method) + ' ' + path;
-      const limit = operations.get(operation);
+      const rating = /^\/media\/[^/]+\/rating$/.test(path) && ['PUT', 'DELETE'].includes(method);
+      const operation = rating
+        ? method + ' rating'
+        : (method === 'HEAD' ? 'GET' : method) + ' ' + path;
+      const limit = rating ? 30 : operations.get(operation);
       const pass = () => res.writeHead(204).end();
       if (!limit) return pass();
       // Leave CSRF and missing-session errors to the actual handler.
@@ -43,7 +46,7 @@ module.exports = function gate(rows, origin) {
         return pass();
       let owner = h['x-forwarded-for'];
       const profile = path.startsWith('/profile');
-      if (profile || path.startsWith('/auth/email/')) {
+      if (rating || profile || path.startsWith('/auth/email/')) {
         const token = parse(h.cookie ?? '')[SESSION_COOKIE_NAME]?.replace(/^"(.*)"$/, '$1');
         if (!isToken(token)) return pass();
         const [session] = await rows(
@@ -54,7 +57,7 @@ module.exports = function gate(rows, origin) {
           [hashToken(token)],
         );
         if (!session) return pass();
-        if (profile) owner = session.user_id;
+        if (rating || profile) owner = session.user_id;
       }
       const key = operation + ' ' + owner;
       const ttl = limit === 10 ? 600000 : 60000;
