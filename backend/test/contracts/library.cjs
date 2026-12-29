@@ -109,6 +109,19 @@ module.exports = async function library({ db, call, devices, session, trace, pil
     () => web.getProfileRatings({ kind: 'private' }, null, 51),
   ])
     await a(action, 400);
+  for (const changes of [
+    { sourceRef: '' },
+    { sourceRef: 'x'.repeat(513) },
+    { episode: undefined },
+    { episode: {} },
+    { episode: { episodeNumber: 1, seasonNumber: -1 } },
+    { episode: { episodeNumber: 1.2 } },
+    { durationSeconds: undefined },
+    { durationSeconds: -1 },
+  ])
+    await a(() => web.saveAccountContinueWatching(ref, { ...progress, ...changes }), 400);
+  await a(() => web.saveAccountContinueWatching(work(9), progress), 400);
+  await a(() => web.deleteAccountContinueWatching('bad'), 400);
   await a(() => web.getOwnRating(work(9)), 404);
   await a(() => web.recordAccountOpening(work(9)), 400);
   await a(() => web.addAccountFavorites([work(6), work(9)]), 400);
@@ -177,6 +190,31 @@ module.exports = async function library({ db, call, devices, session, trace, pil
       .filter((row) => row.opened_at)
       .map((row) => ({ ...row, media_ref: work(1) })),
   );
+  for (const changes of [
+    {
+      episode: { seasonNumber: 0, episodeNumber: 0, absoluteEpisodeNumber: 7 },
+      durationSeconds: null,
+    },
+    { episode: { episodeNumber: 1 }, sourceRef: 'local:file', positionSeconds: 12.125 },
+    { episode: null, positionSeconds: 999.9999999999999, durationSeconds: 1000 },
+    { episode: null, durationSeconds: 0 },
+  ]) {
+    const entry = { ...progress, ...changes };
+    const {
+      entries: [{ updatedAt, ...actual }],
+    } = await a(() => web.saveAccountContinueWatching(ref, entry));
+    assert.deepEqual(actual, {
+      mediaRef: work(2),
+      ...entry,
+      sourceRef: entry.sourceRef === 'local:file' ? 'local-torrent' : entry.sourceRef,
+      positionSeconds: entry.durationSeconds === 0 ? 0 : entry.positionSeconds,
+    });
+  }
+  assert.deepEqual(
+    (await a(() => web.saveAccountContinueWatching(ref, { ...progress, positionSeconds: 1800 })))
+      .entries,
+    [],
+  );
   for (const n of [1, 2, 3, 4, 6, 7]) {
     const list = await a(() => web.saveAccountContinueWatching(work(n), progress));
     assert.equal(list.entries[0].mediaRef, work(n));
@@ -221,7 +259,8 @@ module.exports = async function library({ db, call, devices, session, trace, pil
       from generate_series(1,101) i returning media_ref)
     select media_ref from works order by media_ref`)
   ).rows.map((r) => r.media_ref);
-  const context = { db, call, owners, pilot, work, keys };
+  const context = { db, call, owners, pilot, work, keys, progress };
+  await require('./watching.cjs')(context);
   await require('./favorites.cjs')(context);
   await require('./history.cjs')(context);
   await require('./library-races.cjs')(context);

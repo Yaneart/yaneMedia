@@ -59,6 +59,7 @@ pub(crate) fn router(
         )
         .route("/api/v1/media/summaries/resolve", post(resolve))
         .merge(favorites::router(origin.clone()))
+        .merge(watching::router(origin.clone()))
         .merge(history::router(origin))
         .route_layer(axum::middleware::map_response(async |mut r: Response| {
             r.headers_mut()

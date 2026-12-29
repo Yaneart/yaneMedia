@@ -7,7 +7,7 @@ const { race } = require('./mixed.cjs');
 const { callRust } = require('./registry.cjs');
 const web = require('/web.cjs');
 
-module.exports = async function libraryRaces({ db, call, owners, pilot, keys }) {
+module.exports = async function libraryRaces({ db, call, owners, pilot, keys, progress }) {
   const a = (action, status = 200) => call('a', status, action, { difference: true });
   const refs = (id) =>
     db
@@ -35,15 +35,12 @@ module.exports = async function libraryRaces({ db, call, owners, pilot, keys }) 
               [ids.tmdb, target, ids.kinopoisk, source],
             );
             await db.query(`delete from ${table} where user_id=$1`, [owners.a]);
-            await db.query(`insert into ${table}(user_id,media_ref) values ($1,$2)`, [
-              owners.b,
-              source,
-            ]);
-            if (method !== 'add')
-              await db.query(`insert into ${table}(user_id,media_ref) values ($1,$2)`, [
-                owners.a,
-                source,
-              ]);
+            const seed =
+              table === 'continue_watching_items'
+                ? "insert into continue_watching_items(user_id,media_ref,source_ref,position_seconds) values ($1,$2,'old',1)"
+                : `insert into ${table}(user_id,media_ref) values ($1,$2)`;
+            await db.query(seed, [owners.b, source]);
+            if (method !== 'add') await db.query(seed, [owners.a, source]);
             const bridge = { type: 'movie', title: 'Joined', ids };
             const merge = () =>
               pilot
@@ -84,6 +81,12 @@ module.exports = async function libraryRaces({ db, call, owners, pilot, keys }) 
       add: (key) => web.addAccountFavorites([key]),
       remove: web.deleteAccountFavorite,
     });
+    await globalRaces('continue_watching_items', {
+      add: (key) => web.saveAccountContinueWatching(key, progress),
+      remove: web.deleteAccountContinueWatching,
+      complete: (key) =>
+        web.saveAccountContinueWatching(key, { ...progress, positionSeconds: 1800 }),
+    });
     for (const rollback of [false, true]) {
       const target = keys[n++],
         source = keys[n++];
@@ -118,6 +121,6 @@ module.exports = async function libraryRaces({ db, call, owners, pilot, keys }) 
       assert.deepEqual(await refs(owners.a), expected);
       assert.deepEqual(await refs(owners.b), other);
     }
-    console.log(db.database, '14 history and 8 favorites HTTP races passed');
+    console.log(db.database, '14 history, 8 favorites and 12 progress HTTP races passed');
   });
 };

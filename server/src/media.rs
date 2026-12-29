@@ -16,6 +16,7 @@ mod summaries;
 pub(crate) mod sync;
 #[cfg(test)]
 mod tests;
+mod watching;
 
 use crate::{
     catalog::{self, CatalogError},
