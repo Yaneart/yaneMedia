@@ -72,6 +72,17 @@
 	}
 }
 
+(friends) {
+	@friends path_regexp friends ^/api/v1/(friends(/(directory|inbox|read|visibility|watching|[^/]+/[^/]+))?|rooms/watchlist/[^/]+)/?$
+	handle @friends {
+		uri strip_suffix /
+		reverse_proxy 127.0.0.1:3200 {
+			header_down X-Pilot-Owner axum
+		}
+	}
+	import sessions
+}
+
 (avatars) {
 	@avatars path_regexp avatars ^/api/v1/(profile/avatar(-frame)?|profile-assets/[^/]+)/?$
 	handle @avatars {

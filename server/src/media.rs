@@ -5,6 +5,8 @@ mod country;
 mod dto;
 mod favorites;
 mod feeds;
+#[cfg(feature = "contract-friends")]
+mod friends;
 pub(crate) mod history;
 mod http;
 mod network;

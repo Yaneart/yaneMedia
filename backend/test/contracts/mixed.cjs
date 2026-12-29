@@ -39,6 +39,10 @@ async function waiting(db, blocker, mode) {
         assert.equal(lock.locktype, 'transactionid');
         assert.deepEqual(lock.held, [shared]);
         assert.match(lock.query, /from "?users"?.*for update/is);
+      } else if (mode === 'watchlist') {
+        assert.equal(lock.locktype, 'transactionid');
+        assert.deepEqual(lock.held, [shared]);
+        assert.match(lock.query, /update "?friendships"?/i);
       } else if (mode === 'favorite') {
         assert.equal(lock.locktype, 'transactionid');
         assert.deepEqual(lock.held, [shared]);

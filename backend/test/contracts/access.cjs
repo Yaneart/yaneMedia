@@ -20,7 +20,8 @@ const registration = process.argv[2] === '--registration';
 const browser = handover || process.argv[2] === '--library-web';
 const avatars = process.argv[2] === '--avatars';
 const profiles = process.argv[2] === '--profiles';
-const library = avatars || profiles || browser || process.argv[2] === '--library';
+const friends = process.argv[2] === '--friends';
+const library = friends || avatars || profiles || browser || process.argv[2] === '--library';
 let step = 'setup';
 
 function expectedLimit(method, path) {
@@ -65,6 +66,7 @@ async function run(mode, copy, missing = false, production = true) {
       TELEGRAM_REDIRECT_URI: origin + '/api/v1/auth/telegram/callback',
     });
   const key = require('node:crypto').randomBytes(32).toString('hex');
+  if (friends) settings.TEST_FRIENDS = '1';
   if (community) settings.TEST_COMMUNITY = '1';
   if (library) settings.CURSOR_SECRET = require('node:crypto').randomBytes(32).toString('hex');
   const name = (production ? mode : 'test') + '_' + copy;
@@ -127,15 +129,17 @@ async function run(mode, copy, missing = false, production = true) {
           PILOT:
             switching || !pilot
               ? 'nest'
-              : avatars
-                ? 'avatars'
-                : profiles
-                  ? 'profiles'
-                  : library
-                    ? 'library'
-                    : registration
-                      ? 'registration'
-                      : 'sessions',
+              : friends
+                ? 'friends'
+                : avatars
+                  ? 'avatars'
+                  : profiles
+                    ? 'profiles'
+                    : library
+                      ? 'library'
+                      : registration
+                        ? 'registration'
+                        : 'sessions',
         },
       });
       children.push(caddy);
@@ -280,7 +284,8 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
           h.get('x-pilot-owner'),
           options.owner ??
             ((library &&
-              (path.startsWith('/history') ||
+              (friends ||
+                path.startsWith('/history') ||
                 path.startsWith('/favorites') ||
                 path.startsWith('/continue-watching') ||
                 path.startsWith('/media/') ||
@@ -412,6 +417,20 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
     if (!options.difference) trace.push(record);
     return result;
   }
+  if (friends)
+    return require('./friends.cjs')({
+      db,
+      call,
+      devices,
+      session,
+      trace,
+      http,
+      base,
+      proxy,
+      origin,
+      pilot,
+      messages,
+    });
   if (profiles)
     return require('./profiles.cjs')({
       db,
@@ -518,13 +537,15 @@ async function main() {
     console.log(
       mode,
       first.length,
-      avatars
-        ? 'avatar checks per copy'
-        : profiles
-          ? 'profile requests per copy'
-          : community
-            ? 'community requests per copy'
-            : 'library requests per copy, 15 routes',
+      friends
+        ? 'friend checks per copy'
+        : avatars
+          ? 'avatar checks per copy'
+          : profiles
+            ? 'profile requests per copy'
+            : community
+              ? 'community requests per copy'
+              : 'library requests per copy, 15 routes',
     );
     return;
   }

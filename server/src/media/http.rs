@@ -44,7 +44,10 @@ pub(crate) fn router(
         .route("/api/v1/media/releases", get(releases::page))
         .route_layer(axum::middleware::from_fn(catalog::http::cache::validate))
         .with_state(app.clone());
-    Router::new()
+    let routes = Router::new();
+    #[cfg(feature = "contract-friends")]
+    let routes = routes.merge(friends::router(origin.clone()));
+    routes
         .route("/api/v1/media/kids/search", get(feeds::search))
         .route("/api/v1/media/kids/details/{locator}", get(feeds::details))
         .route("/api/v1/media/search", get(search))

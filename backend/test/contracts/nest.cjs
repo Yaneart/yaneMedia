@@ -22,8 +22,10 @@ const src = '../../src/';
 if (process.env.YANEMEDIA_RELEASE_WARMUP !== '1')
   disable(require(src + 'media/releases/releases.service').ReleasesService, 'startWarmup');
 if (process.argv[3] === '--switch') require('./switch-fixture.cjs');
-else if (access) require('./access-fixture.cjs');
-else disable(require(src + 'friends/friends.socket').FriendsSocket, 'onModuleInit');
+else if (access) {
+  require('./access-fixture.cjs');
+  if (process.env.TEST_FRIENDS === '1') require('./friends-live.cjs');
+} else disable(require(src + 'friends/friends.socket').FriendsSocket, 'onModuleInit');
 disable(
   require(src + 'profile/profile-asset-cleanup.service').ProfileAssetCleanupService,
   'onModuleInit',
