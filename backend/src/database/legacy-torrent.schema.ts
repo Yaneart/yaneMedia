@@ -1,3 +1,4 @@
+// Drizzle Kit needs the existing tables to avoid generating destructive migrations.
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -47,8 +48,7 @@ export const torrentSessions = pgTable(
     selectedFileRef: varchar('selected_file_ref', { length: 40 }),
     selectedAudioTrackRef: varchar('selected_audio_track_ref', { length: 40 }),
     playbackPositionSeconds: doublePrecision('playback_position_seconds'),
-    playbackTimeline:
-      jsonb('playback_timeline').$type<import('./torrent-playback-window').TorrentTimeline>(),
+    playbackTimeline: jsonb('playback_timeline'),
     failureCode: varchar('failure_code', { length: 64 }),
     generation: integer('generation').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -120,7 +120,7 @@ export const torrentSessionProbes = pgTable('torrent_session_probes', {
     .primaryKey()
     .references(() => torrentSessions.sessionId, { onDelete: 'cascade' }),
   fileRef: varchar('file_ref', { length: 37 }).notNull(),
-  probe: jsonb('probe').$type<import('./torrent-media-policy').TorrentProbe>().notNull(),
+  probe: jsonb('probe').notNull(),
 });
 
 export const torrentIdempotency = pgTable(
@@ -143,6 +143,3 @@ export const torrentIdempotency = pgTable(
     check('torrent_idempotency_digest_check', sql`${table.inputDigest} ~ '^[0-9a-f]{64}$'`),
   ],
 );
-
-export type TorrentSessionRow = typeof torrentSessions.$inferSelect;
-export type TorrentSessionState = TorrentSessionRow['state'];

@@ -11,7 +11,6 @@ import { MediaRegistryService } from '../../src/media/registry/media-registry.se
 import { MediaService } from '../../src/media/media.service';
 import { TorrentDiscoveryModule } from '../../src/torrent/torrent-discovery.module';
 import { TORRENT_DISCOVERY_PORT } from '../../src/torrent/torrent-discovery.port';
-import { TorrServerClient } from '../../src/torrent/torrserver.client';
 
 const origin = 'https://watch.example';
 const mediaRef = 'work_123e4567-e89b-42d3-a456-426614174000';
@@ -25,7 +24,6 @@ const search = jest.fn();
       useValue: new ConfigService({
         FRONTEND_ORIGIN: origin,
         NODE_ENV: 'test',
-        TORRENT_STREAMING_ENABLED: false,
       }),
     },
   ],
@@ -94,7 +92,6 @@ describe('Public metadata discovery without engine or media workers', () => {
       .overrideProvider(CsrfGuard)
       .useValue(new CsrfGuard(new ConfigService({ FRONTEND_ORIGIN: origin })))
       .compile();
-    expect(() => module.get(TorrServerClient)).toThrow();
     app = module.createNestApplication({ logger: false });
     app.use(cookieParser());
     app.setGlobalPrefix('api/v1');
@@ -177,6 +174,44 @@ describe('Public metadata discovery without engine or media workers', () => {
     for (let i = 0; i < 5; i++) expect((await candidates(cookie)).status).toBe(200);
     expect((await candidates(cookie)).status).toBe(429);
   });
+  it('holds the owner slot while a disconnected search is still running', async () => {
+    let settle!: () => void;
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    search.mockImplementationOnce(() => {
+      entered();
+      return new Promise((resolve) => {
+        settle = () => resolve({ releases: [] });
+      });
+    });
+    const abort = new AbortController();
+    const owner = 'yanemedia_session=account-a';
+    const pending = fetch(`${base}/candidates?mediaRef=${mediaRef}`, {
+      signal: abort.signal,
+      headers: { Origin: origin, Cookie: owner },
+    }).catch(() => undefined);
+    await started;
+    abort.abort();
+    await pending;
+    try {
+      expect((await candidates(owner)).status).toBe(429);
+      expect((await candidates('yanemedia_session=account-b')).status).toBe(200);
+    } finally {
+      settle();
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+    search.mockRejectedValueOnce(new Error('unavailable'));
+    expect((await candidates(owner)).status).toBe(503);
+    expect((await candidates(owner)).status).toBe(200);
+  });
+
+  it('enforces the global search limit across distinct guests', async () => {
+    for (let i = 0; i < 30; i++) expect((await candidates()).status).toBe(200);
+    expect((await candidates()).status).toBe(429);
+  });
+
   it('never returns provider passkeys', async () => {
     search.mockResolvedValue({
       releases: [

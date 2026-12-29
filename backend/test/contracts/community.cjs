@@ -5,7 +5,6 @@ const { generateToken, hashToken } = require('../../src/auth/token');
 const web = require('/web.cjs');
 
 module.exports = async function community({
-  mode,
   db,
   call,
   devices,
@@ -54,8 +53,7 @@ module.exports = async function community({
   assert.deepEqual(await call('admin', 200, reports), { items: [], nextCursor: null });
 
   const list = () => web.apiRequest('/rooms/watchlist/' + ids.target, { credentials: 'include' });
-  if (mode === 'home') await call('guest', 404, list, { code: 'RESOURCE_NOT_FOUND' });
-  else await call('guest', 401, list);
+  await call('guest', 401, list);
 
   // useFriendAction and useFriendInbox call apiRequest directly inside React hooks.
   const request = () =>

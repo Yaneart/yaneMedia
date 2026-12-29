@@ -1,5 +1,8 @@
 # Локальный запуск yaneMedia
 
+Для рабочего сайта `yanemedia.online` используйте [команды ноутбука](docs/deployment.md#ручная-пересборка-на-ноутбуке).
+Быстрый старт ниже предназначен для отдельной машины без рабочего сайта.
+
 ## Разработка рядом с работающим сервером
 
 На Linux и macOS из корня проекта с Docker Compose 2.24.4 или новее выполните
@@ -55,6 +58,16 @@ Telegram и Web Push не настроены, регистрация с подт
 провайдерам. Успешная публикация заменит стартовую подборку только в DEV.
 Файлы `backend/.env` и `frontend/.env` для этого стенда не нужны.
 
+## Обновление старой установки
+
+Если в прежнем Compose работал отдельный контейнер для раздач, до замены
+конфигурации остановите его командой `docker compose stop torrserver`.
+После замены проверьте `docker ps --filter label=com.docker.compose.service=torrserver`.
+Если старый контейнер ещё запущен, сверьте имя проекта и остановите только
+этот контейнер через `docker stop <ID>`. БД, файлы и тома удалять не нужно.
+Сохраните существующий `backend/.env`, уберите из него параметры прежнего
+движка и пересоберите приложение по шагу 3.
+
 ## Быстрый старт
 
 Нужен Docker с Compose **2.24.4 или новее**. Выполняйте команды из корня проекта, где лежит `compose.yaml`.
@@ -69,28 +82,18 @@ Telegram и Web Push не настроены, регистрация с подт
 
    По умолчанию API Filmix передаёт токен по HTTP без TLS. Адрес можно задать через `FILMIX_API_BASE_URL`. Для регистрации [настройте SMTP](backend/README.md#почта-на-публичном-сервере). Гостевой режим работает без почты.
 
-3. Запустите приложение в режиме [Home или Public](#режимы-home-и-public). Для Home сначала выполните команду создания паролей TorrServer. Существующие пароли сохраняются.
+3. Запустите приложение.
 
    **Windows / PowerShell**
 
    ```powershell
-   # Home
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\torrserver\init-secrets.ps1
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1 -Mode Home -Build
-
-   # Или Public
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1 -Mode Public -Build
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1 -Build
    ```
 
    **Linux / macOS**
 
    ```sh
-   # Home
-   sh torrserver/init-secrets.sh
-   sh scripts/start.sh Home --build
-
-   # Или Public
-   sh scripts/start.sh Public --build
+   sh scripts/start.sh --build
    ```
 
 4. При первом запуске создайте таблицы и заполните подборки каталога:
@@ -104,19 +107,11 @@ Telegram и Web Push не настроены, регистрация с подт
 
 Откройте **[localhost:5173](http://localhost:5173)**. API доступен на [localhost:3000/api/v1](http://localhost:3000/api/v1).
 
-## Режимы Home и Public
+## Торренты через yaneCompanion
 
-| Режим      | Как работает                                                                    |
-| ---------- | ------------------------------------------------------------------------------- |
-| **Home**   | Внешние источники и торрент-просмотр через TorrServer на вашем сервере.         |
-| **Public** | Внешние источники и торрент-просмотр через yaneCompanion на устройстве зрителя. |
+- Настройки поиска раздач через JacRed и Knaben описаны в [руководстве по поиску](docs/torrent-discovery.md).
 
-Скрипты запуска подбирают конфигурацию Compose для выбранного режима. Переключение сохраняет базу, файлы, секреты и тома Docker. Текущий просмотр прерывается.
-
-- Подготовка сервера и паролей описана в [инструкции Home](torrserver/SETUP.md).
-- Настройки поиска раздач через JacRed и Knaben описаны в [README бэкенда](backend/README.md#torrent).
-
-В Public установите yaneCompanion. Если адрес сайта ещё не настроен, укажите его HTTPS-адрес
+Установите yaneCompanion. Если адрес сайта ещё не настроен, укажите его HTTPS-адрес
 в настройках помощника. На странице просмотра откройте вкладку «Торренты», нажмите
 «Подключить yaneCompanion» и подтвердите подключение в приложении. Можно
 найти раздачу или указать magnet-ссылку либо файл `.torrent`. После обновления страницы
@@ -127,4 +122,3 @@ Telegram и Web Push не настроены, регистрация с подт
 
 - [Frontend](frontend/README.md) — интерфейс на React и TypeScript, запуск через Vite.
 - [Backend](backend/README.md) — API на NestJS, PostgreSQL и миграции.
-- [Торрент-просмотр дома](torrserver/README.md) — настройка и работа TorrServer.

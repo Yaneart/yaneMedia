@@ -9,13 +9,13 @@ const { registry } = require('./catalog.cjs');
 const { seed, root } = require('./catalog-fixture.cjs');
 
 const [action, name] = process.argv.slice(2);
-assert.match(name, /^(home|public)_(15173|18180)$/);
+assert.match(name, /^public_(15173|18180)$/);
 const clock = (minute) =>
   fs.writeFileSync('/fixture/clock', String(Date.UTC(2026, 0, 1, 12, minute)));
 
 async function main() {
   if (action === 'seed') {
-    if (name === 'home_15173') {
+    if (name === 'public_15173') {
       await prepare();
       await connected('postgres', (db) => db.query('create extension pg_stat_statements'));
     }

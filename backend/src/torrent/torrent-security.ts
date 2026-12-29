@@ -17,15 +17,10 @@ import type { DiscoveryRequest } from './torrent-discovery-owner.guard';
 const requestOwner = (request: AuthRequest) =>
   (request as DiscoveryRequest).discoveryOwner ?? request.user!.id;
 
-// Per-process budgets: run one backend replica; session admission is also locked in PostgreSQL.
+// Per-process budgets: run one backend replica.
 export const TORRENT_LIMITS = {
-  create: { user: 20, global: 20, concurrentUser: 1, concurrentGlobal: 2 },
+  resolve: { user: 20, global: 20, concurrentUser: 1, concurrentGlobal: 2 },
   discovery: { user: 6, global: 30, concurrentUser: 1, concurrentGlobal: 4 },
-  polling: { user: 120, global: 1200, concurrentUser: 4, concurrentGlobal: 16 },
-  playback: { user: 12, global: 60, concurrentUser: 1, concurrentGlobal: 2 },
-  write: { user: 30, global: 120, concurrentUser: 2, concurrentGlobal: 8 },
-  stop: { user: 30, global: 120, concurrentUser: 2, concurrentGlobal: 8 },
-  hls: { user: 360, global: 1800, concurrentUser: 8, concurrentGlobal: 16 },
 } as const;
 type Operation = keyof typeof TORRENT_LIMITS;
 const LIMIT = 'torrent:limit';
@@ -77,7 +72,7 @@ export class TorrentBudgets {
   }
 }
 
-// Runs before cookie lookup, including for media GET and malformed requests.
+// Runs before cookie lookup, including for malformed requests.
 @Injectable()
 export class TorrentOriginGuard implements CanActivate {
   constructor(
@@ -140,7 +135,7 @@ export class TorrentRateGuard implements CanActivate {
   }
 }
 
-// Outer interceptor acquires before multipart buffering and holds until work actually settles.
+// Keep the slot until the search or resolve operation settles.
 @Injectable()
 export class TorrentAdmissionInterceptor implements NestInterceptor {
   constructor(

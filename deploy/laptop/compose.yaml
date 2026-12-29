@@ -117,7 +117,6 @@ services:
         ARG VITE_COMPANION_DOWNLOAD_BASE_URL
         ARG VITE_COMPANION_DOWNLOAD_VERSION
         ARG VITE_YANDEX_METRIKA_ID
-        ENV VITE_SERVER_TORRENT_ENABLED=false
         ENV VITE_COMPANION_SHORT_INSTALL=true
         RUN bun run build
         RUN bun scripts/companion-redirects.ts > /tmp/companion-downloads.caddy

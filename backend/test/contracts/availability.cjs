@@ -70,12 +70,11 @@ async function main() {
   const proxy = await stream?.proxy();
   const capture = stream?.record ?? record;
   try {
-    for (const mode of ['home', 'public']) {
-      const nest = await run(mode, mode + '_1', () => capture(mode + '-nest'));
-      const rust = await run(mode, mode + '_2', () => capture(mode + '-rust'), true);
-      assert.deepEqual(rust, nest);
-      console.log(mode, rust.length, stream ? 'SSE' : '', 'availability responses match');
-    }
+    const mode = 'public';
+    const nest = await run(mode, mode + '_1', () => capture(mode + '-nest'));
+    const rust = await run(mode, mode + '_2', () => capture(mode + '-rust'), true);
+    assert.deepEqual(rust, nest);
+    console.log(mode, rust.length, stream ? 'SSE' : '', 'availability responses match');
   } finally {
     proxy?.kill();
     server.close();

@@ -6,7 +6,6 @@ const { render, cleanup, screen } = await import('@testing-library/react');
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { MemoryRouter } = await import('react-router');
 const { AuthContext } = await import('../src/entities/auth/model/authContext');
-mock.module('@/shared/config/serverTorrent', () => ({ SERVER_TORRENT_ENABLED: false }));
 mock.module('@yaneart/yaneplayer', () => ({}));
 const noop = () => {};
 mock.module('@/features/favorite', () => ({
@@ -26,7 +25,6 @@ mock.module('@/widgets/media-info', () => ({
   MediaFacts: () => null,
   MediaDescriptionPanel: () => null,
 }));
-const launch = mock(() => null);
 const episodeModel = await import('../src/features/torrent-launch/model/torrentEpisodes');
 const { useLocalTorrent } = await import('../src/features/torrent-launch/model/useLocalTorrent');
 mock.module('@/features/torrent-launch', () => ({
@@ -35,7 +33,6 @@ mock.module('@/features/torrent-launch', () => ({
   ...episodeModel,
   TorrentPreparation: () => null,
   TorrentResumePrompt: () => null,
-  TorrentLaunch: launch,
 }));
 const { PlaybackSessionProvider } =
   await import('../src/features/playback-session/model/PlaybackSessionProvider');
@@ -138,18 +135,16 @@ afterEach(() => {
   client?.clear();
   localStorage.clear();
   requests = [];
-  launch.mockClear();
   globalThis.fetch = originalFetch;
 });
 afterAll(() => GlobalRegistrator.unregister());
 
-test('Public migrates the Home session to a local resume hint without mounting launch or polling its server session', async () => {
+test('migrates legacy progress to a local resume hint without polling obsolete sessions', async () => {
   mount(true);
   await act(async () => {});
   expect(screen.queryByRole('button', { name: 'Торрент', exact: true })).toBeNull();
   expect(screen.queryByRole('tab', { name: 'Торренты' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Смотреть вместе' })).toBeDefined();
-  expect(launch).not.toHaveBeenCalled();
   expect(requests.some((url) => /torrent-sessions|torrent-candidates/.test(url))).toBe(false);
   expect(document.querySelector('yane-player')).toBeNull();
   expect(playback.session).toMatchObject({
@@ -160,7 +155,7 @@ test('Public migrates the Home session to a local resume hint without mounting l
   expect(playback.continueWatchingEntries[0]?.positionSeconds).toBe(42);
 });
 
-test('Public restores descriptive progress, rejects a raw server start and allows ordinary direct playback', async () => {
+test('restores descriptive progress, rejects a raw server start and allows ordinary direct playback', async () => {
   mount();
   await act(async () => playback.restoreSession(mediaRef, old.mediaSnapshot));
   expect(playback.session).toMatchObject({

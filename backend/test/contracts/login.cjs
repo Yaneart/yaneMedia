@@ -5,7 +5,7 @@ const { hashToken, isToken } = require('../../src/auth/token');
 const web = require('/web.cjs');
 const http = global.fetch;
 
-module.exports = async function ({ rows, pilot, proxy, base, mode, fields, fourth, trace }) {
+module.exports = async function ({ rows, pilot, proxy, base, production, fields, fourth, trace }) {
   const rollback = proxy.replace(':18180', ':18181');
   const direct = pilot ? base.replace(':3100', ':3200') : base;
   const agents = [6, 7, 8, 9].map((n) => new Agent({ localAddress: '127.0.0.' + n }));
@@ -45,18 +45,13 @@ module.exports = async function ({ rows, pilot, proxy, base, mode, fields, fourt
         const expires = Date.parse(attrs.find((a) => a.startsWith('Expires=')).slice(8));
         assert.deepEqual(
           attrs.filter((a) => !a.startsWith('Expires=')).sort(),
-          [
-            'Path=/',
-            'HttpOnly',
-            'SameSite=Lax',
-            ...(rust && mode === 'public' ? ['Secure'] : []),
-          ].sort(),
+          ['Path=/', 'HttpOnly', 'SameSite=Lax', ...(rust && production ? ['Secure'] : [])].sort(),
         );
         const [session] = await rows('select * from sessions where token_hash=$1', [
           hashToken(token),
         ]);
         assert(Math.abs(session.expires_at - expires) < 1000);
-        assert(Math.abs(expires - Date.now() - (mode === 'public' ? 7 : 30) * 86400000) < 5000);
+        assert(Math.abs(expires - Date.now() - (production ? 7 : 30) * 86400000) < 5000);
         const [u] = await rows('select * from users where id=$1', [session.user_id]);
         assert.equal(u.email, payload.email.trim().toLowerCase());
         assert.deepEqual(json, {

@@ -7,14 +7,14 @@ const web = require('/web.cjs');
 const { hashToken } = require('../../src/auth/token');
 const http = global.fetch;
 
-function receiver(letters, mode) {
+function receiver(letters, production) {
   const options = { key: readFileSync('/smtp/key.pem'), cert: readFileSync('/smtp/cert.pem') };
   function secure(socket) {
     const reply = (line) => socket.write(line + '\r\n');
     let data,
       to,
       auth = false;
-    if (mode === 'home') reply('220 localhost ESMTP');
+    if (!production) reply('220 localhost ESMTP');
     require('node:readline')
       .createInterface({ input: socket, crlfDelay: Infinity })
       .on('line', (line) => {
@@ -54,7 +54,7 @@ function receiver(letters, mode) {
         else reply('500 rejected');
       });
   }
-  if (mode === 'home') return tls.createServer(options, secure).listen(465, '127.0.0.1');
+  if (!production) return tls.createServer(options, secure).listen(465, '127.0.0.1');
   return require('node:net')
     .createServer((socket) => {
       socket.write('220 localhost ESMTP\r\n');
@@ -79,10 +79,10 @@ function receiver(letters, mode) {
     .listen(1587, '127.0.0.1');
 }
 
-exports.history = async function ({ db, pilot, missing, base, proxy, origin, mode }) {
+exports.history = async function ({ db, pilot, missing, base, proxy, origin, production }) {
   const letters = [],
     trace = [];
-  const smtp = receiver(letters, mode);
+  const smtp = receiver(letters, production);
   await once(smtp, 'listening');
   const agents = [1, 2, 3, 4, 5].map((n) => new Agent({ localAddress: '127.0.0.' + n }));
   const email = 'case@example.org',
@@ -324,13 +324,13 @@ exports.history = async function ({ db, pilot, missing, base, proxy, origin, mod
     }
     await post('login', fields, 403, 0, false, false);
     global.fetch = http;
-    await require('./login.cjs')({ rows, pilot, proxy, base, mode, fields, fourth, trace });
+    await require('./login.cjs')({ rows, pilot, proxy, base, production, fields, fourth, trace });
     await require('./telegram.cjs')({
       rows,
       pilot,
       proxy,
       base,
-      mode,
+      production,
       trace,
       origin,
       letters,

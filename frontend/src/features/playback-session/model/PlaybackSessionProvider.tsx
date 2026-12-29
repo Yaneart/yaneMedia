@@ -12,7 +12,6 @@ import {
   isTorrentPlaybackSourceRef,
   registerTorrentPlayerStop,
   resetTorrentClientScope,
-  stopTorrentSession,
 } from '@/entities/torrent-session';
 import {
   isLocalPlaybackSourceRef,
@@ -22,7 +21,6 @@ import {
   type PlaybackSession,
 } from '@/entities/playback';
 import { ApiClientError } from '@/shared/api';
-import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 
 import {
   deleteAccountContinueWatching,
@@ -486,10 +484,6 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
         if (current && isLocalPlaybackSourceRef(current.sourceRef)) {
           storeSession({ ...current, state: 'paused' });
         }
-        if (sessionRef.current && isTorrentPlaybackSourceRef(sessionRef.current.sourceRef)) {
-          removePlaybackSession();
-          storeSession(null);
-        }
       }),
     [storeSession],
   );
@@ -631,7 +625,7 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
   const startSession = useCallback(
     (input: StartPlaybackSessionInput) => {
       if (resolvedOwnerId === undefined) return;
-      if (!SERVER_TORRENT_ENABLED && isTorrentPlaybackSourceRef(input.sourceRef)) return;
+      if (isTorrentPlaybackSourceRef(input.sourceRef)) return;
       const previous = sessionRef.current;
       if (
         previous &&
@@ -639,15 +633,6 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
         previous.sourceRef !== input.sourceRef
       )
         resetTorrentClientScope();
-      if (
-        previous &&
-        previous.sourceRef !== input.sourceRef &&
-        isTorrentPlaybackSourceRef(previous.sourceRef)
-      )
-        void stopTorrentSession(
-          previous.sourceRef.slice('torrent:'.length),
-          new AbortController().signal,
-        ).catch(() => undefined);
 
       const durationSeconds = normalizeDuration(input.durationSeconds ?? null);
       const nextSession: PlaybackSession = {
@@ -664,9 +649,7 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
       };
 
       storeSession(nextSession, resolvedOwnerId);
-      // Torrent admission/ready is not decoded viewing progress. The renderer
-      // records the first confirmed metadata/position event after attachment.
-      if (!isTorrentPlaybackSourceRef(input.sourceRef)) recordSession(nextSession, true);
+      recordSession(nextSession, true);
     },
     [recordSession, resolvedOwnerId, storeSession],
   );
@@ -677,7 +660,7 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
 
       const entry = continueWatchingEntries.find((candidate) => candidate.mediaRef === mediaRef);
       if (!entry) return;
-      if (!SERVER_TORRENT_ENABLED && isTorrentPlaybackSourceRef(entry.sourceRef)) return;
+      if (isTorrentPlaybackSourceRef(entry.sourceRef)) return;
 
       const previous = sessionRef.current;
       if (
@@ -686,15 +669,6 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
         previous.sourceRef !== entry.sourceRef
       )
         resetTorrentClientScope();
-      if (
-        previous &&
-        previous.sourceRef !== entry.sourceRef &&
-        isTorrentPlaybackSourceRef(previous.sourceRef)
-      )
-        void stopTorrentSession(
-          previous.sourceRef.slice('torrent:'.length),
-          new AbortController().signal,
-        ).catch(() => undefined);
 
       const nextSession: PlaybackSession = {
         ...entry,
@@ -723,11 +697,6 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
         const current = sessionRef.current;
         storeSession(null);
         if (isLocalPlaybackSourceRef(current.sourceRef)) resetTorrentClientScope();
-        if (isTorrentPlaybackSourceRef(current.sourceRef))
-          void stopTorrentSession(
-            current.sourceRef.slice('torrent:'.length),
-            new AbortController().signal,
-          ).catch(() => undefined);
       }
     },
     [setGuestEntries, canManageContinueWatching, removeAccountProgress, storageMode, storeSession],
@@ -853,11 +822,6 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
       if (current && !isPlaybackCompleted(current)) recordSession(current, true);
       storeSession(null);
       if (current && isLocalPlaybackSourceRef(current.sourceRef)) resetTorrentClientScope();
-      if (current && isTorrentPlaybackSourceRef(current.sourceRef))
-        void stopTorrentSession(
-          current.sourceRef.slice('torrent:'.length),
-          new AbortController().signal,
-        ).catch(() => undefined);
     },
     [recordSession, storeSession],
   );

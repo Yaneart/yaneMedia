@@ -37,7 +37,6 @@ async function run(mode, name, capture, rust = false, reuseMedia = false, restar
         DATABASE_URL: url + name,
         PORT: '3100',
         FRONTEND_ORIGIN: origin,
-        TORRENT_STREAMING_ENABLED: 'false',
         MEDIA_ASSETS_ROOT: media,
         PROFILE_ASSETS_ROOT: '/fixture/profile',
         PLAYBACK_AD_VIDEOS_ROOT: '/fixture/ads',
@@ -53,7 +52,7 @@ async function run(mode, name, capture, rust = false, reuseMedia = false, restar
         signal: AbortSignal.timeout(1000),
       }).catch(() => null);
       if (response) {
-        assert.equal(response.status, rust ? 200 : mode === 'home' ? 404 : 401);
+        assert.equal(response.status, rust ? 200 : 401);
         await response.arrayBuffer();
         const trace = await connected(name, (db) => capture(db, child));
         fs.writeFileSync('/output/' + name + '.json', JSON.stringify(trace, null, 2));
@@ -89,27 +88,26 @@ async function main() {
   assert.equal(report.numPassedTests, report.numTotalTests);
   const assets = await connected('fixture', seed);
   let baseline;
-  for (const mode of ['home', 'public']) {
-    for (const n of [1, 2]) {
-      const name = mode + '_' + n;
-      const trace = await run(mode, name, async (db) => {
-        const result = await record(db, assets);
-        if (name === 'public_2') await negatives(result);
-        return result;
-      });
-      // Keep execution order in the artifact. Only parallel reads can interleave.
-      for (const { path, sql } of trace.requests) {
-        if (path === 'home') sql.sort();
-        if (path.startsWith('catalog?')) sql.splice(0, 3, ...sql.slice(0, 3).sort());
-      }
-      console.log(name, trace.requests.length, 'requests');
-      baseline ??= trace;
-      compare(trace, baseline);
+  const mode = 'public';
+  for (const n of [1, 2]) {
+    const name = mode + '_' + n;
+    const trace = await run(mode, name, async (db) => {
+      const result = await record(db, assets);
+      if (name === 'public_2') await negatives(result);
+      return result;
+    });
+    // Keep execution order in the artifact. Only parallel reads can interleave.
+    for (const { path, sql } of trace.requests) {
+      if (path === 'home') sql.sort();
+      if (path.startsWith('catalog?')) sql.splice(0, 3, ...sql.slice(0, 3).sort());
     }
+    console.log(name, trace.requests.length, 'requests');
+    baseline ??= trace;
+    compare(trace, baseline);
   }
   const digest = hash(JSON.stringify(baseline));
   console.log('4 mutations detected. SHA256', digest);
-  assert.equal(digest, '97e340e706c0ed50ab631cfd5a3dc7467a3cee53394c114e8b61d5dd827fab4e');
+  assert.equal(digest, '3af743e7031b705aa1236952fc274fee26faa6f55559263ecfdf8302eb2e8dff');
 }
 async function registry(db) {
   return {

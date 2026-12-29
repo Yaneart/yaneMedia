@@ -216,98 +216,97 @@ async function main() {
   server.listen(process.env.MEDIA_EGRESS_SOCKET);
   await once(server, 'listening');
   try {
-    for (const mode of ['home', 'public']) {
-      fs.writeFileSync('/fixture/calls', '');
-      process.env.SEO_TEMPLATE_URL = 'http://127.0.0.1:3111/index.html';
-      process.env.MEDIA_EGRESS_SOCKET = '/fixture/providers.sock';
-      const nest = await run(mode, mode + '_1', record);
-      const rust = await run(mode, mode + '_2', record, true);
-      for (const [i, row] of nest.rows.entries()) assert.deepEqual(rust.rows[i], row);
-      assert.deepEqual(rust.files, nest.files);
-      delete process.env.SEO_TEMPLATE_URL;
-      await run(
-        mode,
-        mode + '_disk',
-        async () => {
-          fs.writeFileSync('/fixture/calls', '');
-          for (const p of ['/', '/sitemap.xml', '/robots.txt', '/media/north']) {
-            for (const method of ['GET', 'HEAD'])
-              assert.equal((await request(p, method)).status, 404);
+    const mode = 'public';
+    fs.writeFileSync('/fixture/calls', '');
+    process.env.SEO_TEMPLATE_URL = 'http://127.0.0.1:3111/index.html';
+    process.env.MEDIA_EGRESS_SOCKET = '/fixture/providers.sock';
+    const nest = await run(mode, mode + '_1', record);
+    const rust = await run(mode, mode + '_2', record, true);
+    for (const [i, row] of nest.rows.entries()) assert.deepEqual(rust.rows[i], row);
+    assert.deepEqual(rust.files, nest.files);
+    delete process.env.SEO_TEMPLATE_URL;
+    await run(
+      mode,
+      mode + '_disk',
+      async () => {
+        fs.writeFileSync('/fixture/calls', '');
+        for (const p of ['/', '/sitemap.xml', '/robots.txt', '/media/north']) {
+          for (const method of ['GET', 'HEAD'])
+            assert.equal((await request(p, method)).status, 404);
+        }
+        assert.equal(
+          (await request(image('north'))).body,
+          nest.rows.find((r) => r.path === image('north')).body,
+        );
+        assert.deepEqual(calls(), []);
+        async function wait(test) {
+          for (let i = 0; i < 300; i++) {
+            if (test()) return;
+            await sleep(10);
           }
-          assert.equal(
-            (await request(image('north'))).body,
-            nest.rows.find((r) => r.path === image('north')).body,
-          );
-          assert.deepEqual(calls(), []);
-          async function wait(test) {
-            for (let i = 0; i < 300; i++) {
-              if (test()) return;
-              await sleep(10);
-            }
-            assert.fail('held requests: ' + [...held.keys()]);
-          }
-          const first = new AbortController();
-          const client = fetch(base + image('hold'), { signal: first.signal });
-          await wait(() => held.size === 1);
-          const others = [
-            request(image('hold')),
-            request(image('hold', 'poster', 96)),
-            request(image('hold', 'poster', 96)),
-          ];
-          await sleep(100);
-          first.abort();
-          await assert.rejects(client, { name: 'AbortError' });
-          await sleep(50);
-          assert.equal(calls().length, 1);
-          const res = held.values().next().value;
-          res.setHeader('Content-Type', 'image/png');
-          res.end(
-            fs.readFileSync(
-              '/fixture/originals/posters/' + fs.readdirSync('/fixture/originals/posters')[0],
-            ),
-          );
-          const responses = await Promise.all(others);
-          assert.ok(responses.every((r) => r.status === 200));
-          assert.deepEqual(responses[1], responses[2]);
-          await wait(() => !held.size);
-          const active = new AbortController();
-          const queued = new AbortController();
-          const start = (i, controller) =>
-            fetch(base + image('hold' + i), { signal: controller.signal });
-          const pending = Array.from({ length: 6 }, (_, i) => start(i, active));
-          await wait(() => held.size === 6);
-          for (let i = 6; i < 55; i++) pending.push(start(i, queued));
-          const done = Promise.allSettled(pending);
-          const full = await Promise.race([...pending, sleep(4000, null, { ref: false })]);
-          assert.equal(full?.status, 503);
-          assert.match(await full.text(), /queue full/);
-          await wait(() => held.size === 6);
-          queued.abort();
-          await sleep(100);
-          active.abort();
-          await done;
-          await wait(() => !held.size);
-          assert.equal(calls().length, 7);
-          assert.equal((await request(image('recovered'))).status, 200);
-          return calls();
-        },
-        true,
-        true,
-      );
-      delete process.env.MEDIA_EGRESS_SOCKET;
-      await run(
-        mode,
-        mode + '_disabled',
-        async () => {
-          const result = await request(image('north'));
-          assert.equal(result.status, 404);
-          return result;
-        },
-        true,
-        true,
-      );
-      console.log(mode, nest.rows.length, 'SEO and artwork responses match');
-    }
+          assert.fail('held requests: ' + [...held.keys()]);
+        }
+        const first = new AbortController();
+        const client = fetch(base + image('hold'), { signal: first.signal });
+        await wait(() => held.size === 1);
+        const others = [
+          request(image('hold')),
+          request(image('hold', 'poster', 96)),
+          request(image('hold', 'poster', 96)),
+        ];
+        await sleep(100);
+        first.abort();
+        await assert.rejects(client, { name: 'AbortError' });
+        await sleep(50);
+        assert.equal(calls().length, 1);
+        const res = held.values().next().value;
+        res.setHeader('Content-Type', 'image/png');
+        res.end(
+          fs.readFileSync(
+            '/fixture/originals/posters/' + fs.readdirSync('/fixture/originals/posters')[0],
+          ),
+        );
+        const responses = await Promise.all(others);
+        assert.ok(responses.every((r) => r.status === 200));
+        assert.deepEqual(responses[1], responses[2]);
+        await wait(() => !held.size);
+        const active = new AbortController();
+        const queued = new AbortController();
+        const start = (i, controller) =>
+          fetch(base + image('hold' + i), { signal: controller.signal });
+        const pending = Array.from({ length: 6 }, (_, i) => start(i, active));
+        await wait(() => held.size === 6);
+        for (let i = 6; i < 55; i++) pending.push(start(i, queued));
+        const done = Promise.allSettled(pending);
+        const full = await Promise.race([...pending, sleep(4000, null, { ref: false })]);
+        assert.equal(full?.status, 503);
+        assert.match(await full.text(), /queue full/);
+        await wait(() => held.size === 6);
+        queued.abort();
+        await sleep(100);
+        active.abort();
+        await done;
+        await wait(() => !held.size);
+        assert.equal(calls().length, 7);
+        assert.equal((await request(image('recovered'))).status, 200);
+        return calls();
+      },
+      true,
+      true,
+    );
+    delete process.env.MEDIA_EGRESS_SOCKET;
+    await run(
+      mode,
+      mode + '_disabled',
+      async () => {
+        const result = await request(image('north'));
+        assert.equal(result.status, 404);
+        return result;
+      },
+      true,
+      true,
+    );
+    console.log(mode, nest.rows.length, 'SEO and artwork responses match');
   } finally {
     template.close();
     server.close();

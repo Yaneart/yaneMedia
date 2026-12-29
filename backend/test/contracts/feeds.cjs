@@ -204,44 +204,43 @@ async function main() {
   server.listen(process.env.MEDIA_EGRESS_SOCKET);
   await once(server, 'listening');
   try {
-    for (const mode of ['home', 'public']) {
-      clock(start);
-      const nest = await run(mode, mode + '_1', record);
-      const rust = await run(mode, mode + '_2', record, true);
-      const get = (p) => rust.requests.find((r) => r.path === p);
-      const slugs = (p) => get(p).result.data.items.map((v) => v.slug);
-      assert.equal(get('kids/details/south').status, 404);
-      assert.equal(get('kids/details/north').status, 200);
-      assert.equal(get('kids/search?query=Mixed').result.data[0].slug, 'east');
-      assert.equal(get('show11/recommendations').result.data[0].slug, 'show12');
-      const second = rust.requests.filter((r) => r.path === 'releases?type=series&page=2');
-      assert.equal(second[0].result.data.partial, false);
-      assert.equal(get('releases?type=series&page=3').result.data.partial, true);
-      assert.equal(second[0].etag, second[1].etag);
-      assert.deepEqual(slugs('releases?type=series&page=2').slice(0, 5), [
-        'show45',
-        'show46',
-        'show47',
-        'show48',
-        'show49',
-      ]);
-      assert.deepEqual(slugs(schedule).slice(0, 3), ['show20', 'show49', 'show48']);
-      assert.deepEqual(slugs(schedule + '&page=2'), ['show26', 'show25', 'show22']);
-      assert.deepEqual(slugs('releases?type=anime&period=schedule'), [
-        'show15',
-        'show11',
-        'show16',
-        'show13',
-      ]);
-      for (const [i, row] of nest.requests.entries()) assert.deepEqual(rust.requests[i], row);
-      assert.deepEqual(rust, nest);
-      console.log(mode, nest.requests.length, 'feed requests and registry match');
-    }
+    const mode = 'public';
+    clock(start);
+    const nest = await run(mode, mode + '_1', record);
+    const rust = await run(mode, mode + '_2', record, true);
+    const get = (p) => rust.requests.find((r) => r.path === p);
+    const slugs = (p) => get(p).result.data.items.map((v) => v.slug);
+    assert.equal(get('kids/details/south').status, 404);
+    assert.equal(get('kids/details/north').status, 200);
+    assert.equal(get('kids/search?query=Mixed').result.data[0].slug, 'east');
+    assert.equal(get('show11/recommendations').result.data[0].slug, 'show12');
+    const second = rust.requests.filter((r) => r.path === 'releases?type=series&page=2');
+    assert.equal(second[0].result.data.partial, false);
+    assert.equal(get('releases?type=series&page=3').result.data.partial, true);
+    assert.equal(second[0].etag, second[1].etag);
+    assert.deepEqual(slugs('releases?type=series&page=2').slice(0, 5), [
+      'show45',
+      'show46',
+      'show47',
+      'show48',
+      'show49',
+    ]);
+    assert.deepEqual(slugs(schedule).slice(0, 3), ['show20', 'show49', 'show48']);
+    assert.deepEqual(slugs(schedule + '&page=2'), ['show26', 'show25', 'show22']);
+    assert.deepEqual(slugs('releases?type=anime&period=schedule'), [
+      'show15',
+      'show11',
+      'show16',
+      'show13',
+    ]);
+    for (const [i, row] of nest.requests.entries()) assert.deepEqual(rust.requests[i], row);
+    assert.deepEqual(rust, nest);
+    console.log(mode, nest.requests.length, 'feed requests and registry match');
     process.env.YANEMEDIA_RELEASE_WARMUP = '1';
     fs.writeFileSync('/fixture/calls', '');
     fs.writeFileSync('/fixture/hold', '');
     await run(
-      'home',
+      'public',
       'interrupt',
       async (db, child) => {
         await waitFor(() => calls().length === 2);

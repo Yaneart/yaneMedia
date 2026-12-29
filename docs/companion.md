@@ -1,9 +1,8 @@
 # yaneCompanion: контракт сайта и локального помощника
 
-В режиме Public yaneCompanion готовит торрент-видео на устройстве зрителя и
+yaneCompanion готовит торрент-видео на устройстве зрителя и
 передаёт поток браузеру. Сайт ведёт каталог, аккаунты и историю. Подключение
-доступно гостям и требует локального подтверждения. Home использует серверный
-TorrServer по [своим правилам](./home-torrent.md).
+доступно гостям и требует локального подтверждения.
 
 Порядок выпуска и проверки установщиков описан в [инструкции выпуска](../../yaneCompanion/docs/release.md).
 
@@ -12,7 +11,7 @@ TorrServer по [своим правилам](./home-torrent.md).
 
 ## Подключение на сайте
 
-1. В Public выберите локальный торрент и откройте диалог yaneCompanion.
+1. На сайте выберите локальный торрент и откройте диалог yaneCompanion.
    Если приложение уже установлено, его можно открыть через `yanecompanion://open`.
    В противном случае выберите Windows, Debian/Ubuntu или Arch Linux. Предложенную
    по данным браузера платформу можно поменять вручную.
@@ -61,11 +60,9 @@ flowchart LR
   E <-->|BitTorrent| P[Участники раздачи]
 ```
 
-- **Public:** backend ищет metadata через API JacRed/Knaben и выдаёт выбранный locator.
+- **Сайт** ищет метаданные через API JacRed/Knaben и выдаёт выбранный locator.
   Pieces, HLS, FFmpeg, extraction, fonts и cache остаются на устройстве зрителя;
   backend не создаёт server playback session и не проксирует video bytes.
-- **Home:** прежний server adapter и его account/email policy сохраняются; режим
-  выбирается явно. Ошибка helper не включает server fallback.
 - **Гость:** после локального сопряжения может искать и смотреть; история/настройки
   остаются в guest storage. Аккаунт нужен для их синхронизации, не для local admission.
 - Сопряжение привязано к exact origin, browser profile и OS-пользователю, отдельно
@@ -326,11 +323,10 @@ ASS/SSA сохраняют оформление. PGS, VobSub и неизвест
 
 ## Discovery и граница locators
 
-Public discovery — backend, отдельно от Home admission. Реализованный `GET
-/api/v1/torrent-discovery/candidates` возвращает opaque candidates, `POST
-/api/v1/torrent-discovery/resolve` после выбора — один locator на 120 s. Это новый
-resolve, не нынешний `from-candidate`, создающий server session. Guest candidates
-привязаны к случайному browser context сайта, account candidates — к аккаунту;
+Backend возвращает список кандидатов через `GET /api/v1/torrent-discovery/candidates`.
+После выбора `POST /api/v1/torrent-discovery/resolve` выдаёт один locator на срок
+до 120 с. [Результаты поиска](./torrent-discovery.md) привязаны к случайному
+контексту браузера гостя или к аккаунту пользователя.
 CSRF/rate limits действуют для обоих. Cookies этого API не передаются helper.
 
 ```json
@@ -363,8 +359,7 @@ UPnP и отдача данных другим пирам. Проверяйте 
 
 Validated input живёт только с текущей session для повторной admission при engine
 recovery. Старого hash недостаточно: для холодного запуска нужна повторная передача
-metainfo. После crash helper нужна новая session/resolve/ручной ввод; старые Home DB
-sessions и refs не восстанавливаются локально.
+metainfo. После сбоя помощника нужно заново выбрать раздачу или ввести её вручную.
 
 ## Ошибки и ограничения ресурсов
 

@@ -31,8 +31,8 @@
 | `POST /friends/visibility` | Тело `{ visible: boolean }` управляет показом онлайна |
 | `POST /friends/watching` | Такое же тело управляет показом текущего просмотра |
 | `POST /friends/:userId/:action` | UUID другого пользователя и действие. Необязательный параметр запроса `notificationId` связывает ответ с уведомлением |
-| `GET /rooms/watchlist/:peer` | Только Public. Массив `mediaRef` для пары друзей, в пути UUID друга |
-| `POST /rooms/watchlist/:peer` | Только Public. Тело `{ action, mediaRef }`, в ответе обновлённый массив |
+| `GET /rooms/watchlist/:peer` | Массив `mediaRef` для пары друзей, в пути UUID друга |
+| `POST /rooms/watchlist/:peer` | Тело `{ action, mediaRef }`, в ответе обновлённый массив |
 
 Заявка `request` видна отправителю как `outgoing`, получателю как `incoming`.
 Отправитель может её отменить (`cancel`), получатель принять (`accept`) или

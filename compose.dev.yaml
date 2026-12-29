@@ -25,7 +25,6 @@ services:
       PORT: "3000"
       DATABASE_URL: postgresql://dev:dev@postgres:5432/yanemedia_dev
       FRONTEND_ORIGIN: http://localhost:5173
-      TORRENT_STREAMING_ENABLED: "false"
       MEDIA_ASSETS_ROOT: /storage/media-assets
       PROFILE_ASSETS_ROOT: /storage/profile-assets
       PLAYBACK_AD_VIDEOS_ROOT: /storage/playback-ad-videos
@@ -46,7 +45,7 @@ services:
       - |
         npm run db:migrate
         node dev-catalog.mjs
-        exec ./node_modules/.bin/nest start --watch --entryFile main.public --path tsconfig.public.json
+        exec ./node_modules/.bin/nest start --watch
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health').then(r=>process.exit(r.ok?0:1))"]
       interval: 5s
@@ -61,7 +60,6 @@ services:
     init: true
     environment:
       VITE_API_BASE_URL: http://localhost:3000/api/v1
-      VITE_SERVER_TORRENT_ENABLED: "false"
     volumes:
       - ./frontend/src:/frontend/src:ro
       - ./frontend/public:/frontend/public:ro

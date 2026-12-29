@@ -277,12 +277,11 @@ async function main() {
   await once(server, 'listening');
   try {
     if (switching) return await require('./media-switch.cjs')({ cli, cleanup, snapshot });
-    for (const mode of ['home', 'public']) {
-      const nest = await scenario(mode, true);
-      const rust = await scenario(mode, false);
-      assert.deepEqual(rust, nest);
-      console.log(mode, 'sync, rebuild, resume, lock, rollback, cache, aliases and WebP OK');
-    }
+    const mode = 'public';
+    const nest = await scenario(mode, true);
+    const rust = await scenario(mode, false);
+    assert.deepEqual(rust, nest);
+    console.log(mode, 'sync, rebuild, resume, lock, rollback, cache, aliases and WebP OK');
   } finally {
     server.close();
   }
@@ -299,7 +298,6 @@ function cli(name) {
       MEDIA_ASSETS_ROOT: '/fixture/media',
       LD_LIBRARY_PATH: '/backend/node_modules/@img/sharp-libvips-linux-x64/lib',
       FRONTEND_ORIGIN: 'http://localhost:5173',
-      TORRENT_STREAMING_ENABLED: 'false',
     };
     const executable = rust
       ? [clean ? '/catalog-cleanup' : '/catalog-sync']

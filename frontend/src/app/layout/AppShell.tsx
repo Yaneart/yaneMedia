@@ -1,4 +1,3 @@
-import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import { RoomLink } from '@/features/rooms/RoomInvites';
 import { useRooms } from '@/features/rooms/useRooms';
 import { Outlet, useLocation, useNavigate } from 'react-router';
@@ -116,7 +115,7 @@ export function AppShell() {
     expanded: notificationsOpen,
     onClick: () => {
       setNotificationsAccount(accountKey);
-      if (!SERVER_TORRENT_ENABLED && rooms.isStale) void rooms.refetch();
+      if (rooms.isStale) void rooms.refetch();
       void replies.inbox.refetch();
       if (friends.isStale) void friends.refetch();
       if (inbox.isStale) void inbox.refetch();
@@ -159,7 +158,7 @@ export function AppShell() {
 
   return (
     <div className="relative isolate flex h-dvh overflow-hidden bg-background wide:wide-screen-scale">
-      {!SERVER_TORRENT_ENABLED && <RoomLink authenticated={!!accountKey} />}
+      {<RoomLink authenticated={!!accountKey} />}
       {accountKey && (
         <NotificationToasts
           key={'toasts-' + accountKey}

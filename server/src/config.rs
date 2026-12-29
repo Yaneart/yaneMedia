@@ -2,12 +2,6 @@ use axum::http::HeaderValue;
 use std::{env, path::PathBuf};
 use url::Url;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Mode {
-    Home,
-    Public,
-}
-
 pub struct SessionConfig {
     pub days: u16,
     pub secure: bool,
@@ -23,22 +17,7 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn load(mode: Mode) -> Result<Self, &'static str> {
-        match env::var("TORRENT_STREAMING_ENABLED") {
-            Err(env::VarError::NotPresent) => {}
-            Ok(value) if value == "false" => {}
-            Ok(value) if value == "true" && mode == Mode::Home => {}
-            _ => return Err("invalid TORRENT_STREAMING_ENABLED for this build"),
-        }
-        if mode == Mode::Public
-            && env::vars_os().any(|(key, _)| {
-                key.as_encoded_bytes().starts_with(b"TORRSERVER_")
-                    || key == "TORRENT_IDEMPOTENCY_SECRET_FILE"
-            })
-        {
-            return Err("Public cannot use server torrent settings");
-        }
-
+    pub fn load() -> Result<Self, &'static str> {
         let port = env::var("PORT")
             .ok()
             .and_then(|s| s.parse::<u16>().ok())

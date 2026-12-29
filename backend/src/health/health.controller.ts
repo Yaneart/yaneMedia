@@ -1,47 +1,22 @@
-import {
-  Controller,
-  Get,
-  Header,
-  Inject,
-  Optional,
-  ServiceUnavailableException,
-} from '@nestjs/common';
-import {
-  TORRENT_READINESS,
-  type TorrentReadiness,
-  type TorrentReadinessProbe,
-} from './torrent-readiness';
+import { Controller, Get, Header } from '@nestjs/common';
 
 @Controller('health')
 export class HealthController {
-  constructor(
-    @Optional() @Inject(TORRENT_READINESS) private readonly torrent?: TorrentReadinessProbe,
-  ) {}
-
   @Get()
-  check(): { status: 'ok' } {
+  check() {
     return { status: 'ok' };
   }
 
   @Get('ready')
   @Header('Cache-Control', 'no-store')
-  async ready() {
-    return { status: 'ready', features: { torrent: await this.torrentReadiness() } };
+  ready() {
+    return { status: 'ready', features: { torrent: this.torrentReady() } };
   }
 
+  // Existing clients use this response to identify local-only playback.
   @Get('ready/torrent')
   @Header('Cache-Control', 'no-store')
-  async torrentReady(): Promise<TorrentReadiness> {
-    const result = await this.torrentReadiness();
-    if (result.status === 'degraded')
-      throw new ServiceUnavailableException({
-        code: 'TORRENT_UNAVAILABLE',
-        message: 'Torrent playback is unavailable',
-      });
-    return result;
-  }
-
-  private torrentReadiness(): Promise<TorrentReadiness> {
-    return this.torrent?.check() ?? Promise.resolve({ status: 'disabled' });
+  torrentReady() {
+    return { status: 'disabled' };
   }
 }

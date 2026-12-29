@@ -235,41 +235,40 @@ async function main() {
   await prepare();
   const keys = await connected('fixture', seed);
   const rows = cases(keys);
-  for (const mode of ['home', 'public']) {
-    const nest = await run(mode, mode + '_1', async () => ({
-      errors: await errors(keys),
-      files: await matrix(rows),
-      patterned: await patterned(),
-    }));
-    const rust = await run(
-      mode,
-      mode + '_rust',
-      async (db, child) => {
-        assert.deepEqual(await errors(keys), nest.errors);
-        assert.deepEqual(await patterned(), nest.patterned);
-        assert.deepEqual(await matrix(rows, true), nest.files);
-        for (const { file } of rows) fs.unlinkSync(file);
-        const result = await matrix(rows);
-        await failures(rows, child);
-        return result;
-      },
-      true,
-      true,
-    );
-    rust.forEach((r, i) => assert.deepEqual(r, nest.files[i]));
-    const rollback = await run(
-      mode,
-      mode + '_2',
-      async (db) => {
-        await request('backdrop/' + 'a'.repeat(64) + '.png/hero-v1/1280');
-        await cleanup(db, rows);
-        return matrix(rows, true);
-      },
-      false,
-      true,
-    );
-    assert.deepEqual(rollback, nest.files);
-    console.log(mode, rows.length, 'variants matched cold and warm in both directions');
-  }
+  const mode = 'public';
+  const nest = await run(mode, mode + '_1', async () => ({
+    errors: await errors(keys),
+    files: await matrix(rows),
+    patterned: await patterned(),
+  }));
+  const rust = await run(
+    mode,
+    mode + '_rust',
+    async (db, child) => {
+      assert.deepEqual(await errors(keys), nest.errors);
+      assert.deepEqual(await patterned(), nest.patterned);
+      assert.deepEqual(await matrix(rows, true), nest.files);
+      for (const { file } of rows) fs.unlinkSync(file);
+      const result = await matrix(rows);
+      await failures(rows, child);
+      return result;
+    },
+    true,
+    true,
+  );
+  rust.forEach((r, i) => assert.deepEqual(r, nest.files[i]));
+  const rollback = await run(
+    mode,
+    mode + '_2',
+    async (db) => {
+      await request('backdrop/' + 'a'.repeat(64) + '.png/hero-v1/1280');
+      await cleanup(db, rows);
+      return matrix(rows, true);
+    },
+    false,
+    true,
+  );
+  assert.deepEqual(rollback, nest.files);
+  console.log(mode, rows.length, 'variants matched cold and warm in both directions');
 }
 main();

@@ -13,7 +13,7 @@ case "${1:-}" in
     ;;
   catalog)
     shift
-    dev_compose exec -T backend node dist-public/scripts/sync-editorial-catalog.js "$@"
+    dev_compose exec -T backend node dist/scripts/sync-editorial-catalog.js "$@"
     ;;
   logs) dev_compose logs --tail 100 -f ;;
   ps) dev_compose ps ;;

@@ -19,44 +19,34 @@
 ## Изолированная разработка
 
 Для [стенда Public DEV](LOCAL_SETUP.md#разработка-рядом-с-работающим-сервером)
-используйте только команды стенда. Обычные команды Home и Public ниже могут
+используйте только команды стенда. Обычные команды ниже могут
 затронуть работающий сервер. После запуска DEV проверьте план без загрузок
 и публикации командой `./scripts/dev.sh catalog --dry-run`. Для загрузки и
 публикации в БД разработки выполните `./scripts/dev.sh catalog`.
 
 ## Обычное обновление подборок
 
+Команды `docker compose` ниже предназначены для отдельной локальной установки.
+На ноутбуке с `yanemedia.online` используйте [обёртку](docs/deployment.md#ручная-пересборка-на-ноутбуке)
+вместо `docker compose` во всех командах, в том числе при полной пересборке.
+Для синхронизации уже установленной версии выполните
+`bash deploy/laptop/compose.sh exec -T backend npm run catalog:sync`.
+
 Измени manifest и увеличь его `version`:
 
 `backend/src/media/catalog/editorial-catalog.manifest.json`
 
-Выберите команды для текущего режима локальной установки. Убедитесь, что его
-зависимости уже запущены. Флаг `--no-deps` обновляет только backend.
-
-**Home**
+Убедитесь, что PostgreSQL уже запущен. Флаг `--no-deps` обновляет только backend.
 
 ```powershell
-docker compose -f compose.yaml up --build -d --no-deps backend
-docker compose -f compose.yaml exec -T backend npm run catalog:sync
-```
-
-**Public** (без профиля `home-torrent`)
-
-```powershell
-docker compose -f compose.yaml -f compose.public.yaml up --build -d --no-deps backend
-docker compose -f compose.yaml -f compose.public.yaml exec -T backend npm run catalog:sync
+docker compose up --build -d --no-deps backend
+docker compose exec -T backend npm run catalog:sync
 ```
 
 ## Полная пересборка каталога
 
 ```powershell
-# Home
-docker compose -f compose.yaml exec -T backend npm run catalog:rebuild
-```
-
-```powershell
-# Public
-docker compose -f compose.yaml -f compose.public.yaml exec -T backend npm run catalog:rebuild
+docker compose exec -T backend npm run catalog:rebuild
 ```
 
 Команда готовит новую ревизию и переключает каталог после загрузки всех изображений. Во время
@@ -65,7 +55,7 @@ docker compose -f compose.yaml -f compose.public.yaml exec -T backend npm run ca
 
 ## Rust на изолированном стенде
 
-Для Home и Public рабочие команды выше остаются у NestJS. Rust-команду
+Рабочие команды выше остаются у NestJS. Rust-команду
 проверяйте только с отдельной копией БД и хранилища. Для автоматического
 сравнения используйте [стенд B04-08](backend/test/contracts/README.md#публикация-каталога-b04-08).
 

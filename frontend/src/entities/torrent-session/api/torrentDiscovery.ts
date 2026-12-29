@@ -1,7 +1,4 @@
 import { ApiClientError, apiRequest } from '@/shared/api';
-import { mapTorrentSession } from './mapTorrentSession';
-import { stopTorrentSession, toTorrentRequestError } from './torrentSessionApi';
-import type { TorrentSession } from '../model/torrentSession';
 import { torrentAccountSignal } from '../model/torrentClientScope';
 
 export type TorrentCandidate = {
@@ -101,44 +98,12 @@ export async function getTorrentCandidates(
   if (season !== undefined) params.set('season', String(season));
   if (episode !== undefined) params.set('episode', String(episode));
   const combined = AbortSignal.any([signal, torrentAccountSignal()]);
-  try {
-    const value = await apiRequest<unknown>(`/torrent-discovery/candidates?${params}`, {
-      credentials: 'include',
-      signal: combined,
-    });
-    combined.throwIfAborted();
-    return mapCandidates(value, mediaRef);
-  } catch (error) {
-    throw toTorrentRequestError(error);
-  }
-}
-
-export async function createCandidateSession(
-  candidateRef: string,
-  idempotencyKey: string,
-  signal: AbortSignal,
-): Promise<TorrentSession> {
-  const combined = AbortSignal.any([signal, torrentAccountSignal()]);
-  try {
-    const value = await apiRequest<unknown>('/torrent-discovery/from-candidate', {
-      method: 'POST',
-      credentials: 'include',
-      signal: combined,
-      headers: {
-        'X-YaneMedia-CSRF': '1',
-        'Idempotency-Key': idempotencyKey,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ candidateRef }),
-    });
-    const session = mapTorrentSession(value);
-    if (combined.aborted)
-      void stopTorrentSession(session.id, new AbortController().signal).catch(() => undefined);
-    combined.throwIfAborted();
-    return session;
-  } catch (error) {
-    throw toTorrentRequestError(error);
-  }
+  const value = await apiRequest<unknown>(`/torrent-discovery/candidates?${params}`, {
+    credentials: 'include',
+    signal: combined,
+  });
+  combined.throwIfAborted();
+  return mapCandidates(value, mediaRef);
 }
 
 export async function resolveTorrentCandidate(

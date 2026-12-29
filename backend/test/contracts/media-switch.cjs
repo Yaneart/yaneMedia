@@ -120,73 +120,72 @@ module.exports = async ({ cli, cleanup, snapshot }) => {
   await connected('fixture', (db) => db.query('create extension pg_stat_statements'));
   const caddy = await proxy();
   try {
-    for (const mode of ['home', 'public']) {
-      const name = mode + '_1',
-        command = cli(name);
-      let current, oldUrl, oldBytes;
-      for (const owner of ['nest', 'rust', 'rollback']) {
-        const rust = owner === 'rust',
-          restart = owner !== 'nest';
-        fs.writeFileSync('/fixture/calls', '');
-        fs.writeFileSync('/fixture/requests', '');
-        await run(
-          mode,
-          name,
-          async (db, child) => {
-            const log = rust ? '/fixture/requests' : '/fixture/calls';
-            for (let i = 0; !fs.readFileSync(log, 'utf8').includes('/3/discover/tv'); i++) {
-              assert.ok(i < 200, 'release warmup ' + owner);
-              await sleep(20);
-            }
-            if (restart) assert.deepEqual(await snapshot(db), current);
-            else {
-              oldUrl = (await request('catalog?type=movie')).items[0].poster.url;
-              oldBytes = await request(oldUrl);
-            }
-            assert.deepEqual(await request(oldUrl), oldBytes);
-            assert.equal((await request('catalog/south')).title, 'South');
-            const { stdout } = await promisify(execFile)(process.execPath, ['/discovery.mjs'], {
-              env: { ...process.env, DISCOVERY_PROBE_BASE_URL: origin + '/api/v1' },
-            });
-            fs.writeFileSync('/output/' + mode + '-' + owner + '.discovery', stdout);
-            for (const path of [
-              'search?query=North&type=movie',
-              'kids/search?query=North',
-              'kids/details/north',
-              'summaries/resolve',
-              'north/recommendations',
-              'releases?type=series&period=schedule',
-              'north/availability',
-            ])
-              await request(path);
-            const image = 'url=' + encodeURIComponent('https://image.tmdb.org/t/p/w500/north.png');
-            for (const query of ['external?', 'poster?width=192&', 'backdrop?width=640&'])
-              await request('artwork/' + query + image);
-            assert.match((await request('/movies')).toString(), /<title>/);
-            await request('north/availability?seasonNumber=1', 400);
-            const metrics = await measure(db, child, mode + '-' + owner);
-            console.log(mode, owner, JSON.stringify(metrics));
-            const report = await command(rust, ...(restart ? ['--rebuild'] : []));
-            assert.equal(report.skipped, false);
-            await request('kids');
-            await cleanup(db, command, rust);
-            const after = await snapshot(db);
-            if (current) assert.deepEqual(after, current);
-            current = after;
-            assert.deepEqual(await request(oldUrl), oldBytes);
-            assert.equal((await request('catalog/legacy')).title, 'Север');
-            await interrupt(child, rust);
-            fs.writeFileSync(
-              '/output/' + mode + '-' + owner + '.json',
-              JSON.stringify({ metrics, current }, null, 2),
-            );
-            return metrics;
-          },
-          rust,
-          restart,
-          restart,
-        );
-      }
+    const mode = 'public';
+    const name = mode + '_1',
+      command = cli(name);
+    let current, oldUrl, oldBytes;
+    for (const owner of ['nest', 'rust', 'rollback']) {
+      const rust = owner === 'rust',
+        restart = owner !== 'nest';
+      fs.writeFileSync('/fixture/calls', '');
+      fs.writeFileSync('/fixture/requests', '');
+      await run(
+        mode,
+        name,
+        async (db, child) => {
+          const log = rust ? '/fixture/requests' : '/fixture/calls';
+          for (let i = 0; !fs.readFileSync(log, 'utf8').includes('/3/discover/tv'); i++) {
+            assert.ok(i < 200, 'release warmup ' + owner);
+            await sleep(20);
+          }
+          if (restart) assert.deepEqual(await snapshot(db), current);
+          else {
+            oldUrl = (await request('catalog?type=movie')).items[0].poster.url;
+            oldBytes = await request(oldUrl);
+          }
+          assert.deepEqual(await request(oldUrl), oldBytes);
+          assert.equal((await request('catalog/south')).title, 'South');
+          const { stdout } = await promisify(execFile)(process.execPath, ['/discovery.mjs'], {
+            env: { ...process.env, DISCOVERY_PROBE_BASE_URL: origin + '/api/v1' },
+          });
+          fs.writeFileSync('/output/' + mode + '-' + owner + '.discovery', stdout);
+          for (const path of [
+            'search?query=North&type=movie',
+            'kids/search?query=North',
+            'kids/details/north',
+            'summaries/resolve',
+            'north/recommendations',
+            'releases?type=series&period=schedule',
+            'north/availability',
+          ])
+            await request(path);
+          const image = 'url=' + encodeURIComponent('https://image.tmdb.org/t/p/w500/north.png');
+          for (const query of ['external?', 'poster?width=192&', 'backdrop?width=640&'])
+            await request('artwork/' + query + image);
+          assert.match((await request('/movies')).toString(), /<title>/);
+          await request('north/availability?seasonNumber=1', 400);
+          const metrics = await measure(db, child, mode + '-' + owner);
+          console.log(mode, owner, JSON.stringify(metrics));
+          const report = await command(rust, ...(restart ? ['--rebuild'] : []));
+          assert.equal(report.skipped, false);
+          await request('kids');
+          await cleanup(db, command, rust);
+          const after = await snapshot(db);
+          if (current) assert.deepEqual(after, current);
+          current = after;
+          assert.deepEqual(await request(oldUrl), oldBytes);
+          assert.equal((await request('catalog/legacy')).title, 'Север');
+          await interrupt(child, rust);
+          fs.writeFileSync(
+            '/output/' + mode + '-' + owner + '.json',
+            JSON.stringify({ metrics, current }, null, 2),
+          );
+          return metrics;
+        },
+        rust,
+        restart,
+        restart,
+      );
     }
   } finally {
     caddy.kill();

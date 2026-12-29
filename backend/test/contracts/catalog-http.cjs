@@ -216,25 +216,21 @@ async function main() {
  update media_catalog_items set poster_asset_id=null,year=null where title='West';
  `);
   });
-  for (const mode of ['home', 'public']) {
-    clock('2026-01-01T12:30:00Z');
-    const nest = await run(mode, mode + '_1', record);
-    clock('2026-01-01T12:30:00Z');
-    const rust = await run(mode, mode + '_2', record, true);
-    nest.requests.forEach((r, i) => assert.deepEqual(rust.requests[i], r));
-    assert.deepEqual(rust, nest);
-    console.log(mode, nest.requests.length, 'HTTP responses and registry match');
-    const capture = (rust) => (db) => {
-      clock('2026-01-02T12:00:00Z');
-      return require('./catalog-cache.cjs').cache(db, rust, clock);
-    };
-    const before = await run(mode, mode + '_cache_nest', capture(false));
-    const after = await run(mode, mode + '_cache_rust', capture(true), true);
-    assert.deepEqual(after, before);
-    console.log(
-      mode,
-      'cache limits, retry, failed and successful publication, race and TTL passed',
-    );
-  }
+  const mode = 'public';
+  clock('2026-01-01T12:30:00Z');
+  const nest = await run(mode, mode + '_1', record);
+  clock('2026-01-01T12:30:00Z');
+  const rust = await run(mode, mode + '_2', record, true);
+  nest.requests.forEach((r, i) => assert.deepEqual(rust.requests[i], r));
+  assert.deepEqual(rust, nest);
+  console.log(mode, nest.requests.length, 'HTTP responses and registry match');
+  const capture = (rust) => (db) => {
+    clock('2026-01-02T12:00:00Z');
+    return require('./catalog-cache.cjs').cache(db, rust, clock);
+  };
+  const before = await run(mode, mode + '_cache_nest', capture(false));
+  const after = await run(mode, mode + '_cache_rust', capture(true), true);
+  assert.deepEqual(after, before);
+  console.log(mode, 'cache limits, retry, failed and successful publication, race and TTL passed');
 }
 main();

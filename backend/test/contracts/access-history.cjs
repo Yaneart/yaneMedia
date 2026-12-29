@@ -8,7 +8,6 @@ module.exports = async function ({
   changeAddress,
   sessions,
   pilot,
-  mode,
   http,
   rows,
   child,
@@ -229,23 +228,20 @@ module.exports = async function ({
   await rows("update users set role='admin' where registered_with_telegram");
   assert.deepEqual((await tg(web.me)).user, { ...linked, canManagePlaybackAds: true });
 
-  // Public has the real room and voice listeners. Keep invitation codes out of the trace.
-  let room;
-  if (mode === 'public') {
-    const response = await http(base + '/rooms', {
-      method: 'POST',
-      headers: {
-        Origin: origin,
-        Cookie: cookie(devices.a),
-        'X-YaneMedia-CSRF': '1',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ control: 'owner', episode: null, mediaRef: 'tmdb:1' }),
-    });
-    assert.equal(response.status, 201);
-    room = (await response.json()).data.id;
-    assert(room);
-  }
+  // Keep invitation codes out of the trace.
+  const response = await http(base + '/rooms', {
+    method: 'POST',
+    headers: {
+      Origin: origin,
+      Cookie: cookie(devices.a),
+      'X-YaneMedia-CSRF': '1',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ control: 'owner', episode: null, mediaRef: 'tmdb:1' }),
+  });
+  assert.equal(response.status, 201);
+  const room = (await response.json()).data.id;
+  assert(room);
   const voice = [];
   async function socket(jar, join = false) {
     const ws = new WebSocket(base.replace('http:', 'ws:') + '/friends/live', {
@@ -254,7 +250,7 @@ module.exports = async function ({
     });
     await once(ws, 'open', { signal: AbortSignal.timeout(3000) });
     const closed = once(ws, 'close');
-    if (room && join) {
+    if (join) {
       ws.on('message', (bytes) => {
         const event = JSON.parse(bytes.toString());
         if (event.room === room) voice.push(event.type);
@@ -265,16 +261,6 @@ module.exports = async function ({
     }
     return { ws, closed };
   }
-  let version = 1;
-  async function stream() {
-    if (mode === 'home')
-      await rows(
-        `insert into torrent_sessions(session_id,owner_id,state,expires_at,idle_expires_at)
-      values('torrent_session_1234567890123456789012',$1,'ready',now()+interval '1 hour',now()+interval '1 hour')
-      on conflict(session_id) do update set state='ready',cleanup_after=null`,
-        [id],
-      );
-  }
   let disconnects = 0;
   async function revoked(sockets, remaining, logout = false) {
     // Logout is synchronous. Reset and ban rely on the next session check.
@@ -284,10 +270,8 @@ module.exports = async function ({
         await once(ws, 'close', { signal: AbortSignal.timeout(3000) });
       assert.equal((await closed)[0], 4001);
     }
-    if (room) {
-      assert.deepEqual(voice, ['ready', 'ended']);
-      last().voice = voice.splice(0);
-    }
+    assert.deepEqual(voice, ['ready', 'ended']);
+    last().voice = voice.splice(0);
     const signals = messages.filter((x) => x.hash);
     assert.equal(signals.length, 1);
     assert.equal(signals[0].hash, logoutHash);
@@ -299,15 +283,8 @@ module.exports = async function ({
     assert.equal(last().disconnects, disconnects);
     last().signals = signals.length;
     assert.equal((await rows('select from sessions where user_id=$1', [id])).length, remaining);
-    if (mode === 'home')
-      assert.deepEqual(
-        await rows('select state,version,cleanup_after is not null cleanup from torrent_sessions'),
-        [{ state: 'stopping', version: ++version, cleanup: true }],
-      );
   }
   // Fail at COMMIT, after the writes but before any logout signal can escape.
-  const [operation, table] =
-    mode === 'home' ? ['update', 'torrent_sessions'] : ['delete', 'sessions'];
   // nextval survives rollback, so an unrelated 500 cannot pass this check.
   await rows('create sequence revoke_failures');
   let failures = 0;
@@ -317,12 +294,12 @@ module.exports = async function ({
       raise exception 'fixture rollback';
     end $$`);
   async function rollback(device, action, sockets) {
-    await rows(`create constraint trigger fail_revoke after ${operation} on ${table}
+    await rows(`create constraint trigger fail_revoke after delete on sessions
       deferrable initially deferred for each row execute function fail_revoke()`);
     try {
       await call(device, 500, action);
     } finally {
-      await rows('drop trigger fail_revoke on ' + table);
+      await rows('drop trigger fail_revoke on sessions');
     }
     assert.deepEqual(await rows('select last_value::int from revoke_failures where is_called'), [
       { last_value: ++failures },
@@ -333,7 +310,7 @@ module.exports = async function ({
       await pong;
     }
     assert.equal(messages.filter((x) => x.disconnect).length, disconnects);
-    if (room) assert.deepEqual(voice, ['ready']);
+    assert.deepEqual(voice, ['ready']);
     for (const owner of ['a', 'b'])
       assert.equal((await call(owner, 200, web.me)).user.email, email);
   }
@@ -353,7 +330,6 @@ module.exports = async function ({
     two = await socket(devices.b);
   const oldCookie = devices.a[session];
   const logoutHash = hashToken(oldCookie);
-  await stream();
   if (sessions) {
     for (const options of [
       { noCsrf: true },
@@ -364,7 +340,7 @@ module.exports = async function ({
       assert.equal(one.ws.readyState, WebSocket.OPEN);
       assert.equal(two.ws.readyState, WebSocket.OPEN);
       assert(!messages.some((x) => x.disconnect));
-      if (room) assert.deepEqual(voice, ['ready']);
+      assert.deepEqual(voice, ['ready']);
     }
   }
   await rollback('a', web.logout, [one, two]);
@@ -392,7 +368,6 @@ module.exports = async function ({
   assert.deepEqual(await request(email), hidden);
   const resetToken = await letter(3, email, '/reset-password');
   const reset = () => web.resetPassword({ token: resetToken, password: next });
-  await stream();
   assert.deepEqual(await request(email), hidden);
   assert.equal(mails().length, 4);
   await rows("update password_reset_tokens set expires_at=now()-interval '1 second'");
@@ -434,7 +409,6 @@ module.exports = async function ({
   assert.equal((await rows('select from sessions where user_id=$1', [id])).length, 1);
   await call('b', 200, updated);
   const four = await socket(devices.a, true);
-  await stream();
   const five = await socket(devices.b);
   await rollback('tg', ban, [four, five]);
   await tg(ban, 204);

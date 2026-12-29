@@ -54,12 +54,12 @@ if [[ ${1:-} == --registration || ${1:-} == --sessions || ${1:-} == --media-swit
   if [[ $1 == --media-switch || $1 == --sync || $1 == --pages || $1 == --feeds ]]; then feature=contract-clock,contract-metadata; fi
   if [[ $1 == --stream || $1 == --availability || $1 == --metadata ]]; then feature=contract-metadata; fi
   build=(--bins --features "$feature")
-  if [[ $1 == --registration || $1 == --sessions ]]; then build=(--bin yanemedia-home --bin yanemedia-public); fi
+  if [[ $1 == --registration || $1 == --sessions ]]; then build=(--bin yanemedia-public); fi
   if [[ $scenario == --avatars ]]; then build+=(--bin avatar-cleanup); fi
   (cd .. && cargo build --locked -p yanemedia-server "${build[@]}")
   bins=$(cd .. && realpath "${CARGO_TARGET_DIR:-target}/debug")
   if [[ $scenario == --avatars ]]; then probe+=(--tmpfs /avatars:size=4m -v "$bins/avatar-cleanup:/avatar-cleanup:ro"); fi
-  probe+=(-v "$bins/yanemedia-home:/home-server:ro" -v "$bins/yanemedia-public:/public-server:ro")
+  probe+=(-v "$bins/yanemedia-public:/public-server:ro")
 fi
 
 if [[ ${1:-} == --registration || ${1:-} == --sessions || ${1:-} == --access || ${1:-} == --media-switch || ${1:-} == --sync || ${1:-} == --stream || ${1:-} == --availability || ${1:-} == --pages || ${1:-} == --feeds || ${1:-} == --metadata || ${1:-} == --variants || ${1:-} == --catalog-http || ${1:-} == --registry || ${1:-} == --rust-registry || ${1:-} == --rust-catalog || ${1:-} == --catalog || ${1:-} == --external ]]; then
@@ -132,8 +132,7 @@ EOF
   output=$(mktemp -d "${TMPDIR:?Set TMPDIR to a private task directory}/$suite.XXXXXXXX")
   echo "$suite artifacts: $output"
   if $browser; then
-    bun build ../frontend/scripts/library-contract.jsx --production --define 'import.meta.env={"VITE_API_BASE_URL":"http://localhost:5173/api/v1"}' --outfile="$output/home.js"
-    bun build ../frontend/scripts/library-contract.jsx --production --define 'import.meta.env={"VITE_API_BASE_URL":"http://localhost:5173/api/v1","VITE_SERVER_TORRENT_ENABLED":"false"}' --outfile="$output/public.js"
+    bun build ../frontend/scripts/library-contract.jsx --production --define 'import.meta.env={"VITE_API_BASE_URL":"http://localhost:5173/api/v1"}' --outfile="$output/public.js"
     node test/contracts/library-web.mjs "$output" "$scenario" &
     browser_pid=$!
   fi
@@ -148,22 +147,21 @@ EOF
   exit
 fi
 
-for mode in home public; do
-  echo "Checking NestJS $mode on isolated loopback"
-  docker run --rm --network "container:$db" --tmpfs /fixture \
-    -v "$PWD/src:/backend/src:ro" -v "$PWD/test/contracts:/backend/test/contracts:ro" \
-    -v "$PWD/bun.lock:/fixture/bun.lock:ro" \
-    "$image" env -i PATH=/usr/local/bin:/usr/bin:/bin NODE_ENV=test PORT=3100 \
-    DATABASE_URL=postgresql://pilot:pilot@127.0.0.1:5432/pilot \
-    FRONTEND_ORIGIN=http://localhost:5173 TORRENT_STREAMING_ENABLED=false \
-    MEDIA_ASSETS_ROOT=/fixture/media PROFILE_ASSETS_ROOT=/fixture/profile \
-    PLAYBACK_AD_VIDEOS_ROOT=/fixture/ads sh -ec '
-      cmp bun.lock /fixture/bun.lock
-      test ! -e .env
-      node test/contracts/http.mjs seed /fixture/media
-      node -r ts-node/register/transpile-only test/contracts/nest.cjs "$1" >/fixture/nest.log &
-      pid=$!
-      trap "kill $pid 2>/dev/null || true" EXIT
-      node test/contracts/http.mjs http://127.0.0.1:3100 --nest-"$1"
-    ' sh "$mode"
-done
+mode=public
+echo "Checking NestJS $mode on isolated loopback"
+docker run --rm --network "container:$db" --tmpfs /fixture \
+  -v "$PWD/src:/backend/src:ro" -v "$PWD/test/contracts:/backend/test/contracts:ro" \
+  -v "$PWD/bun.lock:/fixture/bun.lock:ro" \
+  "$image" env -i PATH=/usr/local/bin:/usr/bin:/bin NODE_ENV=test PORT=3100 \
+  DATABASE_URL=postgresql://pilot:pilot@127.0.0.1:5432/pilot \
+  FRONTEND_ORIGIN=http://localhost:5173 \
+  MEDIA_ASSETS_ROOT=/fixture/media PROFILE_ASSETS_ROOT=/fixture/profile \
+  PLAYBACK_AD_VIDEOS_ROOT=/fixture/ads sh -ec '
+    cmp bun.lock /fixture/bun.lock
+    test ! -e .env
+    node test/contracts/http.mjs seed /fixture/media
+    node -r ts-node/register/transpile-only test/contracts/nest.cjs "$1" >/fixture/nest.log &
+    pid=$!
+    trap "kill $pid 2>/dev/null || true" EXIT
+    node test/contracts/http.mjs http://127.0.0.1:3100 --nest-"$1"
+  ' sh "$mode"

@@ -112,23 +112,18 @@ bun run catalog:sync
 | `bun run db:migrate`                                                          | Применение миграций.                       |
 | `bun run test --runInBand --runTestsByPath test/auth/auth.repository.spec.ts` | Пример запуска одного набора тестов.       |
 
-## Torrent
+## Поиск раздач
 
-При локальном запуске из `.env.example` серверный torrent выключен. Для домашнего просмотра используйте режим Home из корня проекта: он подключает TorrServer и необходимые секреты.
+Сервер предоставляет [поиск раздач](../docs/torrent-discovery.md) и выдаёт владельцу выбранной записи краткоживущий locator. За загрузку и воспроизведение на устройстве зрителя отвечает [yaneCompanion](../docs/companion.md).
+В ответах `/api/v1/health/ready` и `/api/v1/health/ready/torrent` статус серверного воспроизведения всегда `disabled`.
 
-Home и Public используют общие модули каталога, аккаунтов и библиотеки, но разные точки входа. `bun run build` / `bun run start:prod` сохраняют Home. `bun run build:public` компилирует `src/main.public.ts` и нужные ему модули в `dist-public`; локальный запуск — `bun run start:public`. В Public включён только metadata discovery: нет серверных torrent routes, reconciler, HLS/subtitle workers, клиента TorrServer и FFmpeg. Попытка передать Public настройки engine или включить `TORRENT_STREAMING_ENABLED` завершает запуск ошибкой.
-
-Docker targets `home` и `public` выбираются через Compose и имеют разные теги образов. Public runtime содержит только скомпилированный граф, общие миграции и служебные команды каталога; исходники Home и FFmpeg в него не копируются. `db:migrate`, `catalog:sync`, `catalog:rebuild`, `catalog:assets:cleanup` работают в обоих образах. Генерация новых миграций выполняется из исходников, а не внутри Public runtime. Общая схема БД сохраняет домашние сессии и их очистку при logout/reset password; миграций для переключения режима нет.
-
-В обоих режимах `/api/v1/health/ready` описывает готовность API независимо от torrent. `/api/v1/health/ready/torrent` возвращает `ready` в исправном Home и `disabled` в Public. Метрики `/api/v1/health/torrent-metrics` и server video routes доступны только в Home. Поиск `/api/v1/torrent-discovery` остаётся отдельным metadata API для обоих режимов. См. [контракт поиска и получения locator в Public](../docs/companion.md#discovery-и-граница-locators) и [настройку JacRed и Knaben](../torrserver/DISCOVERY.md).
-
-Целевые проверки границы: `bun run test --runInBand --runTestsByPath test/deployment/public-boundary.spec.ts test/deployment/compose-boundary.spec.ts`. Docker-прогон переключения описан в [Home/Public](../docs/home-torrent.md).
+Проверки из каталога backend — `bun run test:torrent` и `bun run test --runInBand --runTestsByPath test/deployment/public-boundary.spec.ts test/deployment/compose-boundary.spec.ts`.
 
 Поиск раздач обращается только к JSON API по цепочке: JacRed (`JACRED_BASE_URL`) → до двух резервных JacRed origins (`JACRED_FALLBACK_URLS`, через запятую) → [Knaben v2](https://knaben.org/api/v2/) (`KNABEN_BASE_URL`). Knaben вызывается только после отказа всех настроенных адресов JacRed, либо если JacRed отключён. Успех зеркала или корректный пустой ответ останавливают цепочку. Результаты разных каталогов не смешиваются. Пример настроек — в `.env.example`; для отключения поиска очистите все три значения, ручной ввод magnet/`.torrent` останется доступен.
 
 JacRed принимает все 25 известных трекеров его [каталога](https://github.com/jacred-fdb/jacred/blob/main/docs/trackers/overview.mdx), а также совместимые записи Pirate Bay/YTS/1337x/Nyaa. Наличие конкретного трекера зависит от наполнения выбранного API. Объединённая запись относится к фактическому хосту её topic URL; остальные названия не создают фиктивных копий. Knaben добавляет собственные источники, включая Nyaa, YTS, 1337x и The Pirate Bay. Между каталогами удаляются дубликаты одного hash на одном трекере.
 
-Каждый API-запрос ограничен 4 секундами и 2 MiB, редиректы и HTML отклоняются. Отказавший API пропускается на 60 секунд; успешные ответы кэшируются на минуту (до 100 записей). Свежий резервный каталог проверяется раньше устаревшего кеша. При полном отказе можно вернуть результаты того же запроса не старше 10 минут с `stale/degraded`; без такого кеша возвращается `TORRENT_DISCOVERY_UNAVAILABLE`, а не фиктивный пустой успех. В браузер передаются только metadata и owner-scoped `candidateRef`; magnet и внутренние адреса остаются на сервере.
+Каждый API-запрос ограничен 4 секундами и 2 MiB, редиректы и HTML отклоняются. Отказавший API пропускается на 60 секунд; успешные ответы кэшируются на минуту (до 100 записей). Свежий резервный каталог проверяется раньше устаревшего кеша. При полном отказе можно вернуть результаты того же запроса не старше 10 минут с `stale/degraded`; без такого кеша возвращается `TORRENT_DISCOVERY_UNAVAILABLE`, а не фиктивный пустой успех. В браузер передаются только metadata и owner-scoped `candidateRef`; magnet возвращается отдельно по запросу resolve.
 
 Для оригинального и локализованного названия собирается полная проверенная выборка в пределах 2 MiB/2000 записей на ответ; общий сетевой deadline остаётся 25 секунд. Квот трекеров и отсечения до 50 больше нет. После проверки публичных magnet, удаления дублей одного hash на одном трекере, исключения записей с явно указанными нулевыми сидами и отсечения размеров свыше 200 GiB весь набор метаданных передаётся браузеру. Неизвестное число сидов (`null`) не считается нулём. До 10 000 owner-scoped candidate refs хранятся не дольше 10 минут; скрытые в интерфейсе позиции также можно выбрать после смены фильтра.
 
@@ -139,5 +134,3 @@ JacRed принимает все 25 известных трекеров его [
 Для диагностики без скачивания торрентов: `docker compose exec -T backend npm run probe:torrent-discovery -- --query Oppenheimer --rounds 2` из корня проекта. Выводит время, трекеры, каталоги и признак деградации, без magnet/credentials. Первый запрос проверяет сеть; второй может использовать кэш.
 
 Другие API-аналоги — [Jackett](https://github.com/Jackett/Jackett/wiki/Jackett-API) и [Prowlarr](https://prowlarr.com/docs/api/). Им требуются свой настроенный экземпляр и API key; публичными резервами без настройки они не являются и сейчас не подключены. HTML трекеров приложение не парсит.
-
-Первый запуск — в [короткой инструкции Home для Windows, Linux и macOS](../torrserver/SETUP.md), проверки — в [руководстве по torrent-тестам](test/torrent/README.md).

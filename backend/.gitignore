@@ -1,6 +1,5 @@
 # compiled output
 /dist
-/dist-public
 /node_modules
 /build
 *.tsbuildinfo

@@ -37,7 +37,7 @@ it.each(['before subscription', 'mid-upload', 'after body', 'success', 'failure'
       Object.assign(req, { user: { id: 'owner' } });
       const context = new ExecutionContextHost([req, res]);
       const reflector = new Reflector();
-      jest.spyOn(reflector, 'get').mockReturnValue('create');
+      jest.spyOn(reflector, 'get').mockReturnValue('resolve');
       const budgets = new TorrentBudgets();
       const released = jest.fn();
       jest.spyOn(budgets, 'acquire').mockReturnValue(released);

@@ -111,8 +111,8 @@ async fn reads() -> sqlx::Result<()> {
 #[ignore = "run.sh --rust-registry supplies an isolated writable database"]
 async fn call() -> sqlx::Result<()> {
     let case: Value = serde_json::from_str(&std::env::var("REGISTRY_CASE").unwrap()).unwrap();
-    let db = if matches!(case["merge"].as_str(), Some("home_1" | "public_1")) {
-        case["merge"].as_str().unwrap()
+    let db = if case["merge"] == "public_1" {
+        "public_1"
     } else if case["merge"] == "mixed" {
         "mixed"
     } else if case["merge"] == true {
@@ -146,13 +146,8 @@ async fn call() -> sqlx::Result<()> {
 #[tokio::test]
 #[ignore = "run.sh --rust-registry supplies a copy after NestJS merges"]
 async fn handover() {
-    use crate::{Mode, config::Config};
-    let mode = match std::env::var("PROBE_MODE").unwrap().as_str() {
-        "home" => Mode::Home,
-        "public" => Mode::Public,
-        _ => panic!("unknown mode"),
-    };
-    let config = Config::load(mode).unwrap();
+    use crate::config::Config;
+    let config = Config::load().unwrap();
     let url = config.database_url.unwrap();
     assert_eq!(url, "postgresql://pilot:pilot@127.0.0.1:5432/from_nest");
     let pool = crate::database::connect(&url).await.unwrap();

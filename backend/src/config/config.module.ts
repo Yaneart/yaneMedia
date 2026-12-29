@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import Joi from 'joi';
 
-const torrServerOriginSchema = Joi.string()
+const httpOriginSchema = Joi.string()
   .uri({ scheme: ['http', 'https'] })
   .custom((value: string, helpers) => {
     const url = new URL(value);
@@ -50,7 +50,7 @@ export const appConfigValidationSchema = Joi.object({
     .pattern(/^[\w-]{32,256}$/)
     .empty('')
     .optional(),
-  TELEGRAM_BOT_SITE_ORIGIN: torrServerOriginSchema
+  TELEGRAM_BOT_SITE_ORIGIN: httpOriginSchema
     .custom((value: string, helpers) =>
       value.startsWith('https://') ? value : helpers.error('any.invalid'),
     )
@@ -124,42 +124,17 @@ export const appConfigValidationSchema = Joi.object({
   SEO_TEMPLATE_URL: Joi.string()
     .uri({ scheme: ['http', 'https'] })
     .optional(),
-  TORRENT_STREAMING_ENABLED: Joi.boolean().truthy('true').falsy('false').default(false),
-  TORRSERVER_BASE_URL: Joi.when('TORRENT_STREAMING_ENABLED', {
-    is: true,
-    then: torrServerOriginSchema.required(),
-    otherwise: torrServerOriginSchema.optional(),
-  }),
-  TORRSERVER_USERNAME_FILE: Joi.when('TORRENT_STREAMING_ENABLED', {
-    is: true,
-    then: secretFileSchema.required(),
-    otherwise: secretFileSchema.optional(),
-  }),
-  TORRSERVER_PASSWORD_FILE: Joi.when('TORRENT_STREAMING_ENABLED', {
-    is: true,
-    then: secretFileSchema.required(),
-    otherwise: secretFileSchema.optional(),
-  }),
-  TORRENT_IDEMPOTENCY_SECRET_FILE: Joi.when('TORRENT_STREAMING_ENABLED', {
-    is: true,
-    then: secretFileSchema.required(),
-    otherwise: secretFileSchema.optional(),
-  }),
-  TORRSERVER_CONNECT_TIMEOUT_MS: Joi.number().integer().min(100).max(30_000).default(3_000),
-  TORRSERVER_HEADERS_TIMEOUT_MS: Joi.number().integer().min(100).max(120_000).default(30_000),
-  TORRSERVER_BODY_TIMEOUT_MS: Joi.number().integer().min(100).max(120_000).default(30_000),
-  TORRSERVER_METADATA_TIMEOUT_MS: Joi.number().integer().min(1_000).max(180_000).default(120_000),
-  JACRED_BASE_URL: torrServerOriginSchema.allow('').optional(),
+  JACRED_BASE_URL: httpOriginSchema.allow('').optional(),
   JACRED_FALLBACK_URLS: Joi.string()
     .allow('')
     .custom((value: string, helpers) => {
       const urls = value.split(',').map((url) => url.trim());
-      if (urls.length > 2 || urls.some((url) => torrServerOriginSchema.validate(url).error))
+      if (urls.length > 2 || urls.some((url) => httpOriginSchema.validate(url).error))
         return helpers.error('any.invalid');
       return value;
     })
     .optional(),
-  KNABEN_BASE_URL: torrServerOriginSchema.allow('').optional(),
+  KNABEN_BASE_URL: httpOriginSchema.allow('').optional(),
 })
   .and('TURN_HOST', 'TURN_CONFIG_FILE')
   .and('WEB_PUSH_PUBLIC_KEY', 'WEB_PUSH_PRIVATE_KEY', 'WEB_PUSH_CONTACT')

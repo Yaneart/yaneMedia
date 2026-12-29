@@ -68,7 +68,7 @@ export {
   torrentSessionFiles,
   torrentSessionProbes,
   torrentIdempotency,
-} from '../torrent/torrent-session.entity';
+} from './legacy-torrent.schema';
 export {
   friendships,
   sharedWatching,

@@ -18,7 +18,6 @@ mock.module('../src/entities/auth', () => ({
 }));
 const { renderHook, waitFor } = await import('@testing-library/react');
 const { useFriendsLive } = await import('../src/features/friends/useFriends');
-const { SERVER_TORRENT_ENABLED } = await import('../src/shared/config/serverTorrent');
 
 const sockets: Socket[] = [];
 class Socket {
@@ -45,8 +44,7 @@ test('presence and voice share the current connection across a reconnect', async
   const client = new QueryClient();
   const rooms = client.getQueryCache().build(client, { queryKey: ['account', 'viewer', 'rooms'] });
   const { result, unmount, rerender } = renderHook(
-    (title: string) =>
-      useFriendsLive('viewer', title, SERVER_TORRENT_ENABLED ? undefined : 'room\n'),
+    (title: string) => useFriendsLive('viewer', title, 'room\n'),
     {
       initialProps: 'Film',
       wrapper: ({ children }: { children: ReactNode }) => (
@@ -58,8 +56,8 @@ test('presence and voice share the current connection across a reconnect', async
   expect(getSocket()).toBeUndefined();
   sockets[0].open();
   expect<object | undefined>(getSocket()).toBe(sockets[0]);
-  expect(rooms.state.isInvalidated).toBe(!SERVER_TORRENT_ENABLED);
-  const suffix = SERVER_TORRENT_ENABLED ? '' : '\nroom\n';
+  expect(rooms.state.isInvalidated).toBe(true);
+  const suffix = '\nroom\n';
   expect(sockets[0].send).toHaveBeenCalledWith('watching:Film' + suffix);
   sockets[0].close();
   rerender('Next');

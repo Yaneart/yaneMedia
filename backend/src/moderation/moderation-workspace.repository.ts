@@ -218,7 +218,7 @@ export class ModerationWorkspaceRepository {
         .update(users)
         .set({ bannedAt: input.banned ? now : null, bannedUntil: until })
         .where(eq(users.id, userId));
-      if (input.banned) await revokeUserSessions(tx, userId, now);
+      if (input.banned) await revokeUserSessions(tx, userId);
       await tx.insert(moderationEvents).values({
         administratorUserId,
         subjectUserId: userId,

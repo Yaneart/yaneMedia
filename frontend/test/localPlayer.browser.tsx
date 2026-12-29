@@ -1,4 +1,4 @@
-// Opt-in companion TestLC007Browser stand, on localhost:5174 with Public enabled.
+// Opt-in companion TestLC007Browser stand, on localhost:5174.
 // Real MediaView, helper API, bundled FFmpeg and yanePlayer; no user profile.
 import '../src/index.css';
 import { createRoot } from 'react-dom/client';

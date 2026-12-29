@@ -194,7 +194,7 @@ test('serializes applied subtitle delays and keeps legacy progress compatible', 
   expect(bodies[2]).not.toHaveProperty('textDelaySeconds');
 });
 
-test('local preparation exposes confirmed stages for the shared Home loading view', async () => {
+test('local preparation exposes confirmed stages for the loading view', async () => {
   const stages: string[] = [];
   const media = createLocalPlayback(
     { token: 'd'.repeat(64), bootId: 'fixture', capabilities },

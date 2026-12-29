@@ -71,7 +71,7 @@ module.exports = async function ({
   pilot,
   proxy,
   base,
-  mode,
+  production,
   trace,
   origin,
   letters,
@@ -134,7 +134,7 @@ module.exports = async function ({
         cookies[0].includes('Max-Age=600') &&
         cookies[0].includes('SameSite=Lax'),
     );
-    const secure = pilot && mode === 'public' && target !== rollback && target !== base;
+    const secure = pilot && production && target !== rollback && target !== base;
     assert(
       cookies[0].startsWith((secure ? '__Host-' : '') + 'yanemedia_telegram=') &&
         cookies[0].includes('; Secure') === secure,
@@ -210,7 +210,7 @@ module.exports = async function ({
     const safe = await start('login', '', '//outside.example');
     await callback(safe, '/?telegramIntent=rating');
     await call(() => web.startTelegram('login'), 429);
-    if (mode === 'home') {
+    if (!production) {
       await callback(flow, success, {}, rollback);
       await callback(await start('login', '', '/', base, 4), '/?telegramIntent=rating');
     }

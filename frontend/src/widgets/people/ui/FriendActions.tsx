@@ -1,4 +1,3 @@
-import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import { RequestWatch, ProfileInvite } from '@/features/rooms/RoomInvites';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -40,7 +39,7 @@ export function WatchingActivity({ person }: { person: Person }) {
           </bdi>
         </div>
       </div>
-      {!SERVER_TORRENT_ENABLED && person.watchId && (
+      {person.watchId && (
         <div className="sm:w-52 sm:shrink-0">
           <RequestWatch key={person.watchId} userId={person.userId} watchId={person.watchId} />
         </div>
@@ -61,8 +60,7 @@ export function FriendActions({
   const [confirm, setConfirm] = useState<'remove' | 'block'>();
   const run = mutation.mutate;
   const isFriend = status === 'friends';
-  const requestId =
-    !SERVER_TORRENT_ENABLED && isFriend && !inProfile && person.watching && person.watchId;
+  const requestId = isFriend && !inProfile && person.watching && person.watchId;
   const listPath = createWatchlistPath(handle);
   return (
     <div className="min-w-0 max-w-full space-y-3">
@@ -74,7 +72,6 @@ export function FriendActions({
         {requestId ? (
           <RequestWatch key={requestId} userId={userId} watchId={requestId} />
         ) : (
-          !SERVER_TORRENT_ENABLED &&
           isFriend && (
             <Link className={actionLink.subtle + ' grow max-sm:px-2'} to={listPath}>
               <BookmarksIcon aria-hidden className="size-5" /> Общий список
@@ -160,7 +157,7 @@ export function FriendActions({
                         Общий список
                       </Link>
                     )}
-                    {!SERVER_TORRENT_ENABLED && isFriend && <ProfileInvite userId={userId} />}
+                    {isFriend && <ProfileInvite userId={userId} />}
                     {!inProfile && (
                       <Link className={actionLink.text} to={createPublicProfilePath(handle)}>
                         Открыть профиль

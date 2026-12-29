@@ -1,5 +1,4 @@
 import { SettingsPopover, SettingsSwitch } from '@/shared/ui/SettingsPopover';
-import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import type { PrivateProfile } from '@/entities/profile';
 import { SharedWatchlist } from './SharedWatchlist';
 import { useState } from 'react';
@@ -54,8 +53,7 @@ export function FriendsPanel({ profile }: { profile: PrivateProfile }) {
     );
   }
   if (peerHandle && !peer) return <Navigate replace to={routePaths.friends} />;
-  if (!SERVER_TORRENT_ENABLED && peer)
-    return <SharedWatchlist key={peer.userId} peer={peer} profile={profile} />;
+  if (peer) return <SharedWatchlist key={peer.userId} peer={peer} profile={profile} />;
   const incoming = people.filter((p) => p.status === 'incoming');
   const outgoing = people.filter((p) => p.status === 'outgoing');
   const blocked = people.filter((p) => p.status === 'blocked');

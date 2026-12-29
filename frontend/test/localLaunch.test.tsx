@@ -103,7 +103,7 @@ test('a room invitation waits for explicit consent and passes only the bare hash
   });
 });
 
-test('Public searches on opening and uses the Home filters, reset, refresh and collapsed manual form', async () => {
+test('searches on opening and uses filters, reset, refresh and collapsed manual form', async () => {
   connection.state.hasPairing = false;
   const view = mount(false);
   expect(calls).toHaveLength(0);
@@ -154,7 +154,7 @@ test('an active local release can be replaced, and unpaired selection opens Comp
   expect(screen.getByRole('dialog')).toBeDefined();
 });
 
-test('manual launch trims magnet input, validates files and uses the same source selector as Home', async () => {
+test('manual launch trims magnet input, validates files and uses the source selector', async () => {
   mount();
   await screen.findByRole('button', { name: /Fixture 1080/ });
   fireEvent.click(screen.getByText('Добавить вручную'));
@@ -176,7 +176,7 @@ test('manual launch trims magnet input, validates files and uses the same source
   expect(start).toHaveBeenCalledTimes(1);
 });
 
-test('another release and manual input remain available while Public prepares a torrent', async () => {
+test('another release and manual input remain available while Companion prepares a torrent', async () => {
   local.pending = true;
   mount();
   const first = await screen.findByRole('button', { name: /Fixture 1080/ });

@@ -66,7 +66,7 @@ export async function bootstrap(applicationModule: Type) {
   app.enableCors({
     origin: configService.getOrThrow<string>('FRONTEND_ORIGIN'),
     credentials: true,
-    exposedHeaders: ['Retry-After', 'ETag', 'Content-Location', 'X-YaneMedia-Subtitle-End'],
+    exposedHeaders: ['Retry-After', 'ETag', 'Content-Location'],
   });
 
   app.useGlobalFilters(app.get(ApiExceptionFilter));

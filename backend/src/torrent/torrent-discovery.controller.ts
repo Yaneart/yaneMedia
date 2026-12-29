@@ -44,7 +44,7 @@ export class TorrentDiscoveryController {
     );
   }
 
-  @TorrentLimit('create')
+  @TorrentLimit('resolve')
   @Post('resolve')
   @HttpCode(200)
   @NoStore()

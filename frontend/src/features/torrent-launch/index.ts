@@ -1,4 +1,3 @@
-export { TorrentLaunch } from './ui/TorrentLaunch';
 export { LocalTorrentLaunch } from './ui/LocalTorrentLaunch';
 export { useLocalTorrent } from './model/useLocalTorrent';
 export { TorrentPreparation } from './ui/TorrentPreparation';

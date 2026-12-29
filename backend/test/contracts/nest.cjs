@@ -8,13 +8,10 @@ const catalog = process.argv[3] === '--catalog';
 const external = catalog && process.env.EXTERNAL_FIXTURE === '1';
 const access = process.argv[3] === '--access';
 const database = catalog || access ? process.argv[4] : registry ? 'from_rust' : 'pilot';
-if (catalog || access) assert.match(database, /^(home|public)_([12]|cache_nest|15173|18180)$/);
+if (catalog || access) assert.match(database, /^(public|test)_([12]|cache_nest|15173|18180)$/);
 assert.equal(process.env.DATABASE_URL, 'postgresql://pilot:pilot@127.0.0.1:5432/' + database);
 assert.equal(process.env.MEDIA_ASSETS_ROOT, '/fixture/media');
-assert.equal(process.env.TORRENT_STREAMING_ENABLED, 'false');
-
-const mode = process.argv[2];
-assert.ok(mode === 'home' || mode === 'public');
+assert.equal(process.argv[2], 'public');
 
 function disable(provider, method) {
   assert.equal(typeof provider.prototype[method], 'function');
@@ -62,8 +59,7 @@ disable(
   require(src + 'telegram-bot/telegram-bot-delivery').TelegramBotDelivery,
   'onApplicationBootstrap',
 );
-if (!access && mode === 'public')
-  disable(require(src + 'rooms/rooms.service').RoomsService, 'onModuleInit');
+if (!access) disable(require(src + 'rooms/rooms.service').RoomsService, 'onModuleInit');
 if (external) require('./external-fetch.cjs').install();
 else if (catalog) {
   Date.now = existsSync('/fixture/clock')
@@ -79,9 +75,5 @@ if (catalog && !external && process.env.SWITCH !== 'catalog') {
     return query.call(this, statement, ...args);
   };
 }
-if (registry) {
-  module.exports =
-    mode === 'home'
-      ? require(src + 'app.module').AppModule
-      : require(src + 'app.public.module').PublicAppModule;
-} else require(src + (mode === 'home' ? 'main' : 'main.public'));
+if (registry) module.exports = require(src + 'app.module').AppModule;
+else require(src + 'main');

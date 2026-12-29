@@ -319,8 +319,8 @@ async function check(name) {
   for (const p of [page, other, switcher]) await p.context().close();
 }
 try {
-  for (const mode of ['home', 'public'])
-    for (const copy of switching ? [1] : [1, 2]) await check(mode + '_' + copy);
+  const mode = 'public';
+  for (const copy of switching ? [1] : [1, 2]) await check(mode + '_' + copy);
 } finally {
   await browser.close();
 }

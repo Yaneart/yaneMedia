@@ -1,5 +1,4 @@
 import { createMediaPath } from '@/shared/routing/routes';
-import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
@@ -102,7 +101,7 @@ export function useRooms() {
   const key = useRoomsKey();
   return useQuery({
     queryKey: key,
-    enabled: !SERVER_TORRENT_ENABLED && !!key[1],
+    enabled: !!key[1],
     staleTime: 15000,
     refetchOnWindowFocus: 'always',
     queryFn: async ({ signal }) => {

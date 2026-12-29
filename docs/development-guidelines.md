@@ -1,10 +1,10 @@
 # Разработка yaneMedia
 
-Начни с действия пользователя. По [описанию продукта](product.md) определи режим,
+Начни с действия пользователя. По [описанию продукта](product.md) уточни сценарий,
 найди действующий вызов, его реализацию и ближайший тест. Для изменения контракта
 проследи путь от клиента до хранилища или поставщика данных и обратно.
 
-Для локальной проверки Public рядом с работающим сервером используй
+Для локальной проверки рядом с работающим сервером используй
 [изолированный запуск](../LOCAL_SETUP.md#разработка-рядом-с-работающим-сервером).
 Стенд запускается командой `./scripts/dev.sh up` из корня проекта.
 
@@ -22,8 +22,8 @@
 двух features собирай выше. Исключения для вложенных данных перечислены в
 [архитектуре frontend](frontend-architecture.md). Например, комментарий использует
 `mapReviewAuthor` из `@/entities/review`. На backend подключай экспортируемый
-сервис модуля-владельца. Перед добавлением зависимости проверь состав обеих
-[сборок backend](backend-architecture.md).
+сервис модуля-владельца. Перед добавлением зависимости проверь состав
+[модулей backend](backend-architecture.md).
 
 Из `frontend` запусти `bun test ./test/uiConventions.test.ts`.
 [Тест](../frontend/test/uiConventions.test.ts) проверяет JSX `<select>` и две
@@ -116,19 +116,14 @@ PostgreSQL до микросекунд и `media_ref`. Дата из JSON с м�
 ### Frontend
 
 Из `frontend` запускай [скрипты пакета](../frontend/package.json) через `bun run`.
-Они изолируют модульные подмены по файлам и задают режим до импорта.
-Пример Home проверяет порядок вкладок профиля и прогресс подготовки торрента.
-Public проверяет восстановление без запуска серверной сессии.
+Они изолируют модульные подмены по файлам. Пример проверяет порядок вкладок
+профиля, подключение [yaneCompanion](companion.md) и локальное воспроизведение.
 
 ```powershell
-bun run test ./test/publicProfilePresentation.test.ts ./test/torrentLoading.test.tsx
-bun run test:public
+bun run test ./test/publicProfilePresentation.test.ts
+bun run test:companion
+bun run test:local-playback
 ```
-
-В [Home](home-torrent.md) серверный TorrServer проверяй через `bun run test:torrent`.
-В Public для подключения [yaneCompanion](companion.md) используй `bun run test:companion`,
-для локального плеера — `bun run test:local-playback`. При изменении общего пути
-проверь и доступную функцию, и запрет серверного запуска в Public.
 
 ### PostgreSQL
 
@@ -157,38 +152,30 @@ npm.cmd test -- --runInBand --runTestsByPath test/auth/auth-postgres.integration
 создай уникальные фикстуры и удали их по ID в finally. После теста проверь
 с другого соединения, что в затронутых таблицах не осталось тестовых данных.
 
-### Состав поставки и переключение режима
+### Состав поставки
 
-Из корня проверь итоговую конфигурацию без запуска сервисов. Для Home ожидается
-TorrServer, для Public он исключён. В обеих конфигурациях внутренний порт backend
+Из корня проверь итоговую конфигурацию без запуска сервисов.
+Ожидаются `postgres`, `backend` и `frontend`. Внутренний порт backend
 для Caddy остаётся 3000 даже при `PORT=3100` в env_file.
 
 ```powershell
-docker compose -f compose.yaml config --services
-docker compose -f compose.yaml -f compose.public.yaml config --services
+docker compose config --services
 ```
 
-Для проверки порта сравни `services.backend.environment.PORT` в `config --format json`
-с теми же файлами. Не публикуй полный вывод с секретами. Для Laptop из Bash
+Для проверки порта сравни `services.backend.environment.PORT` в выводе
+`docker compose config --format json` с ожидаемым значением 3000. Не публикуй полный вывод с секретами. Для Laptop из Bash
 используй [обёртку](../deploy/laptop/compose.sh) `bash deploy/laptop/compose.sh config --services`.
-Она допускает пять сервисов и отклоняет унаследованный профиль home-torrent.
 Для обновления каталога сохрани тот же набор файлов по [инструкции каталога](../CATALOG_ASSETS_GUIDE.md).
 
-Из `backend` с доступным Docker проверь границы сборок и Compose первой командой.
-Для смены режима нужны также [условия LC012 и актуальные образы](home-torrent.md).
-Последние две строки запускают [изолированный стенд](../backend/test/deployment/mode-switch.integration.spec.ts)
-без сборки. Проверь Home → Public → Home, готовность torrent
-`ready → disabled → ready` и сохранность данных.
+Из `backend` с доступным Docker проверь границы сборки и Compose.
 
 ```powershell
 npm.cmd test -- --runInBand --runTestsByPath test/deployment/public-boundary.spec.ts test/deployment/compose-boundary.spec.ts
-$env:LC012_DOCKER_TEST = '1'
-npm.cmd test -- --runInBand --runTestsByPath test/deployment/mode-switch.integration.spec.ts
 ```
 
 ## Перед завершением
 
-При изменении поведения, API, маршрутов, прав, режимов, версий или команд обнови профильный документ
+При изменении поведения, API, маршрутов, прав, версий или команд обнови профильный документ
 из [оглавления](README.md) и его примеры. При переносе ответственности поправь
 архитектурную схему и ссылки на код. Проверь пути и команды из указанного каталога.
-В результате укажи режим, пройденные проверки, подменённые зависимости и оставшиеся пробелы.
+В результате укажи пройденные проверки, подменённые зависимости и оставшиеся пробелы.

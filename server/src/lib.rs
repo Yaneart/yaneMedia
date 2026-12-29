@@ -16,27 +16,25 @@ use axum::{
     serve::ListenerExt,
 };
 use config::Config;
-pub use config::Mode;
 use tokio::{net::TcpListener, signal};
 
-pub async fn run(mode: Mode) -> Result<(), Box<dyn std::error::Error>> {
-    let config = Config::load(mode)?;
+pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let config = Config::load()?;
     let engine = media::load()?;
     let pool = match &config.database_url {
         Some(url) => Some(database::connect(url).await?),
         None => None,
     };
-    let result = serve(mode, config, pool.clone(), engine).await;
+    let result = serve(config, pool.clone(), engine).await;
     if let Some(pool) = pool {
         pool.close().await;
     }
     result?;
-    eprintln!("Axum {mode:?} stopped");
+    eprintln!("Axum Public stopped");
     Ok(())
 }
 
 async fn serve(
-    mode: Mode,
     config: Config,
     pool: Option<sqlx::PgPool>,
     engine: media::Service,
@@ -89,7 +87,7 @@ async fn serve(
         }));
 
     eprintln!(
-        "Axum {mode:?} listening on {} media={:?}",
+        "Axum Public listening on {} media={:?}",
         listener.local_addr()?,
         config.media_root
     );
@@ -174,7 +172,7 @@ async fn http(req: Request, next: Next, origin: HeaderValue) -> Response {
     );
     headers.insert(
         ACCESS_CONTROL_EXPOSE_HEADERS,
-        HeaderValue::from_static("Retry-After,ETag,Content-Location,X-YaneMedia-Subtitle-End"),
+        HeaderValue::from_static("Retry-After,ETag,Content-Location"),
     );
     eprintln!("Axum {method} {path} {}", response.status());
     response

@@ -166,84 +166,83 @@ async function main() {
   server.listen(process.env.MEDIA_EGRESS_SOCKET);
   await once(server, 'listening');
   try {
-    for (const mode of ['home', 'public']) {
-      const nest = await run(mode, mode + '_1', (db) => record(db, false));
-      const rust = await run(mode, mode + '_2', (db) => record(db, true), true);
+    const mode = 'public';
+    const nest = await run(mode, mode + '_1', (db) => record(db, false));
+    const rust = await run(mode, mode + '_2', (db) => record(db, true), true);
 
-      // Compare unregistered padded aliases against their normalized Nest requests.
-      const locator = nest.requests.find((r) => r.path === 'shikimori:16');
-      assert.equal(locator.status, 200);
-      locator.path = 'shikimori:00016';
-      const batch = nest.requests.find((r) => r.mediaRefs?.[0] === 'shikimori:17');
-      assert.equal(batch.result.data.matches.length, 2);
-      batch.mediaRefs[0] = 'shikimori:00017';
-      const zero = (t) => t.requests.find((r) => r.path === 'shikimori:0');
-      assert.equal(zero(nest).calls, 1);
-      assert.equal(zero(rust).calls, 0);
-      zero(nest).calls = 0;
+    // Compare unregistered padded aliases against their normalized Nest requests.
+    const locator = nest.requests.find((r) => r.path === 'shikimori:16');
+    assert.equal(locator.status, 200);
+    locator.path = 'shikimori:00016';
+    const batch = nest.requests.find((r) => r.mediaRefs?.[0] === 'shikimori:17');
+    assert.equal(batch.result.data.matches.length, 2);
+    batch.mediaRefs[0] = 'shikimori:00017';
+    const zero = (t) => t.requests.find((r) => r.path === 'shikimori:0');
+    assert.equal(zero(nest).calls, 1);
+    assert.equal(zero(rust).calls, 0);
+    zero(nest).calls = 0;
 
-      // Keep the parser diagnostic private, even for malformed requests.
-      const malformed = (t) => t.requests.find((r) => r.raw === '{');
-      assert.equal(malformed(nest).cache, null);
-      assert.match(malformed(nest).result.error.message, /JSON/);
-      malformed(nest).cache = 'no-store';
-      malformed(nest).result.error.message = 'Invalid request body';
-      // Cinemeta provides a numeric year without releaseInfo. Only Rust keeps it.
-      const partial = (t) => t.requests.find((r) => r.path.includes('Partial'));
-      assert.equal(partial(nest).result.data[0].year, undefined);
-      assert.equal(partial(rust).result.data[0].year, 2025);
-      assert.equal(partial(nest).calls, 7);
-      assert.equal(partial(rust).calls, 6);
-      partial(nest).result.data[0].year = 2025;
-      partial(nest).calls = 6;
-      const get = (path) => rust.requests.find((r) => r.path === path).result.data;
-      assert.deepEqual(get('search?query=Empty&type=movie'), []);
-      assert.deepEqual(
-        get('moon11').animeSeasonChain.map((v) => [
-          v.slug,
-          v.number,
-          v.seasonEpisodeOffset,
-          v.absoluteEpisodeOffset,
-        ]),
-        [
-          ['moon11', 1, 0, 0],
-          ['moon13', 1, 12, 12],
-          ['moon14', 2, 0, 22],
-        ],
-      );
-      assert.deepEqual(get('moon13').animeSeasonChain, get('moon11').animeSeasonChain);
-      assert.equal(get('moon12').animeSeasonChain, undefined);
-      assert.equal(get('moon15').animeSeasonChain, undefined);
-      assert.ok(get('moon11').animeSeasonChain.every((v) => v.canonicalMappingVerified === false));
-      assert.deepEqual(
-        get('search?type=movie&country=US&query=Page').map((v) => v.slug),
-        ['south', 'north'],
-      );
-      const external = rust.requests.filter((r) => r.mediaRefs?.[1] === 'imdb:tt0000006');
-      assert.deepEqual(
-        external.map((r) => r.calls),
-        [1, 0],
-      );
-      assert.deepEqual(
-        external[0].result.data.matches.map((v) => [v.requestIndex, v.item.slug]),
-        [
-          [0, 'north'],
-          [1, 'external6'],
-          [2, 'external8'],
-        ],
-      );
-      const unavailable = rust.requests.filter((r) => r.mediaRefs?.[0] === 'tmdb:7');
-      assert.deepEqual(
-        unavailable.map((r) => r.status),
-        [503, 201],
-      );
-      assert.equal(unavailable[1].result.data.partial, true);
-      assert.equal(unavailable[1].result.data.matches[0].requestIndex, 1);
-      assert.equal(get('legacy').details.mediaRef, get('north').details.mediaRef);
-      assert.equal(get('east').details.seasons[0].episodesCount, 5);
-      assert.deepEqual(rust, nest);
-      console.log(mode, nest.requests.length, 'DTOs and registry match');
-    }
+    // Keep the parser diagnostic private, even for malformed requests.
+    const malformed = (t) => t.requests.find((r) => r.raw === '{');
+    assert.equal(malformed(nest).cache, null);
+    assert.match(malformed(nest).result.error.message, /JSON/);
+    malformed(nest).cache = 'no-store';
+    malformed(nest).result.error.message = 'Invalid request body';
+    // Cinemeta provides a numeric year without releaseInfo. Only Rust keeps it.
+    const partial = (t) => t.requests.find((r) => r.path.includes('Partial'));
+    assert.equal(partial(nest).result.data[0].year, undefined);
+    assert.equal(partial(rust).result.data[0].year, 2025);
+    assert.equal(partial(nest).calls, 7);
+    assert.equal(partial(rust).calls, 6);
+    partial(nest).result.data[0].year = 2025;
+    partial(nest).calls = 6;
+    const get = (path) => rust.requests.find((r) => r.path === path).result.data;
+    assert.deepEqual(get('search?query=Empty&type=movie'), []);
+    assert.deepEqual(
+      get('moon11').animeSeasonChain.map((v) => [
+        v.slug,
+        v.number,
+        v.seasonEpisodeOffset,
+        v.absoluteEpisodeOffset,
+      ]),
+      [
+        ['moon11', 1, 0, 0],
+        ['moon13', 1, 12, 12],
+        ['moon14', 2, 0, 22],
+      ],
+    );
+    assert.deepEqual(get('moon13').animeSeasonChain, get('moon11').animeSeasonChain);
+    assert.equal(get('moon12').animeSeasonChain, undefined);
+    assert.equal(get('moon15').animeSeasonChain, undefined);
+    assert.ok(get('moon11').animeSeasonChain.every((v) => v.canonicalMappingVerified === false));
+    assert.deepEqual(
+      get('search?type=movie&country=US&query=Page').map((v) => v.slug),
+      ['south', 'north'],
+    );
+    const external = rust.requests.filter((r) => r.mediaRefs?.[1] === 'imdb:tt0000006');
+    assert.deepEqual(
+      external.map((r) => r.calls),
+      [1, 0],
+    );
+    assert.deepEqual(
+      external[0].result.data.matches.map((v) => [v.requestIndex, v.item.slug]),
+      [
+        [0, 'north'],
+        [1, 'external6'],
+        [2, 'external8'],
+      ],
+    );
+    const unavailable = rust.requests.filter((r) => r.mediaRefs?.[0] === 'tmdb:7');
+    assert.deepEqual(
+      unavailable.map((r) => r.status),
+      [503, 201],
+    );
+    assert.equal(unavailable[1].result.data.partial, true);
+    assert.equal(unavailable[1].result.data.matches[0].requestIndex, 1);
+    assert.equal(get('legacy').details.mediaRef, get('north').details.mediaRef);
+    assert.equal(get('east').details.seasons[0].episodesCount, 5);
+    assert.deepEqual(rust, nest);
+    console.log(mode, nest.requests.length, 'DTOs and registry match');
   } finally {
     server.close();
   }

@@ -5,9 +5,7 @@ import { DatabaseService } from '../database/database.service';
 import { EventEmitter } from 'node:events';
 import { NewSession, Session, sessions } from './entities/session.entity';
 import { type User, users } from '../users/entities/user.entity';
-import { and, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
-import { torrentSessions } from '../torrent/torrent-session.entity';
-import { activeTorrentStates } from '../torrent/torrent-session.state';
+import { and, eq, gt, isNotNull, isNull, lte, or } from 'drizzle-orm';
 import {
   emailVerificationTokens,
   NewEmailVerificationToken,
@@ -133,14 +131,7 @@ export class AuthRepository {
   }
 
   async deleteByTokenHash(tokenHash: string): Promise<void> {
-    await this.databaseService.db.transaction(async (tx) => {
-      const [session] = await tx
-        .delete(sessions)
-        .where(eq(sessions.tokenHash, tokenHash))
-        .returning({ userId: sessions.userId });
-      if (!session) return;
-      await stopUserTorrentSessions(tx, session.userId, new Date());
-    });
+    await this.databaseService.db.delete(sessions).where(eq(sessions.tokenHash, tokenHash));
     this.loggedOut.emit('session', tokenHash);
   }
 
@@ -279,7 +270,7 @@ export class AuthRepository {
         .update(users)
         .set({ passwordHash, updatedAt: now })
         .where(eq(users.id, token.userId));
-      await revokeUserSessions(tx, token.userId, now);
+      await revokeUserSessions(tx, token.userId);
 
       return true;
     });
@@ -288,24 +279,6 @@ export class AuthRepository {
 
 type AuthTransaction = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
 
-export async function revokeUserSessions(tx: AuthTransaction, userId: string, now: Date) {
+export async function revokeUserSessions(tx: AuthTransaction, userId: string) {
   await tx.delete(sessions).where(eq(sessions.userId, userId));
-  await stopUserTorrentSessions(tx, userId, now);
-}
-
-async function stopUserTorrentSessions(tx: AuthTransaction, userId: string, now: Date) {
-  await tx
-    .update(torrentSessions)
-    .set({
-      state: 'stopping',
-      version: sql`${torrentSessions.version} + 1`,
-      updatedAt: now,
-      cleanupAfter: now,
-    })
-    .where(
-      and(
-        eq(torrentSessions.ownerId, userId),
-        inArray(torrentSessions.state, [...activeTorrentStates, 'failed']),
-      ),
-    );
 }

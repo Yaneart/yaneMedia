@@ -5,7 +5,6 @@ const { act } = await import('react');
 const { render, cleanup, screen, waitFor } = await import('@testing-library/react');
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { MemoryRouter } = await import('react-router');
-const { SERVER_TORRENT_ENABLED } = await import('../src/shared/config/serverTorrent');
 const { AuthContext } = await import('../src/entities/auth/model/authContext');
 const { PlaybackSessionProvider } =
   await import('../src/features/playback-session/model/PlaybackSessionProvider');
@@ -244,26 +243,6 @@ test('initial source and automatic language selection cannot publish zero before
     players[0].emit('statechange', { positionSeconds: 42, playback: 'paused', intent: 'paused' }),
   );
   expect(playback.session).toMatchObject({ positionSeconds: 42, state: 'paused' });
-});
-
-test('ending a session stops its torrent and removing continue-watching stops it too', async () => {
-  const view = mount();
-  const source = 'torrent:torrent_session_abcdefghijklmnopqrstuv';
-  await start(source);
-  if (!SERVER_TORRENT_ENABLED) {
-    expect(playback.session).toBeNull();
-    expect(calls.some((call) => call.url.includes('/torrent-sessions'))).toBe(false);
-    return;
-  }
-  visible = false;
-  view.rerender(view.tree());
-  await act(async () => playback.endSession());
-  await waitFor(() => expect(playback.session).toBeNull());
-  expect(calls.filter((call) => call.method === 'DELETE')).toHaveLength(1);
-  await start(source);
-  await act(async () => playback.removeContinueWatchingEntry(mediaRef));
-  expect(playback.session).toBeNull();
-  expect(calls.filter((call) => call.method === 'DELETE')).toHaveLength(2);
 });
 
 const aniLibertyEpisodeId = '00000000-0000-4000-8000-000000000001';

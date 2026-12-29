@@ -26,7 +26,6 @@ const safeText = (value: string) =>
     .join('');
 type Candidate = {
   ownerId: string;
-  mediaRef: string;
   release: DiscoveryRelease;
   expiresAt: number;
 };
@@ -108,7 +107,6 @@ export class TorrentDiscoveryService {
         const candidateRef = `candidate_${randomBytes(18).toString('base64url')}`;
         this.candidates.set(candidateRef, {
           ownerId,
-          mediaRef,
           release,
           expiresAt: Date.now() + TTL_MS,
         });
@@ -147,16 +145,6 @@ export class TorrentDiscoveryService {
       if (cause instanceof TorrentInputError) throw error(422, 'TORRENT_CANDIDATE_UNSAFE');
       throw cause;
     }
-  }
-
-  homeCandidate(ownerId: string, candidateRef: string) {
-    this.resolve(ownerId, candidateRef);
-    const candidate = this.candidates.get(candidateRef)!;
-    return {
-      mediaRef: candidate.mediaRef,
-      input: validateMagnet(candidate.release.downloadUrl),
-      source: candidate.release.downloadUrl,
-    };
   }
 
   private admit(ownerId: string) {

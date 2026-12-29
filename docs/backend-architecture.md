@@ -27,35 +27,32 @@ backend/src/
 ├── ratings/              # пользовательские оценки
 ├── release-notifications/ # уведомления о релизах
 ├── reviews/              # рецензии и их публичная выдача
-├── rooms/                # совместный просмотр в Public
+├── rooms/                # совместный просмотр
 ├── scripts/              # служебные команды
 ├── seo/                  # поисковая индексация
 ├── telegram-bot/         # интеграция с Telegram
-├── torrent/              # общий metadata discovery и отдельный Home playback
+├── torrent/              # поиск раздач и выдача выбранного magnet
 ├── user-media/           # общие account-scoped операции с произведениями
 └── users/                # пользователь и persistence
 ```
 
 Новые модули создаются только при появлении реальной предметной ответственности.
-Home-интеграция уже существует. `TorrentDiscoveryModule` ищет metadata через JSON API
-JacRed/Knaben и выдаёт owner-scoped candidates/краткоживущий locator, без engine,
-playback repository и media workers. Он работает при отключённом server streaming.
-Гостевой контекст задаёт случайная HttpOnly cookie; аккаунт имеет отдельный namespace.
-`HomeTorrentDiscoveryController` отдельно сохраняет прежний authenticated `from-candidate`.
-В Public server streaming отключён; локальная передача описана в [companion contract](./companion.md).
-Публичный backend не должен скачивать torrent pieces или готовить видео зрителям.
-Переключение и текущие границы — [Home/Public](./home-torrent.md).
+`TorrentDiscoveryModule` ищет раздачи через API JacRed и Knaben.
+Результаты доступны только владельцу. Для гостя backend задаёт случайную
+HttpOnly cookie. Для аккаунта используется собственный идентификатор.
+Сайт передаёт выбранный magnet [локальному помощнику](./companion.md).
+Загрузка раздачи и подготовка потока выполняются на устройстве зрителя.
 
 ## Друзья и комнаты
 
-`ApplicationModule` подключает `FriendsModule` в обоих режимах. PostgreSQL хранит
+`FriendsModule` отвечает за связи между пользователями. PostgreSQL хранит
 отношения пользователей, блокировки, настройки видимости и общий список пары.
 `FriendsSocket` группирует соединения по пользователю, проверяет сессию и точное
 совпадение Origin с `FRONTEND_ORIGIN` при подключении к `/api/v1/friends/live`.
 Через этот канал приходят уведомления об изменениях, реакции и сигналы WebRTC.
 При проксировании этого пути требуется поддержка WebSocket Upgrade.
 
-Только `app.public.module.ts` подключает `RoomsModule`. Контроллер обслуживает
+Контроллер в `RoomsModule` обслуживает
 как [комнаты](./watch-party.md), так и [списки друзей](./public-user-content-api.md#друзья-и-общие-списки).
 `RoomsService` хранит комнаты, запросы, приглашения и чат в памяти процесса.
 Перезапуск backend завершает комнаты. Несколько экземпляров без общего состояния
@@ -64,10 +61,12 @@ playback repository и media workers. Он работает при отключ�
 
 ## Границы ответственности
 
-- `main.ts` / `app.module.ts` составляют Home; `main.public.ts` / `app.public.module.ts` — Public.
-- `bootstrap.ts` содержит общую глобальную HTTP-конфигурацию; `application.module.ts` подключает общие бизнес-модули без копирования логики.
-- `tsconfig.public.json` компилирует только граф Public и команды каталога. Docker target `public` не содержит Home workers/controllers/client или FFmpeg; `home` сохраняет их.
-- Общий HealthController получает Home readiness через отдельный provider; Public отвечает `disabled`, не создавая engine/media workers. Torrent metrics относятся только к Home.
+- `main.ts` запускает приложение NestJS с корневым модулем `AppModule`.
+- Сборка backend включает API и команды обслуживания каталога.
+- Для совместимости [HealthController](../backend/src/health/health.controller.ts)
+  возвращает `disabled` в `features.torrent.status` и в ответе на
+  `GET /api/v1/health/ready/torrent`. Доступность поиска раздач и состояние
+  локального помощника проверяются отдельно.
 - Controller отвечает за HTTP-границу, DTO и guards.
 - Service реализует сценарии и бизнес-правила.
 - Repository изолирует PostgreSQL от предметной логики.
@@ -120,7 +119,7 @@ VeoVeo и Filmix не регистрируются. Значения ключе�
 
 ### Поиск, детали и сводки на стенде Axum
 
-В Home и Public при заданном `DATABASE_URL` доступны [три маршрута](../server/src/media/http.rs)
+При заданном `DATABASE_URL` доступны [три маршрута](../server/src/media/http.rs)
 под `/api/v1/media`. У всех ответов стоит `Cache-Control: no-store`.
 В рабочей среде запросы по-прежнему принимает NestJS.
 
@@ -154,7 +153,7 @@ VeoVeo и Filmix не регистрируются. Значения ключе�
 
 ### Детский раздел, рекомендации и релизы в Axum
 
-На стенде Home и Public с `DATABASE_URL` доступны ещё пять GET под
+На стенде с `DATABASE_URL` доступны ещё пять GET под
 `/api/v1/media`. В рабочей среде маршруты и прогрев по-прежнему ведёт NestJS.
 
 - [Детская главная](../server/src/catalog/http/home.rs) `kids` берёт из
@@ -195,7 +194,7 @@ VeoVeo и Filmix не регистрируются. Значения ключе�
 
 ### Транспорт поставщиков в Axum на стенде
 
-В Home и Public [адаптер media-engine](../server/src/media.rs) подключён к Axum.
+[Адаптер media-engine](../server/src/media.rs) подключён к Axum.
 В рабочей среде внешние маршруты обслуживает NestJS. Транспорт проверяет адреса
 всех ответов DNS и соединяется по выбранному публичному IP. Для HTTPS имя
 поставщика остаётся в TLS и Host. Без `MEDIA_EGRESS_SOCKET` соединение идёт
@@ -217,7 +216,7 @@ Alloha и Mirage они запрещены, для Aderom и AniLiberty допу
 
 ### Выбор видео в Axum
 
-На [стенде Home и Public](../backend/test/contracts/README.md#выбор-видео-b04-06)
+На [стенде](../backend/test/contracts/README.md#выбор-видео-b04-06)
 с DATABASE_URL доступен [GET /api/v1/media/{locator}/availability](../server/src/media/availability.rs).
 Ответ имеет Cache-Control no-store. Пример выбора серии
 `?seasonNumber=1&episodeNumber=13&absoluteEpisodeNumber=13`.
@@ -261,7 +260,7 @@ HTTP 400 с JSON. После начала потока ошибка приход
 
 ### Внешние изображения и SEO в Axum
 
-На [стенде Home и Public](../backend/test/contracts/README.md#внешние-изображения-и-seo-b04-05)
+На [стенде](../backend/test/contracts/README.md#внешние-изображения-и-seo-b04-05)
 с DATABASE_URL [три GET](../server/src/media/artwork.rs) под
 `/api/v1/media/artwork` доступны при заданном MEDIA_EGRESS_SOCKET.
 `external?url=…` принимает только HTTPS с разрешённым доменом и путём,
@@ -297,7 +296,7 @@ TelegramBot и `share=telegram` предпочитают постер. Кано�
 
 ### Поиск и внешние изображения
 
-В Home и Public обычный поиск через Media Engine сохраняет доступные карточки при
+Обычный поиск через Media Engine сохраняет доступные карточки при
 частичном отказе провайдеров. Если при таком отказе выдача пуста, `GET /api/v1/media/search`
 возвращает 503 и интерфейс предлагает повторить поиск. Пустой ответ движка со сбоями
 не кешируется. Для успешного пустого ответа срок свежести составляет 15 секунд
@@ -323,7 +322,7 @@ TelegramBot и `share=telegram` предпочитают постер. Кано�
 
 ## Карточки истории и избранного
 
-[История в Axum](../server/src/media/history.rs) на стенде Home и Public
+[История в Axum](../server/src/media/history.rs) на стенде
 возвращает до 100 последних открытий по времени от новых к старым,
 при равенстве по возрастанию mediaRef. Это предел списка Web.
 Старые записи остаются в БД до удаления или очистки. Перед выборкой сервер
@@ -331,7 +330,7 @@ TelegramBot и `share=telegram` предпочитают постер. Кано�
 истории входят в одну транзакцию. [Рабочий NestJS](../backend/src/history/history.service.ts)
 возвращает весь список и выполняет перенос отдельно.
 
-[Избранное в Axum](../server/src/media/favorites.rs) на стенде обоих режимов
+[Избранное в Axum](../server/src/media/favorites.rs) на стенде
 возвращает весь список по убыванию added_at, при равенстве по возрастанию
 media_ref. POST принимает от 1 до 100 разных ссылок. Алиасы одной работы
 дают одну запись, повтор не меняет дату. Сервер проверяет весь пакет до
@@ -345,13 +344,12 @@ DELETE удаляет работу и по алиасу, и по текущем�
 обновляются при чтении после записи.
 
 [Продолжение просмотра в Axum](../server/src/media/watching.rs) на стенде
-Home и Public хранит до пяти работ на аккаунт. GET исправляет старые ключи
+хранит до пяти работ на аккаунт. GET исправляет старые ключи
 только владельца. PUT и DELETE совмещают перенос с изменением очереди.
 После блокировки реестра и повторного разрешения ключа сервер блокирует
 строку владельца, чтобы одновременные PUT разных работ сохранили лимит.
 Сортировка по убыванию updated_at, при равенстве по возрастанию media_ref.
-Время записи задаёт сервер. [Правила прогресса](playback.md#аккаунтный-прогресс)
-одинаковы для Home и Public.
+Время записи задаёт сервер. См. [правила прогресса](playback.md#аккаунтный-прогресс).
 
 При пакетном разрешении ссылок сервис повторно использует известные маршруты
 произведений. Для запасной карточки аниме не требуется строить цепочку сезонов.
@@ -366,7 +364,7 @@ Home и Public хранит до пяти работ на аккаунт. GET и
 - Синхронизация полностью собирает staging-редакцию и публикует её атомарно. Незавершённый staging не влияет на текущие ответы.
 - Удалённые из новой редакции произведения становятся inactive, но остаются разрешимыми для старых URL, избранного, истории и «Продолжить просмотр».
 - В [изолированном пилоте Axum](../backend/test/contracts/README.md#оригиналы-на-axum)
-  Home и Public поддерживают GET и HEAD локальных оригиналов poster и backdrop
+  доступны GET и HEAD локальных оригиналов poster и backdrop
   с теми же ETag и кешем. Симлинки в хранилище возвращают 404. Маршрутизация
   приложения, публикация и очистка в рабочей среде остаются у NestJS.
 - На стенде [catalog-sync](../CATALOG_ASSETS_GUIDE.md#rust-на-изолированном-стенде)
@@ -380,7 +378,7 @@ Home и Public хранит до пяти работ на аккаунт. GET и
   Холодный GET видит результат сразу после commit. Прогретый GET каталога
   может возвращать прежнюю редакцию до минуты.
 - [Варианты Axum](../backend/test/contracts/README.md#варианты-изображений-b03-06)
-  используют тот же дисковый кеш в обоих режимах. К URL фона можно добавить
+  используют тот же дисковый кеш. К URL фона можно добавить
   `/card`, `/player-v1/:width` (640, 1280, 1920, 2560) или `/hero-v1/:width`
   (640, 960, 1280, 1920, 2560, 2880). Для постера доступны `/card-v1/:width`
   (192, 384, 512) и `/telegram-v1.jpg` (JPEG до 640×960). Остальные варианты
@@ -405,35 +403,20 @@ Home и Public хранит до пяти работ на аккаунт. GET и
 - Search, details, availability, playback и account-scoped endpoints остаются динамическими и используют `no-store` там, где ответ нельзя разделять между пользователями.
 - Cleanup assets по умолчанию работает как dry-run, соблюдает grace period, не выходит за настроенный storage root и защищает ссылки published, staging и retired-редакций.
 
-## Домашние торрент-сессии
+## Поиск раздач
 
-Поиск обращается через `TorrentCatalogsService` к JacRed и Knaben v2 API параллельно;
-JacRed имеет настраиваемые резервные origins и принимает полный известный каталог
-трекеров с проверкой topic host, включая объединённые записи. Запросы ограничены
-4 секундами/2 MiB без редиректов, отказы получают минутный cooldown. Кэш до 100 ответов
-свежий одну минуту; при ошибке того же API результат до 10 минут помечается stale.
-Результаты другого API сохраняются, дубликаты hash+tracker удаляются. Magnet и URLs
-не пересекают HTTP-границу: кандидат по-прежнему получает owner-scoped opaque ref.
-Конфигурация и проверка сети — в [backend README](../backend/README.md).
-
-Модуль `torrent` сохраняет owner/CSRF/version/generation проверки Home. Выбор
-видеофайла выполняется по opaque fileRef с ожидаемой version, сбрасывает прежние
-probe/audio/timeline и переводит сессию в probing с новым поколением. Сервис останавливает
-только предыдущее поколение worker; готовность нового файла подтверждается после probe
-и подготовки воспроизведения.
-
-В displayName доступны безопасные относительные папки раздачи для распознавания сезонов.
-Общая корневая папка без сезонного смысла удаляется; абсолютные пути и traversal
-заменяются basename. Имя ограничено 255 Unicode code points по контракту repository.
-Пути служат отображению и не заменяют opaque refs в командах; внутренние engine IDs
-и числовые индексы не публикуются. Правила запуска и продолжения — в
-[playback](./playback.md#торрент-сборники), эксплуатация — в [Home](./home-torrent.md).
+[`TorrentCatalogsService`](../backend/src/torrent/torrent-catalogs.service.ts)
+опрашивает JacRed, его резервные адреса и затем Knaben до первого успешного
+ответа. Пустой ответ также завершает поиск. При отказах используются
+[ограниченный кеш и пауза между повторами](./torrent-discovery.md).
+Список кандидатов содержит непрозрачные ссылки. После выбора только владелец
+может получить проверенный magnet через [resolve](./companion.md#discovery-и-граница-locators).
 
 ## Пользовательские данные и безопасность
 
 - Пароли хешируются Argon2id.
 - Клиент получает opaque session token только в HttpOnly cookie; база хранит SHA-256 digest.
-- В Home и Public с `DATABASE_URL` [Axum](../server/src/auth.rs) поддерживает
+- С `DATABASE_URL` [Axum](../server/src/auth.rs) поддерживает
   `GET /api/v1/auth/me` с cookie NestJS и `Cache-Control: no-store`.
   Без действующей сессии возвращается `data.user=null`. Запрос удаляет только
   истёкшую сессию с указанным хешем. Подтверждение почты или Telegram,
@@ -458,7 +441,7 @@ probe/audio/timeline и переводит сессию в probing с новым
   503 `MAIL_NOT_CONFIGURED` до создания пользователя или токена.
   Интерфейс показывает сообщение без предложения повторить отправку. Восстановление пароля сохраняет нейтральный ответ и не заменяет токен, если почта не настроена. Подтверждение email перед входом остаётся обязательным.
 - На [стенде B05-03](../backend/test/contracts/README.md#регистрация-b05-03)
-  в обоих режимах [Axum](../server/src/auth/registration.rs) с БД обслуживает
+  [Axum](../server/src/auth/registration.rs) с БД обслуживает
   POST `/api/v1/auth/register`, `/api/v1/auth/resend-verification` и
   `/api/v1/auth/verify-email`. Нужен CSRF, сессия не создаётся.
   Регистрация сохраняет пользователя, shared_watching и хеш ссылки одной
@@ -471,7 +454,7 @@ probe/audio/timeline и переводит сессию в probing с новым
   ключа прокси. В рабочем окружении владельцем остаётся NestJS.
 - На [стенде B05-04](../backend/test/contracts/README.md#вход-по-паролю-b05-04)
   [Axum](../server/src/auth/login.rs) принимает POST `/api/v1/auth/login`
-  с CSRF в Home и Public. Лимит — пять попыток за минуту на IP по правилам
+  с CSRF. Лимит — пять попыток за минуту на IP по правилам
   доверенного Caddy из B05-03. После Argon2id транзакция повторно сверяет
   пользователя, email и хеш под FOR SHARE, проверяет подтверждение и бан.
   В sessions попадает SHA-256 случайного токена, клиент получает
@@ -482,7 +465,7 @@ probe/audio/timeline и переводит сессию в probing с новым
   сессии сохраняются, возвращаются общий лимит Caddy и риск выдачи сессии
   при одновременном сбросе пароля. Рабочий владелец и отзыв остаются у NestJS.
 - На [стенде B05-05](../backend/test/contracts/README.md#вход-через-telegram-b05-05)
-  [Axum](../server/src/auth/registration/telegram.rs) обслуживает в обоих режимах
+  [Axum](../server/src/auth/registration/telegram.rs) обслуживает
   GET `/api/v1/auth/telegram`, POST `telegram/start` и GET `telegram/callback`.
   Нужны TELEGRAM_CLIENT_ID, TELEGRAM_CLIENT_SECRET и TELEGRAM_REDIRECT_URI
   с путём `/api/v1/auth/telegram/callback`, HTTPS вне localhost и 127.0.0.1.
@@ -546,7 +529,7 @@ probe/audio/timeline и переводит сессию в probing с новым
 
 ### Оценки на стенде B06-05
 
-В Home и Public [Axum](../server/src/media/ratings.rs) принимает личные
+[Axum](../server/src/media/ratings.rs) принимает личные
 GET, PUT и DELETE оценки и гостевой GET сводки. На рабочем сервере остаётся
 NestJS. Обе реализации возвращают `no-store`. Сводка учитывает только
 открытые оценки. Поиск карточки может объединить работы у всех владельцев.

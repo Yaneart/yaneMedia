@@ -181,10 +181,6 @@ describe('torrent discovery', () => {
     expect(result.locator.kind).toBe('magnet');
     expect(result.locator.value).toContain('xt=');
     expect(Date.parse(result.expiresAt) - Date.now()).toBeLessThanOrEqual(120_000);
-    const home = service.homeCandidate('owner-2', candidates[0].candidateRef);
-    expect(home.mediaRef).toBe(mediaRef);
-    expect(home.input).toContain('xt=');
-    expect(new URL(home.input).searchParams.getAll('tr')).toHaveLength(0);
     expect(new URL(result.locator.value).searchParams.getAll('tr')).toEqual([
       'udp://tracker.opentrackr.org:1337/announce',
       'udp://open.demonii.com:1337/announce',

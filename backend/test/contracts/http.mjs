@@ -42,7 +42,7 @@ if (target === 'seed') {
 
 const base = new URL(target);
 assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(base.hostname) && base.origin === target);
-assert.ok([undefined, '--nest-home', '--nest-public', '--health', '--errors'].includes(option));
+assert.ok([undefined, '--nest-public', '--health', '--errors'].includes(option));
 if (option?.startsWith('--nest-')) {
   for (let i = 0; i < 60; i++) {
     try {
@@ -58,7 +58,7 @@ if (option?.startsWith('--nest-')) {
     signal: AbortSignal.timeout(5000),
     redirect: 'manual',
   });
-  assert.equal(rooms.status, option === '--nest-home' ? 404 : 401);
+  assert.equal(rooms.status, 401);
   await rooms.arrayBuffer();
 }
 
@@ -85,7 +85,7 @@ async function check(path, method, status, bytes, headers, request = {}) {
     vary: preflight ? 'Origin, Access-Control-Request-Headers' : 'Origin',
     'access-control-allow-origin': origin,
     'access-control-allow-credentials': 'true',
-    'access-control-expose-headers': 'Retry-After,ETag,Content-Location,X-YaneMedia-Subtitle-End',
+    'access-control-expose-headers': 'Retry-After,ETag,Content-Location',
     'access-control-allow-methods': preflight ? 'GET,HEAD,PUT,PATCH,POST,DELETE' : null,
     'access-control-allow-headers': preflight ? 'If-None-Match' : null,
     'set-cookie': null,

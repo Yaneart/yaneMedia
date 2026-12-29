@@ -32,13 +32,5 @@ import {
     TorrentRateGuard,
     TorrentAdmissionInterceptor,
   ],
-  exports: [
-    TorrentDiscoveryService,
-    TORRENT_DISCOVERY_PORT,
-    TorrentBudgets,
-    TorrentOriginGuard,
-    TorrentRateGuard,
-    TorrentAdmissionInterceptor,
-  ],
 })
 export class TorrentDiscoveryModule {}

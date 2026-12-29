@@ -2,7 +2,6 @@ import { connectPlayback, type RoomPlayback } from '@/features/rooms/playback';
 import type { MediaSourceOption } from '@/entities/media-source';
 import type { SelectOption } from '@/shared';
 import { createAdStatistics, playerAdEvents, type PlaybackAds } from '@/entities/playback-ads';
-import { rememberTorrentAudio, type TorrentSession } from '@/entities/torrent-session';
 import { WatchingContext } from '@/features/friends/WatchingContext';
 import { useLayoutEffect, useRef, useContext } from 'react';
 import { reportPlaybackStart } from '@/shared/lib/yandexMetrika';
@@ -17,7 +16,6 @@ import {
 } from '@yaneart/yaneplayer';
 import '@yaneart/yaneplayer';
 import { bindAutomaticPictureInPicture } from '../model/automaticPictureInPicture';
-import { createTorrentStream } from '../model/torrentStream';
 import { useAniLibertyPlaybackUrl } from '../model/useAniLibertyPlaybackUrl';
 import {
   createLocalTrackStream,
@@ -39,87 +37,12 @@ export type MediaVideoDirectControls = {
   ) => void | false;
 };
 
-export type TorrentVideoTimeline = {
-  audioMode?: 'separate';
-  generation?: number;
-  startPositionSeconds: number;
-  durationSeconds: number | null;
-  timeline: NonNullable<TorrentSession['playback']>['timeline'];
-  playbackRates: readonly number[];
-  audioTracks: NonNullable<TorrentSession['playback']>['audioTracks'];
-  selectedAudioTrackRef: string;
-  subtitleTracks?: NonNullable<TorrentSession['playback']>['subtitleTracks'];
-  output?: NonNullable<TorrentSession['playback']>['output'];
-  onReplace: (
-    positionSeconds: number,
-    signal: AbortSignal,
-    audioTrackRef?: string,
-    audioOnly?: boolean,
-  ) => Promise<TorrentSession>;
-};
-
-function torrentDescriptor(
-  source: MediaSourceOption,
-  title: string,
-  playback: Omit<TorrentVideoTimeline, 'onReplace'>,
-): PlayerSource {
-  return {
-    id: 'media',
-    revision: JSON.stringify([source.sourceRef, source.url, playback.timeline]),
-    kind: 'hls',
-    src: source.url,
-    title,
-    crossOrigin: 'use-credentials',
-    ...(playback.audioMode ? { hlsPlayback: 'mse' as const } : {}),
-    audioTracks: playback.audioTracks.map((track) => ({
-      id: track.ref,
-      label: track.label,
-      language: track.language ?? undefined,
-      channels: track.channels === null ? undefined : String(track.channels),
-      default: track.isDefault,
-    })),
-    subtitles: playback.subtitleTracks?.map((track) => ({
-      id: track.ref,
-      label: track.label,
-      language: track.language ?? undefined,
-      format: track.format,
-      loadTimeoutMs: 60_000,
-      src: track.url,
-      default: track.isDefault,
-      forced: track.isForced,
-      sdh: track.isSdh,
-      available: track.available,
-      unavailableReason: track.unavailableReason ?? undefined,
-      request: { allowedOrigins: [new URL(track.url).origin], credentials: 'include' as const },
-      fonts: track.fonts.map((font) => ({
-        src: font.url,
-        request: { allowedOrigins: [new URL(font.url).origin], credentials: 'include' as const },
-      })),
-    })),
-    timeline: {
-      mode: 'windowed-vod',
-      ...playback.timeline,
-      durationSeconds: playback.durationSeconds,
-      ...(playback.timeline.videoEndSeconds
-        ? { seekableRanges: [[0, playback.timeline.videoEndSeconds]] as const }
-        : {}),
-    },
-    capabilities: {
-      seek: 'host',
-      audio: 'host',
-      quality: 'none',
-      playbackRates: playback.playbackRates,
-    },
-  };
-}
-
 type MediaVideoRendererProps = {
   source: MediaSourceOption;
   mediaTitle: string;
   shouldAutoPlay: boolean;
   initialPositionSeconds: number;
   directControls?: MediaVideoDirectControls;
-  torrentTimeline?: TorrentVideoTimeline;
   localPlayback?: LocalPlayback;
   preferences?: PreferencesAdapter;
   onPlayer?: (player: HTMLElement | null) => void;
@@ -151,12 +74,10 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
   const loadedRevisionRef = useRef<string | null>(null);
   const loadedMediaRef = useRef<{ sourceRef: string; url: string } | null>(null);
   const resolvingUrlRef = useRef(false);
-  const torrentCommandRef = useRef<{ sourceRef: string } | null>(null);
   const torrentAudioRef = useRef<string | null>(null);
   const torrentTextRef = useRef<{
     text: PlayerEvent['snapshot']['textTracks'][number] | null;
   } | null>(null);
-  const streamRef = useRef<ReturnType<typeof createTorrentStream> | null>(null);
   const localStreamRef = useRef<ReturnType<typeof createLocalTrackStream> | null>(null);
   const appliedLocalRef = useRef<LocalPlayback | null>(null);
   const localCommandRef = useRef(false);
@@ -184,8 +105,6 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
   useLayoutEffect(() => {
     const player = document.createElement('yane-player');
     elementRef.current = player;
-    const stream = createTorrentStream(player);
-    streamRef.current = stream;
     const localStream = createLocalTrackStream(
       player,
       (source, position, signal, textDelay) =>
@@ -203,7 +122,6 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
     let previousPlayback = 'idle';
     let previousIntent: PlayerEvent['snapshot']['intent'] = 'paused';
     let seeking = false;
-    let renewedRevision: string | null = null;
     let advancedRevision: string | null = null;
     let playingAtEnd = false;
     let midrollRunning = false;
@@ -221,66 +139,6 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
       confirmed.props.onProgress(confirmed.position, confirmed.duration, 'pause');
       confirmed.props.onPause();
     };
-    const continueTorrent = (snapshot: PlayerEvent['snapshot']) => {
-      const identity = JSON.stringify(snapshot.source);
-      if (
-        disposed ||
-        torrentCommandRef.current ||
-        !propsRef.current.torrentTimeline ||
-        propsRef.current.torrentTimeline.timeline.continuous ||
-        snapshot.pending ||
-        snapshot.playback !== 'ended' ||
-        snapshot.intent !== 'playing' ||
-        snapshot.source?.revision !== loadedRevisionRef.current ||
-        initializingRef.current ||
-        renewedRevision === identity ||
-        snapshot.positionSeconds === null ||
-        (snapshot.durationSeconds !== null &&
-          snapshot.positionSeconds >= snapshot.durationSeconds - 0.5)
-      )
-        return;
-      renewedRevision = identity;
-      const edge = Math.max(
-        snapshot.positionSeconds,
-        ...snapshot.seekable.map((range) => range[1]),
-      );
-      // A text command may have held the queue when EOF fired. State changes
-      // also retry admission once it settles, once per completed revision.
-      void player.seek(edge + 0.001).catch(() => {
-        /* yp-error reports command failures. */
-      });
-    };
-    const replaceTorrent = async (position: number, signal: AbortSignal, audioId?: string) => {
-      const command = { sourceRef: propsRef.current.source.sourceRef };
-      torrentCommandRef.current = command;
-      torrentAudioRef.current = null;
-      try {
-        const current = propsRef.current;
-        const ready = await current.torrentTimeline!.onReplace(position, signal, audioId);
-        signal.throwIfAborted();
-        if (disposed || !ready.playback)
-          throw new DOMException('Playback change cancelled', 'AbortError');
-        const descriptor = torrentDescriptor(
-          {
-            ...current.source,
-            sourceRef: `torrent:${ready.id}:${ready.playback.generation}`,
-            url: ready.playback.hlsUrl,
-          },
-          current.mediaTitle,
-          ready.playback,
-        );
-        loadedRevisionRef.current = descriptor.revision;
-        stream.configure(ready.playback.hlsUrl, ready.playback, descriptor.revision);
-        const selected = ready.playback.audioTracks.find(
-          (track) => track.ref === ready.playback!.selectedAudioTrackRef,
-        );
-        if (audioId && selected) rememberTorrentAudio(selected);
-        torrentAudioRef.current = ready.playback.selectedAudioTrackRef;
-        return { source: descriptor, selection: { audioId: ready.playback.selectedAudioTrackRef } };
-      } finally {
-        if (torrentCommandRef.current === command) torrentCommandRef.current = null;
-      }
-    };
     const report = (
       event: PlayerEvent,
       reason: Parameters<MediaVideoRendererProps['onProgress']>[2],
@@ -288,7 +146,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
       const { snapshot } = event;
       const captionsOnly =
         snapshot.pending?.type === 'text' ||
-        ((propsRef.current.torrentTimeline || propsRef.current.localPlayback) &&
+        (propsRef.current.localPlayback &&
           snapshot.captions?.status === 'loading' &&
           snapshot.playback === 'playing' &&
           snapshot.selection?.audioId === torrentAudioRef.current);
@@ -338,7 +196,6 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
         const current = player.runtime?.getSnapshot();
         let attempted = false;
         let played = false;
-        let stopKeepingViewerActive: (() => void) | undefined;
         let statistics: ReturnType<typeof createAdStatistics> = null;
         try {
           if (
@@ -356,7 +213,6 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
             return;
           report({ ...event, snapshot: current }, 'periodic');
           attempted = true;
-          stopKeepingViewerActive = stream.keepViewerActive(current.positionSeconds);
           statistics = createAdStatistics('midroll', propsRef.current.playbackAds?.clipIds);
           adStatisticsRef.current = statistics;
           played = await player.playAdBreak(midroll.adBreak);
@@ -364,7 +220,6 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
           // A rejected break should leave content playback available.
         } finally {
           if (adStatisticsRef.current === statistics) adStatisticsRef.current = null;
-          stopKeepingViewerActive?.();
           if (attempted) midroll.clock.finish(played);
           else midroll.clock.suspend();
           if (attempted) synchronize = connectPlayback(player);
@@ -410,7 +265,6 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
       }
       const { snapshot } = event;
       const identity = JSON.stringify(snapshot.source);
-      stream.update(snapshot);
       localStream.update(snapshot);
       if (initializingRef.current?.preroll || midrollRunning) return;
       trackMidroll(event, identity);
@@ -479,7 +333,6 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
         previousPlayback = snapshot.playback;
       }
       previousIntent = snapshot.intent;
-      continueTorrent(snapshot);
     };
     settleSourceRef.current = () => {
       const snapshot = player.runtime?.getSnapshot();
@@ -498,23 +351,9 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
         event.source?.revision !== loadedRevisionRef.current
       )
         return;
-      stream.update(event.snapshot);
       localStream.update(event.snapshot);
       if (initializingRef.current?.preroll || midrollRunning) return;
-      const windowEnded =
-        event.snapshot.playback === 'ended' &&
-        propsRef.current.torrentTimeline &&
-        !propsRef.current.torrentTimeline.timeline.continuous &&
-        (event.snapshot.durationSeconds === null ||
-          (event.snapshot.positionSeconds ?? 0) < event.snapshot.durationSeconds - 0.5);
-      report(
-        event,
-        event.snapshot.playback === 'ended' && !windowEnded
-          ? 'ended'
-          : seeking
-            ? 'seek'
-            : 'periodic',
-      );
+      report(event, event.snapshot.playback === 'ended' ? 'ended' : seeking ? 'seek' : 'periodic');
       if (!event.snapshot.pending) seeking = false;
     };
     const onError = ({ detail: event }: CustomEvent<PlayerEvent>) => {
@@ -529,7 +368,6 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
       // Autoplay denial and command/platform errors keep explicit controls usable.
       if (
         event.snapshot.playback === 'error' &&
-        !torrentCommandRef.current &&
         !localCommandRef.current &&
         !propsRef.current.navigation?.pending
       )
@@ -546,19 +384,13 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
         event.snapshot.pending
       )
         return;
-      continueTorrent(event.snapshot);
       const { snapshot } = event;
       const atEnd =
         snapshot.durationSeconds !== null &&
         (snapshot.positionSeconds ?? 0) >= snapshot.durationSeconds - 0.5;
+      setWatching?.(undefined);
       if (
-        !propsRef.current.torrentTimeline ||
-        propsRef.current.torrentTimeline.timeline.continuous ||
-        atEnd
-      )
-        setWatching?.(undefined);
-      if (
-        (propsRef.current.torrentTimeline || propsRef.current.localPlayback) &&
+        propsRef.current.localPlayback &&
         propsRef.current.navigation?.autoAdvance &&
         propsRef.current.navigation.next &&
         playingAtEnd &&
@@ -617,63 +449,6 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
             .finally(() => {
               localCommandRef.current = false;
             });
-        }
-        if (current.torrentTimeline) {
-          if (command.type !== 'seek' && command.type !== 'audio')
-            return Promise.reject(new Error('Unsupported torrent command'));
-          if (
-            command.target.positionSeconds === undefined &&
-            command.target.audioId === torrentAudioRef.current
-          )
-            return Promise.resolve({ selection: { audioId: command.target.audioId } });
-          const position =
-            command.target.positionSeconds ??
-            initializingRef.current?.position ??
-            context.positionSeconds;
-          if (position === null || position === undefined)
-            return Promise.reject(new Error('Torrent position unavailable'));
-          if (command.type === 'audio' && current.torrentTimeline.audioMode === 'separate') {
-            const audioId = command.target.audioId!;
-            torrentCommandRef.current = { sourceRef: current.source.sourceRef };
-            return current.torrentTimeline
-              .onReplace(position, context.signal, audioId, true)
-              .then((ready) => {
-                context.signal.throwIfAborted();
-                if (
-                  disposed ||
-                  !ready.playback ||
-                  ready.playback.generation !== current.torrentTimeline!.generation ||
-                  ready.playback.hlsUrl !== current.source.url
-                )
-                  throw new Error('Audio source replaced');
-                const index = ready.playback.audioTracks.findIndex(
-                  (track) => track.ref === audioId,
-                );
-                if (
-                  index < 0 ||
-                  ready.playback.selectedAudioTrackRef !== audioId ||
-                  !ready.playback.durationSeconds
-                )
-                  throw new Error('Audio selection unconfirmed');
-                stream.configure(ready.playback.hlsUrl, ready.playback, loadedRevisionRef.current!);
-                torrentAudioRef.current = audioId;
-                rememberTorrentAudio(ready.playback.audioTracks[index]!);
-                return {
-                  selection: { audioId },
-                  audioRendition: {
-                    id: String(index),
-                    durationSeconds: ready.playback.durationSeconds,
-                    ...(ready.playback.audioPositionSeconds !== undefined
-                      ? { positionSeconds: ready.playback.audioPositionSeconds }
-                      : {}),
-                  },
-                };
-              })
-              .finally(() => {
-                torrentCommandRef.current = null;
-              });
-          }
-          return replaceTorrent(position, context.signal, command.target.audioId);
         }
         const controls = current.directControls;
         const audioId = command.target.audioId ?? controls?.selectedTrackKey ?? null;
@@ -747,10 +522,8 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
       propsRef.current.playbackAds?.midroll?.clock.suspend();
       flush();
       window.removeEventListener('pagehide', flush);
-      stream.dispose();
       localStream.dispose();
       localStreamRef.current = null;
-      streamRef.current = null;
       player.removeEventListener('yp-statechange', onState);
       player.removeEventListener('yp-positionchange', onPosition);
       player.removeEventListener('yp-error', onError);
@@ -769,7 +542,6 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
       initializingRef.current = null;
       appliedLocalRef.current = null;
       localCommandRef.current = false;
-      torrentCommandRef.current = null;
       torrentAudioRef.current = null;
       torrentTextRef.current = null;
     };
@@ -787,7 +559,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
       return;
     }
     const player = elementRef.current!;
-    const { source, directControls: controls, torrentTimeline: timeline } = props;
+    const { source, directControls: controls } = props;
     const local = props.localPlayback;
     const launch = props.playbackAds?.launch;
     const newLaunch = launch && loadedLaunchRef.current !== launch;
@@ -795,37 +567,35 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
     navigationPendingRef.current = !!props.navigation?.pending;
     const descriptor: PlayerSource = local
       ? localTrackSource(local.source)
-      : timeline
-        ? torrentDescriptor(source, props.mediaTitle, timeline)
-        : {
-            id: 'media',
-            revision: JSON.stringify([
-              source.sourceRef,
-              playbackUrl === source.url ? source.url : [source.url, playbackUrl],
-              controls?.tracks,
-              controls?.qualities,
-            ]),
-            kind: source.kind as 'mp4' | 'hls',
-            src: playbackUrl,
-            ...(source.kind === 'hls' ? { hlsRedirects: 'follow' as const } : {}),
-            // VideoHUB serves native MP4 without CORS response headers.
-            ...(source.kind === 'mp4' && source.provider === 'videohub-streaming'
-              ? { crossOrigin: null }
-              : {}),
-            title: props.mediaTitle,
-            audioTracks: controls?.tracks.map(({ value, label, language }) => ({
-              id: value,
-              label,
-              language,
-            })),
-            qualities: controls?.qualities.map(({ value, label }) => ({ id: value, label })),
-            capabilities: {
-              audio: controls && controls.tracks.length > 1 ? 'host' : 'transport',
-              quality: controls && controls.qualities.length > 1 ? 'host' : 'transport',
-              autoQuality: false,
-            },
-          };
-    if ((timeline || local) && props.navigation?.pending && !torrentTextRef.current) {
+      : {
+          id: 'media',
+          revision: JSON.stringify([
+            source.sourceRef,
+            playbackUrl === source.url ? source.url : [source.url, playbackUrl],
+            controls?.tracks,
+            controls?.qualities,
+          ]),
+          kind: source.kind as 'mp4' | 'hls',
+          src: playbackUrl,
+          ...(source.kind === 'hls' ? { hlsRedirects: 'follow' as const } : {}),
+          // VideoHUB serves native MP4 without CORS response headers.
+          ...(source.kind === 'mp4' && source.provider === 'videohub-streaming'
+            ? { crossOrigin: null }
+            : {}),
+          title: props.mediaTitle,
+          audioTracks: controls?.tracks.map(({ value, label, language }) => ({
+            id: value,
+            label,
+            language,
+          })),
+          qualities: controls?.qualities.map(({ value, label }) => ({ id: value, label })),
+          capabilities: {
+            audio: controls && controls.tracks.length > 1 ? 'host' : 'transport',
+            quality: controls && controls.qualities.length > 1 ? 'host' : 'transport',
+            autoQuality: false,
+          },
+        };
+    if (local && props.navigation?.pending && !torrentTextRef.current) {
       const snapshot = player.runtime?.getSnapshot();
       torrentTextRef.current = {
         text: snapshot?.textTracks?.find((track) => track.id === snapshot.selection.textId) ?? null,
@@ -840,30 +610,23 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
     player.label = `Плеер ${source.label}: ${props.mediaTitle}`;
     // A rolling HLS window emits media EOF before the episode finishes.
     // Only the confirmed absolute episode end may advance torrent files.
-    player.navigation =
-      timeline || local ? { ...props.navigation, autoAdvance: false } : (props.navigation ?? {});
-    const timeout = timeline || local ? 125_000 : 15_000;
+    player.navigation = local
+      ? { ...props.navigation, autoAdvance: false }
+      : (props.navigation ?? {});
+    const timeout = local ? 125_000 : 15_000;
     if (player.commandTimeoutMs !== timeout) player.commandTimeoutMs = timeout;
     if (!newLaunch && local && appliedLocalRef.current === local) {
       if (navigationSettled) settleSourceRef.current();
       return;
     }
-    const command = torrentCommandRef.current;
-    // Host commands own generation updates only within their torrent session.
-    // A different release/provider must replace the source immediately, which
-    // aborts the old command through the player's source lifetime.
     if (
-      (command &&
-        source.provider === 'torrent' &&
-        command.sourceRef.split(':').slice(0, 2).join(':') ===
-          source.sourceRef.split(':').slice(0, 2).join(':')) ||
-      (!newLaunch &&
-        loadedSourceIdRef.current === descriptor.id &&
-        loadedRevisionRef.current === descriptor.revision)
+      !newLaunch &&
+      loadedSourceIdRef.current === descriptor.id &&
+      loadedRevisionRef.current === descriptor.revision
     )
       return;
     const sameMedia =
-      !newLaunch && !timeline && !local && loadedMediaRef.current?.sourceRef === source.sourceRef;
+      !newLaunch && !local && loadedMediaRef.current?.sourceRef === source.sourceRef;
     const current = sameMedia ? player.runtime?.getSnapshot() : undefined;
     // Refreshing the available tracks would reset the transport. Defer it while the user watches.
     if (
@@ -891,10 +654,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
       ? ((!current?.pending ? current?.positionSeconds : null) ?? initializingRef.current?.position)
       : null;
     const torrentTracks =
-      (timeline || local) &&
-      (loadedMediaRef.current?.sourceRef.startsWith('torrent:') || appliedLocalRef.current)
-        ? player.runtime?.getSnapshot()
-        : undefined;
+      local && appliedLocalRef.current ? player.runtime?.getSnapshot() : undefined;
     const previousText = torrentTextRef.current
       ? torrentTextRef.current.text
       : torrentTracks?.textTracks?.find((track) => track.id === torrentTracks.selection.textId);
@@ -905,15 +665,12 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
         ? torrentTracks?.intent
         : undefined;
     torrentTextRef.current = null;
-    torrentCommandRef.current = null;
     loadedRevisionRef.current = descriptor.revision;
     loadedSourceIdRef.current = descriptor.id;
     if (launch) loadedLaunchRef.current = launch;
     appliedLocalRef.current = local ?? null;
     if (!sameMedia) setWatching?.(undefined);
     loadedMediaRef.current = { sourceRef: source.sourceRef, url: playbackUrl };
-    if (timeline) streamRef.current?.configure(source.url, timeline, descriptor.revision);
-    else streamRef.current?.dispose();
     if (local) localStreamRef.current?.configure(local.source);
     else localStreamRef.current?.dispose();
     if (replaceFromHost) {
@@ -925,32 +682,19 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
         },
       });
     } else {
-      torrentAudioRef.current = local?.audioId ?? timeline?.selectedAudioTrackRef ?? null;
+      torrentAudioRef.current = local?.audioId ?? null;
       const initial = {
         preroll: !!adBreak,
-        position: local
-          ? local.position
-          : timeline
-            ? timeline.timeline.continuous
-              ? Math.max(timeline.startPositionSeconds, props.initialPositionSeconds)
-              : timeline.startPositionSeconds
-            : (retainedPosition ?? props.initialPositionSeconds),
+        position: local ? local.position : (retainedPosition ?? props.initialPositionSeconds),
       };
       initializingRef.current = initial;
-      // Let HLS start at its first decodable frame when the timestamp at the
-      // beginning of a continuous Home stream is already ahead of zero.
-      const startAtFirstFrame =
-        timeline?.timeline.continuous &&
-        timeline.timeline.absoluteAnchorSeconds === 0 &&
-        timeline.timeline.mediaAnchorSeconds > 0 &&
-        initial.position === 0;
       const statistics = adBreak ? createAdStatistics('preroll', props.playbackAds?.clipIds) : null;
       adStatisticsRef.current = statistics;
       void player
         .setSource(descriptor, {
-          ...(startAtFirstFrame ? {} : { positionSeconds: initial.position }),
+          positionSeconds: initial.position,
           intent: current?.intent ?? localIntent ?? (props.shouldAutoPlay ? 'playing' : 'paused'),
-          ...(timeline || local ? { trackPreferences: { text: null } } : {}),
+          ...(local ? { trackPreferences: { text: null } } : {}),
           ...(adBreak ? { adBreak } : {}),
         })
         .then(async () => {
@@ -968,8 +712,6 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
           }
           const selection = player.runtime?.getSnapshot().selection;
           if (local && !selection?.audioId) await player.selectAudio(local.audioId);
-          if (timeline && !selection?.audioId)
-            await player.selectAudio(timeline.selectedAudioTrackRef);
           if (
             controls?.selectedTrackKey &&
             descriptor.capabilities?.audio === 'host' &&
@@ -978,13 +720,13 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
             await player.selectAudio(controls.selectedTrackKey);
           if (controls?.selectedQualityKey && descriptor.capabilities?.quality === 'host')
             await player.selectQuality(controls.selectedQualityKey);
-          if ((timeline || local) && initializingRef.current === initial) {
+          if (local && initializingRef.current === initial) {
             // Position and audio are ready. Captions are an independent choice;
             // their failure must not abort startup or defer the initial seek.
             initializingRef.current = null;
             settleSourceRef.current();
           }
-          if ((timeline || local) && !torrentTracks) {
+          if (local && !torrentTracks) {
             const preference = local
               ? local.textPreference
               : (
@@ -1005,7 +747,7 @@ export function MediaVideoRenderer(props: MediaVideoRendererProps) {
             )
               await player.selectText(target.id);
           }
-          if ((timeline || local) && previousText) {
+          if (local && previousText) {
             const target = player.runtime
               ?.getSnapshot()
               .textTracks.find(

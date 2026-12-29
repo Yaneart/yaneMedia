@@ -44,12 +44,12 @@ const cookies = {
   '/auth/telegram/start': [[flow, true]],
 };
 
-async function run(mode, copy, missing = false) {
+async function run(mode, copy, missing = false, production = true) {
   const settings = registration
     ? {
         TEST_SMTP: '1',
         SMTP_HOST: '127.0.0.1',
-        SMTP_PORT: mode === 'home' ? '465' : '1587',
+        SMTP_PORT: production ? '1587' : '465',
         SMTP_USER: 'fixture',
         SMTP_PASSWORD: 'fixture',
         MAIL_FROM: missing ? '' : 'test@example.org',
@@ -57,7 +57,7 @@ async function run(mode, copy, missing = false) {
         SSL_CERT_FILE: '/smtp/cert.pem',
       }
     : {};
-  if (registration && mode === 'public') settings.SESSION_TTL_DAYS = '7';
+  if (registration && production) settings.SESSION_TTL_DAYS = '7';
   if (!missing)
     Object.assign(settings, {
       TELEGRAM_CLIENT_ID: '123',
@@ -67,7 +67,7 @@ async function run(mode, copy, missing = false) {
   const key = require('node:crypto').randomBytes(32).toString('hex');
   if (community) settings.TEST_COMMUNITY = '1';
   if (library) settings.CURSOR_SECRET = require('node:crypto').randomBytes(32).toString('hex');
-  const name = mode + '_' + copy;
+  const name = (production ? mode : 'test') + '_' + copy;
   if (!missing)
     await connected('postgres', (db) => db.query('create database ' + name + ' template fixture'));
   const root = avatars ? '/avatars/' + name : '/fixture/profile';
@@ -78,7 +78,6 @@ async function run(mode, copy, missing = false) {
       PORT: '3100',
       DATABASE_URL: url + name,
       FRONTEND_ORIGIN: origin,
-      TORRENT_STREAMING_ENABLED: 'false',
       MEDIA_ASSETS_ROOT: '/fixture/media',
       PROFILE_ASSETS_ROOT: root,
       PLAYBACK_AD_VIDEOS_ROOT: '/fixture/ads',
@@ -106,7 +105,7 @@ async function run(mode, copy, missing = false) {
           ...process.env,
           ...settings,
           AUTH_PROXY_KEY: key,
-          NODE_ENV: registration && mode === 'public' ? 'production' : 'test',
+          NODE_ENV: registration && production ? 'production' : 'test',
           PORT: '3200',
           DATABASE_URL: url + name,
           FRONTEND_ORIGIN: origin,
@@ -175,7 +174,15 @@ async function run(mode, copy, missing = false) {
       );
     if (registration)
       return await connected(name, (db) =>
-        require('./registration.cjs').history({ db, pilot, missing, base, proxy, origin, mode }),
+        require('./registration.cjs').history({
+          db,
+          pilot,
+          missing,
+          base,
+          proxy,
+          origin,
+          production,
+        }),
       );
     return await connected(name, (db) =>
       history(mode, db, child, messages, pilot, children, key, settings.CURSOR_SECRET),
@@ -200,9 +207,7 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
     kids_pin_hash is not null pin, ratings_public, favorites_public, handle_changes,
     (select count(*)::int from sessions where user_id=u.id) sessions,
     exists(select from email_verification_tokens where user_id=u.id) verification,
-    exists(select from password_reset_tokens where user_id=u.id) reset,
-    (select state from torrent_sessions where owner_id=u.id) torrent,
-    (select version from torrent_sessions where owner_id=u.id) torrent_version
+    exists(select from password_reset_tokens where user_id=u.id) reset
     from users u order by display_name`);
   // Compare exact rows on denied requests, including opaque hashes. Never serialize these.
   const raw = () =>
@@ -210,8 +215,7 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
     (select jsonb_agg(e order by id) from moderation_events e) audit,
     (select jsonb_agg(s order by token_hash) from sessions s) sessions,
     (select jsonb_agg(t order by token_hash) from email_verification_tokens t) verification,
-    (select jsonb_agg(t order by token_hash) from password_reset_tokens t) reset,
-    (select jsonb_agg(t order by session_id) from torrent_sessions t) torrents`);
+    (select jsonb_agg(t order by token_hash) from password_reset_tokens t) reset`);
   const cookie = (jar) =>
     Object.entries(jar)
       .map(([k, v]) => k + '=' + v)
@@ -421,7 +425,6 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
     });
   if (community)
     return require('./community.cjs')({
-      mode,
       db,
       call,
       devices,
@@ -451,7 +454,6 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
     changeAddress,
     sessions,
     pilot,
-    mode,
     http,
     rows,
     child,
@@ -489,54 +491,54 @@ function compare(first, second) {
 async function main() {
   await prepare();
   if (library) await connected('fixture', require('./catalog-fixture.cjs').seed);
-  for (const mode of ['home', 'public']) {
-    if (switching) {
-      await run(mode, 1);
-      continue;
-    }
-    if (registration) {
-      const first = await run(mode, 1);
-      console.log(mode, 'Nest baseline passed');
-      const second = await run(mode, 2);
-      compare(first, second);
-      const unconfigured = await run(mode, 1, true);
-      compare(unconfigured, await run(mode, 2, true));
-      console.log(mode, 'registration, login, SMTP, limits and rollback passed');
-      continue;
-    }
-    const first = await run(mode, 1);
-    const second = await run(mode, 2);
-    if (browser) continue;
-    compare(first, second);
-    if (library || community) {
-      const output = JSON.stringify(first, null, 2);
-      assert(!/token_hash|yanemedia_session|password_hash/.test(output));
-      writeFileSync('/output/' + mode + '.json', output);
-      console.log(
-        mode,
-        first.length,
-        avatars
-          ? 'avatar checks per copy'
-          : profiles
-            ? 'profile requests per copy'
-            : community
-              ? 'community requests per copy'
-              : 'library requests per copy, 15 routes',
-      );
-      continue;
-    }
-    const logout = second.find(
-      (r) => r.path === '/auth/logout' && r.device === 'a' && r.status === 200,
-    );
-    for (const field of ['status', 'body', 'db', 'changes', 'signals']) {
-      const changed = second.with(second.indexOf(logout), { ...logout, [field]: null });
-      assert.throws(() => compare(first, changed), assert.AssertionError);
-    }
-    const output = JSON.stringify(first, null, 2);
-    assert(!/[a-zA-Z0-9_-]{43,}|fixture-password|updated-password/.test(output));
-    writeFileSync('/output/' + mode + '.json', output);
-    console.log(mode, first.length, 'requests per copy, mutation detected');
+  const mode = 'public';
+  if (switching) {
+    await run(mode, 1);
+    return;
   }
+  if (registration) {
+    const first = await run(mode, 1);
+    console.log(mode, 'Nest baseline passed');
+    const second = await run(mode, 2);
+    compare(first, second);
+    compare(await run(mode, 1, false, false), await run(mode, 2, false, false));
+    const unconfigured = await run(mode, 1, true);
+    compare(unconfigured, await run(mode, 2, true));
+    console.log(mode, 'registration, login, SMTP, limits and rollback passed');
+    return;
+  }
+  const first = await run(mode, 1);
+  const second = await run(mode, 2);
+  if (browser) return;
+  compare(first, second);
+  if (library || community) {
+    const output = JSON.stringify(first, null, 2);
+    assert(!/token_hash|yanemedia_session|password_hash/.test(output));
+    writeFileSync('/output/' + mode + '.json', output);
+    console.log(
+      mode,
+      first.length,
+      avatars
+        ? 'avatar checks per copy'
+        : profiles
+          ? 'profile requests per copy'
+          : community
+            ? 'community requests per copy'
+            : 'library requests per copy, 15 routes',
+    );
+    return;
+  }
+  const logout = second.find(
+    (r) => r.path === '/auth/logout' && r.device === 'a' && r.status === 200,
+  );
+  for (const field of ['status', 'body', 'db', 'changes', 'signals']) {
+    const changed = second.with(second.indexOf(logout), { ...logout, [field]: null });
+    assert.throws(() => compare(first, changed), assert.AssertionError);
+  }
+  const output = JSON.stringify(first, null, 2);
+  assert(!/[a-zA-Z0-9_-]{43,}|fixture-password|updated-password/.test(output));
+  writeFileSync('/output/' + mode + '.json', output);
+  console.log(mode, first.length, 'requests per copy, mutation detected');
 }
 main().catch((error) => {
   // Do not print payloads, SQL parameters, URLs or assertion diffs.
