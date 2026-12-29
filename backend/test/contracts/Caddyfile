@@ -63,7 +63,7 @@
 }
 
 (library) {
-	@library path /api/v1/history /api/v1/history/* /api/v1/favorites /api/v1/favorites/* /api/v1/continue-watching /api/v1/continue-watching/*
+	@library path_regexp library (?i)^/api/v1/((history|favorites|continue-watching)(/.*)?|media/[^/]+/(rating|ratings/summary)|profile/ratings)/?$
 	handle @library {
 		uri strip_suffix /
 		reverse_proxy 127.0.0.1:3200 {

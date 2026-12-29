@@ -14,7 +14,7 @@ struct Windows {
     swept: Option<Instant>,
 }
 
-pub(super) struct Limits {
+pub(crate) struct Limits {
     key: Option<HeaderValue>,
     windows: Mutex<Windows>,
 }

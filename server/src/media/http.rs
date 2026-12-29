@@ -58,6 +58,7 @@ pub(crate) fn router(
             get(availability::stream),
         )
         .route("/api/v1/media/summaries/resolve", post(resolve))
+        .merge(ratings::router(origin.clone()))
         .merge(favorites::router(origin.clone()))
         .merge(watching::router(origin.clone()))
         .merge(history::router(origin))

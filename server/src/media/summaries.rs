@@ -155,6 +155,19 @@ impl App {
         check_cards(&self.resolutions(refs).await?)
     }
 
+    pub(super) async fn cards(&self, refs: &[String]) -> Result<Vec<Option<Value>>, Problem> {
+        if refs.is_empty() {
+            return Ok(vec![]);
+        }
+        let results = self.resolutions(refs).await?;
+        if results.iter().all(|r| r.card.is_none()) && results.iter().any(|r| r.unavailable) {
+            return Err(Problem::Unavailable(
+                "Media catalog is temporarily unavailable",
+            ));
+        }
+        Ok(results.into_iter().map(|r| r.card).collect())
+    }
+
     pub(super) async fn resolve(&self, refs: &[String]) -> Result<Value, Problem> {
         let results = self.resolutions(refs).await?;
         let mut items = IndexMap::new();

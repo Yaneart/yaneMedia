@@ -58,6 +58,7 @@ async function run(mode, copy, missing = false) {
       TELEGRAM_REDIRECT_URI: origin + '/api/v1/auth/telegram/callback',
     });
   const key = require('node:crypto').randomBytes(32).toString('hex');
+  if (library) settings.CURSOR_SECRET = require('node:crypto').randomBytes(32).toString('hex');
   const name = mode + '_' + copy;
   if (!missing)
     await connected('postgres', (db) => db.query('create database ' + name + ' template fixture'));
@@ -136,14 +137,16 @@ async function run(mode, copy, missing = false) {
       return await connected(name, (db) =>
         require('./registration.cjs').history({ db, pilot, missing, base, proxy, origin, mode }),
       );
-    return await connected(name, (db) => history(mode, db, child, messages, pilot, children, key));
+    return await connected(name, (db) =>
+      history(mode, db, child, messages, pilot, children, key, settings.CURSOR_SECRET),
+    );
   } finally {
     global.fetch = http;
     for (const proc of children.reverse()) if (proc.kill()) await once(proc, 'exit');
   }
 }
 
-async function history(mode, db, child, messages, pilot, children, key) {
+async function history(mode, db, child, messages, pilot, children, key, cursorSecret) {
   let dispatcher;
   function changeAddress() {
     dispatcher = new Agent({ localAddress: '127.0.0.2' });
@@ -208,6 +211,11 @@ async function history(mode, db, child, messages, pilot, children, key) {
       const viaProxy =
         switching ||
         (pilot && !options.direct && (path === '/auth/me' || !dispatcher || options.forwarded));
+      if (options.trailing) {
+        const requestUrl = new URL(url);
+        requestUrl.pathname += '/';
+        url = requestUrl.href;
+      }
       const response = await http(viaProxy ? url.replace(base, proxy) : url, {
         ...init,
         dispatcher: options.dispatcher ?? (options.forwarded && !pilot ? undefined : dispatcher),
@@ -225,7 +233,9 @@ async function history(mode, db, child, messages, pilot, children, key) {
             ((library &&
               (path.startsWith('/history') ||
                 path.startsWith('/favorites') ||
-                path.startsWith('/continue-watching'))) ||
+                path.startsWith('/continue-watching') ||
+                path.startsWith('/media/') ||
+                path.startsWith('/profile'))) ||
             path === '/auth/me' ||
             (!library && path.startsWith('/profile'))
               ? 'axum'
@@ -348,7 +358,8 @@ async function history(mode, db, child, messages, pilot, children, key) {
     if (!options.difference) trace.push(record);
     return result;
   }
-  if (library) return require('./library.cjs')({ db, call, devices, session, trace, pilot });
+  if (library)
+    return require('./library.cjs')({ db, call, devices, session, trace, pilot, cursorSecret });
   if (switching)
     return require('./auth-switch.cjs')({
       mode,

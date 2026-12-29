@@ -2389,6 +2389,7 @@ dependencies = [
  "base64 0.22.1",
  "futures-util",
  "getrandom 0.4.4",
+ "hmac",
  "http-body-util",
  "httpdate",
  "hyper",

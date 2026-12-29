@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 
-mod limits;
+pub(crate) mod limits;
 mod login;
 mod mail;
 mod profile;

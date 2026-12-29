@@ -9,6 +9,7 @@ pub(crate) mod history;
 mod http;
 mod network;
 mod policy;
+mod ratings;
 mod releases;
 mod seasons;
 mod seo;

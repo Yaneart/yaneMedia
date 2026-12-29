@@ -32,7 +32,15 @@ const deletes = [
   web.clearAccountHistory,
 ];
 
-module.exports = async function library({ db, call, devices, session, trace, pilot }) {
+module.exports = async function library({
+  db,
+  call,
+  devices,
+  session,
+  trace,
+  pilot,
+  cursorSecret,
+}) {
   await db.query(
     `insert into media_works(media_ref,type,slug,redirect_media_ref)
     values ($1,'movie','extra-six',null),($2,'movie','extra-seven',null),($3,'movie','old-eight',$4)`,
@@ -105,7 +113,7 @@ module.exports = async function library({ db, call, devices, session, trace, pil
     () => web.addAccountFavorites([ref, ref]),
     () => web.addAccountFavorites(Array.from({ length: 101 }, (_, i) => 'tmdb:' + i)),
     () => web.saveAccountContinueWatching(ref, { ...progress, positionSeconds: -1 }),
-    () => web.upsertRating(ref, 11),
+    ...[0, 1.5, 11, null].map((value) => () => web.upsertRating(ref, value)),
     () => web.getProfileRatings({ kind: 'private' }, null, 51),
   ])
     await a(action, 400);
@@ -123,6 +131,9 @@ module.exports = async function library({ db, call, devices, session, trace, pil
   await a(() => web.saveAccountContinueWatching(work(9), progress), 400);
   await a(() => web.deleteAccountContinueWatching('bad'), 400);
   await a(() => web.getOwnRating(work(9)), 404);
+  await request('guest', () => web.getRatingSummary(work(9)), 404);
+  await a(() => web.upsertRating(work(9), 8), 404);
+  await a(() => web.deleteRating(work(9)), 404);
   await a(() => web.recordAccountOpening(work(9)), 400);
   await a(() => web.addAccountFavorites([work(6), work(9)]), 400);
   await a(() => web.addAccountFavorites([work(6), 'tmdb:0']), 400);
@@ -224,16 +235,22 @@ module.exports = async function library({ db, call, devices, session, trace, pil
     [7, 6, 4, 3, 2].map(work),
   );
   assert.equal(state.continue_watching_items.length, 5);
+  const token = generateToken();
+  devices.phone = { [session]: token };
+  await db.query(
+    "insert into sessions(token_hash,user_id,expires_at) values($1,$2,now()+interval '1 day')",
+    [hashToken(token), owners.a],
+  );
   for (const action of [writes[3], deletes[3]]) {
     const status = action === writes[3] ? 200 : 204;
     const method = status === 200 ? 'PUT' : 'DELETE';
     const used = trace.filter(
       (r) => r.method === method && r.path.endsWith('/rating') && r.limit === '30',
     ).length;
-    assert.equal(used, method === 'PUT' ? 3 : 1);
+    assert.equal(used, method === 'PUT' ? 7 : 2);
     for (let i = used; i < 30; i++) await a(action, status);
     await a(action, 429);
-    await request('b', action, 429);
+    await request('phone', action, 429, { trailing: true });
   }
   assert.equal(
     new Set(
@@ -246,12 +263,9 @@ module.exports = async function library({ db, call, devices, session, trace, pil
     ).size,
     15,
   );
-  const token = generateToken();
-  devices.phone = { [session]: token };
-  await db.query(
-    "insert into sessions(token_hash,user_id,expires_at) values($1,$2,now()+interval '1 day')",
-    [hashToken(token), owners.a],
-  );
+  for (const action of [writes[3], deletes[3]]) {
+    await call('b', pilot ? (action === writes[3] ? 200 : 204) : 429, action, { difference: true });
+  }
   const keys = (
     await db.query(`with works as (
       insert into media_works(media_ref,type,slug)
@@ -264,6 +278,7 @@ module.exports = async function library({ db, call, devices, session, trace, pil
   await require('./favorites.cjs')(context);
   await require('./history.cjs')(context);
   await require('./library-races.cjs')(context);
+  await require('./ratings.cjs')({ ...context, cursorSecret });
   trace[0].initial = initial;
   return JSON.parse(JSON.stringify(trace, (k, v) => (/(_at|At)$/.test(k) && v ? 'date' : v)));
 };
