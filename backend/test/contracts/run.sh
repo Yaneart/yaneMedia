@@ -26,6 +26,7 @@ if [[ ${1:-} == --rust-db ]]; then
   auth=(-e POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256)
 fi
 scenario=${1:-}
+if [[ $scenario == --library ]]; then set -- --access; fi
 if [[ $scenario == --auth-switch ]]; then set -- --sessions; fi
 if [[ $scenario == --auth-switch || $scenario == --media-switch ]]; then pg_args=(-c shared_preload_libraries=pg_stat_statements); fi
 if [[ ${1:-} == --registration ]]; then auth+=(--add-host oauth.telegram.org:127.0.0.1); fi
@@ -73,6 +74,15 @@ export {getPrivateProfile, updateProfile, getProfileSettings, updateProfileSetti
 export * from "$PWD/../frontend/src/features/kids-lock/kidsPin";
 export {apiRequest} from "$PWD/../frontend/src/shared/api/apiClient";
 EOF
+    if [[ $scenario == --library ]]; then
+      cat >>"$client/client.ts" <<EOF
+export * from "$PWD/../frontend/src/features/opening-history/api/historyApi";
+export * from "$PWD/../frontend/src/features/favorite/api/favoritesApi";
+export * from "$PWD/../frontend/src/features/playback-session/api/continueWatchingApi";
+export * from "$PWD/../frontend/src/entities/rating/api/ratingApi";
+export {getProfileRatings} from "$PWD/../frontend/src/entities/profile/api/profileApi";
+EOF
+    fi
     bun build "$client/client.ts" --target=node --format=cjs \
       --define 'import.meta.env.VITE_API_BASE_URL="http://127.0.0.1:3100/api/v1"' --outfile="$client/web.cjs"
     probe+=(-v "$client/web.cjs:/web.cjs:ro")

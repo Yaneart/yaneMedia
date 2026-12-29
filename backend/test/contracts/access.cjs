@@ -15,9 +15,11 @@ const proxy = base.replace(':3100/', ':18180/');
 const switching = process.argv[2] === '--auth-switch';
 const sessions = process.argv[2] === '--sessions';
 const registration = process.argv[2] === '--registration';
+const library = process.argv[2] === '--library';
 let step = 'setup';
 
 function expectedLimit(method, path) {
+  if (library) return method !== 'GET' && path.endsWith('/rating') ? 30 : 0;
   if (path.startsWith('/admin/')) return 30;
   if (method === 'PATCH') return 10;
   if (
@@ -168,6 +170,7 @@ async function history(mode, db, child, messages, pilot, children, key) {
     400: 'VALIDATION_FAILED',
     401: 'AUTH_REQUIRED',
     403: 'ACTION_FORBIDDEN',
+    404: 'MEDIA_NOT_FOUND',
     429: 'RATE_LIMITED',
     500: 'INTERNAL_ERROR',
   };
@@ -273,6 +276,11 @@ async function history(mode, db, child, messages, pilot, children, key) {
         limit,
         changes,
       };
+      if (library) {
+        record.query = new URL(url).search;
+        record.csrf = headers.get('x-yanemedia-csrf');
+        if (init.body) record.request = JSON.parse(init.body);
+      }
       if (!options.redirect) assert.deepEqual(changes, status === 200 ? (cookies[path] ?? []) : []);
       if (status === 429) {
         const longWindow = method === 'PATCH' && ['/profile', '/profile/settings'].includes(path);
@@ -321,10 +329,11 @@ async function history(mode, db, child, messages, pilot, children, key) {
       assert.deepEqual(await raw(), before);
       assert.equal(messages.filter((x) => x.to || x.hash).length, count);
     }
-    record.db = await state();
+    if (!library) record.db = await state();
     if (!options.difference) trace.push(record);
     return result;
   }
+  if (library) return require('./library.cjs')({ db, call, devices, session, trace });
   if (switching)
     return require('./auth-switch.cjs')({
       mode,
@@ -380,6 +389,7 @@ function compare(first, second) {
 
 async function main() {
   await prepare();
+  if (library) await connected('fixture', require('./catalog-fixture.cjs').seed);
   for (const mode of ['home', 'public']) {
     if (switching) {
       await run(mode, 1);
@@ -398,6 +408,13 @@ async function main() {
     const first = await run(mode, 1);
     const second = await run(mode, 2);
     compare(first, second);
+    if (library) {
+      const output = JSON.stringify(first, null, 2);
+      assert(!/token_hash|yanemedia_session|password_hash/.test(output));
+      writeFileSync('/output/' + mode + '.json', output);
+      console.log(mode, first.length, 'library requests per copy, 15 routes');
+      continue;
+    }
     const logout = second.find(
       (r) => r.path === '/auth/logout' && r.device === 'a' && r.status === 200,
     );
