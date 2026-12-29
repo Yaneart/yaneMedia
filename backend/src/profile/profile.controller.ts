@@ -120,7 +120,8 @@ export class ProfileController {
   @Throttle({ default: SOCIAL_RATE_LIMITS.avatarWrite })
   @UseInterceptors(
     FileInterceptor('avatar', {
-      limits: { fileSize: PROFILE_AVATAR_MAX_BYTES, files: 1, fields: 0 },
+      // Busboy signals the limit on equality. Accept the full 5 MiB allowed by Web.
+      limits: { fileSize: PROFILE_AVATAR_MAX_BYTES + 1, files: 1, fields: 0 },
     }),
   )
   updateAvatar(

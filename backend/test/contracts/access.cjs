@@ -18,8 +18,9 @@ const community = process.argv[2] === '--community';
 const sessions = process.argv[2] === '--sessions';
 const registration = process.argv[2] === '--registration';
 const browser = handover || process.argv[2] === '--library-web';
+const avatars = process.argv[2] === '--avatars';
 const profiles = process.argv[2] === '--profiles';
-const library = profiles || browser || process.argv[2] === '--library';
+const library = avatars || profiles || browser || process.argv[2] === '--library';
 let step = 'setup';
 
 function expectedLimit(method, path) {
@@ -69,6 +70,7 @@ async function run(mode, copy, missing = false) {
   const name = mode + '_' + copy;
   if (!missing)
     await connected('postgres', (db) => db.query('create database ' + name + ' template fixture'));
+  const root = avatars ? '/avatars/' + name : '/fixture/profile';
   const child = fork(require.resolve('./nest.cjs'), [mode, '--access', name], {
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     env: {
@@ -78,7 +80,7 @@ async function run(mode, copy, missing = false) {
       FRONTEND_ORIGIN: origin,
       TORRENT_STREAMING_ENABLED: 'false',
       MEDIA_ASSETS_ROOT: '/fixture/media',
-      PROFILE_ASSETS_ROOT: '/fixture/profile',
+      PROFILE_ASSETS_ROOT: root,
       PLAYBACK_AD_VIDEOS_ROOT: '/fixture/ads',
       SMTP_HOST: 'localhost',
       SMTP_USER: 'fixture',
@@ -108,6 +110,10 @@ async function run(mode, copy, missing = false) {
           PORT: '3200',
           DATABASE_URL: url + name,
           FRONTEND_ORIGIN: origin,
+          ...(avatars && {
+            PROFILE_ASSETS_ROOT: root,
+            LD_LIBRARY_PATH: '/backend/node_modules/@img/sharp-libvips-linux-x64/lib',
+          }),
           MEDIA_ASSETS_ROOT: '/fixture/media',
         },
       });
@@ -122,13 +128,15 @@ async function run(mode, copy, missing = false) {
           PILOT:
             switching || !pilot
               ? 'nest'
-              : profiles
-                ? 'profiles'
-                : library
-                  ? 'library'
-                  : registration
-                    ? 'registration'
-                    : 'sessions',
+              : avatars
+                ? 'avatars'
+                : profiles
+                  ? 'profiles'
+                  : library
+                    ? 'library'
+                    : registration
+                      ? 'registration'
+                      : 'sessions',
         },
       });
       children.push(caddy);
@@ -150,6 +158,20 @@ async function run(mode, copy, missing = false) {
           pilot ? proxy : base,
           handover ? { children, origin } : null,
         ),
+      );
+    if (avatars)
+      return await connected(name, (db) =>
+        require('./avatars.cjs')({
+          db,
+          root,
+          pilot,
+          base,
+          proxy,
+          origin,
+          session,
+          http,
+          database: url + name,
+        }),
       );
     if (registration)
       return await connected(name, (db) =>
@@ -493,11 +515,13 @@ async function main() {
       console.log(
         mode,
         first.length,
-        profiles
-          ? 'profile requests per copy'
-          : community
-            ? 'community requests per copy'
-            : 'library requests per copy, 15 routes',
+        avatars
+          ? 'avatar checks per copy'
+          : profiles
+            ? 'profile requests per copy'
+            : community
+              ? 'community requests per copy'
+              : 'library requests per copy, 15 routes',
       );
       continue;
     }

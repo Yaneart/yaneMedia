@@ -72,6 +72,17 @@
 	}
 }
 
+(avatars) {
+	@avatars path_regexp avatars ^/api/v1/(profile/avatar(-frame)?|profile-assets/[^/]+)/?$
+	handle @avatars {
+		uri strip_suffix /
+		reverse_proxy 127.0.0.1:3200 {
+			header_down X-Pilot-Owner axum
+		}
+	}
+	import sessions
+}
+
 (profiles) {
 	@profiles path_regexp profiles ^/api/v1/profiles(/[^/]+(/(favorites|ratings))?)?/?$
 	handle @profiles {

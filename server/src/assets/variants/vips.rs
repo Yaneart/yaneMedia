@@ -33,7 +33,7 @@ fn library() -> io::Result<&'static Library> {
 }
 
 pub(super) fn encode(v: &Variant, bytes: &[u8]) -> io::Result<Vec<u8>> {
-    convert(v, bytes, false)
+    convert(v, bytes, Fit::Catalog)
 }
 pub(crate) fn external(bytes: &[u8], width: i32) -> io::Result<Vec<u8>> {
     convert(
@@ -44,7 +44,7 @@ pub(crate) fn external(bytes: &[u8], width: i32) -> io::Result<Vec<u8>> {
             encoding: c".webp[Q=78,effort=2,keep=none]",
         },
         bytes,
-        true,
+        Fit::Inside,
     )
 }
 pub(crate) fn pixels(bytes: &[u8]) -> io::Result<i64> {
@@ -64,7 +64,7 @@ pub(crate) fn normalize(bytes: &[u8], width: i32, height: i32) -> io::Result<(Ve
             encoding: c".webp[Q=82,effort=4,smart-subsample=true,keep=none]",
         },
         bytes,
-        true,
+        Fit::Inside,
     )?;
     let (w, h) = dimensions(&data)?;
     Ok((data, w, h))
@@ -104,7 +104,33 @@ fn dimensions(bytes: &[u8]) -> io::Result<(i32, i32)> {
         Ok(count)
     }
 }
-fn convert(v: &Variant, bytes: &[u8], rotate: bool) -> io::Result<Vec<u8>> {
+enum Fit {
+    Catalog,
+    Inside,
+    Avatar,
+}
+
+pub(crate) fn avatar(bytes: &[u8]) -> io::Result<Vec<u8>> {
+    if !(1..=40_000_000).contains(&pixels(bytes)?) {
+        return Err(io::Error::other("invalid dimensions"));
+    }
+    let data = convert(
+        &Variant {
+            width: 512,
+            height: 512,
+            suffix: String::new(),
+            encoding: c".webp[Q=82,effort=4,smart-subsample=true,keep=none]",
+        },
+        bytes,
+        Fit::Avatar,
+    )?;
+    if dimensions(&data)? != (512, 512) {
+        return Err(io::Error::other("invalid avatar"));
+    }
+    Ok(data)
+}
+
+fn convert(v: &Variant, bytes: &[u8], fit: Fit) -> io::Result<Vec<u8>> {
     let lib = library()?;
     // SAFETY: libvips 8.18 C signatures. Both option lists end in NULL.
     // The borrowed input stays alive until evaluation and image release.
@@ -124,7 +150,22 @@ fn convert(v: &Variant, bytes: &[u8], rotate: bool) -> io::Result<Vec<u8>> {
             .map_err(io::Error::other)?;
         let mut image = ptr::null_mut();
         let end = ptr::null::<c_char>();
-        let status = if bytes.starts_with(&[0xff, 0xd8]) {
+        let rotate = !matches!(fit, Fit::Catalog);
+        let status = if matches!(fit, Fit::Avatar) {
+            thumbnail(
+                bytes.as_ptr(),
+                bytes.len(),
+                &mut image,
+                v.width,
+                c"height".as_ptr(),
+                v.height,
+                c"crop".as_ptr(),
+                1, // VIPS_INTERESTING_CENTRE
+                c"fail-on".as_ptr(),
+                2, // VIPS_FAIL_ON_ERROR
+                end,
+            )
+        } else if bytes.starts_with(&[0xff, 0xd8]) {
             // sharp uses libjpeg's discrete DCT shrink before the final resize.
             // vips_thumbnail_buffer chooses a different factor for e.g. 6:1.
             type Load = unsafe extern "C" fn(*const u8, usize, *mut Image, ...) -> i32;

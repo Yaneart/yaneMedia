@@ -195,6 +195,8 @@ type AuthorProjection =
   | { state: "deleted"; label: "Удалённый пользователь" };
 
 type PublicProfile = PublicUser & {
+  isSponsor?: true;
+  avatarFrame?: "gold" | "aurora" | "ruby" | "neon";
   bio: string;
   joinedAt: string;
   visibility: {
@@ -210,6 +212,7 @@ type PublicProfile = PublicUser & {
 };
 
 type PrivateProfile = PublicProfile & {
+  sponsorUntil?: string | null;
   email: string;
   emailVerified: boolean;
 };
@@ -346,6 +349,7 @@ author или служебные timestamps.
 | `DELETE /profile/kids-pin`                 | user   | `{ password }` → статус PIN                               |
 | `POST /profile/kids-pin/verify`            | user   | `{ pin, email }` → `{ verified: true }`                   |
 | `PUT /profile/avatar`                      | user   | `multipart/form-data` с одним `avatar` → `PrivateProfile` |
+| `PATCH /profile/avatar-frame`              | user   | `{ frame }` → `PrivateProfile` (только спонсор)             |
 | `DELETE /profile/avatar`                   | user   | `PrivateProfile`                                          |
 | `GET /profile/ratings`                     | user   | `CursorPage<Rating>` независимо от публичности            |
 | `GET /profile/reviews`                     | user   | `CursorPage<OwnReviewSummary>` включая moderation-hidden  |
@@ -364,10 +368,19 @@ author или служебные timestamps.
 эти маршруты. Избранное владельца продолжает обслуживать существующий личный `/favorites`, история —
 `/history`, прогресс — `/continue-watching`; публичных аналогов истории и прогресса нет.
 
-Аватар принимает только фактически проверенные JPEG, PNG или WebP в пределах лимита, заданного
-реализацией B-004. SVG, внешние URL и filesystem path запрещены. Ответ содержит только app-owned
-`avatarUrl` вида `/api/v1/profile-assets/<objectKey>`; публичный immutable GET этого asset не
-возвращает профильные данные. Замена атомарна.
+Загружайте один файл JPEG, PNG или WebP до 5 МиБ включительно и 40 млн пикселей.
+Сервер сверяет MIME с содержимым, учитывает ориентацию, обрезает изображение по центру
+и сохраняет WebP 512×512. Превышение размера даёт 413, неверный формат или слишком
+много пикселей — 415. SVG, внешние URL и пути к файлам запрещены.
+
+В `avatarUrl` приходит `/api/v1/profile-assets/avatar_<uuid>.webp` либо `null`.
+GET доступен гостю и возвращает только опубликованный файл с `Cache-Control: public, no-cache`.
+При совпадении ETag сервер отвечает 304. После замены или удаления прежний URL даёт 404.
+Повтор PUT создаёт новый URL, повтор DELETE оставляет `avatarUrl: null`.
+
+Рамку может менять только владелец с активным спонсорством. Для `frame` допустимы
+`gold`, `aurora`, `ruby`, `neon` и `null` для снятия рамки. При отсутствии или истечении
+спонсорства сервер отвечает 403 с кодом `SPONSOR_REQUIRED`.
 
 ### Публичный профиль
 

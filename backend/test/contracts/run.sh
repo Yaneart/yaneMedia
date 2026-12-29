@@ -30,7 +30,7 @@ scenario=${1:-}
 browser=false
 if [[ $scenario == --community ]]; then set -- --access; fi
 if [[ $scenario == --library-web || $scenario == --library-switch ]]; then browser=true; fi
-if [[ $scenario == --profiles || $scenario == --library || $browser == true ]]; then set -- --sessions; fi
+if [[ $scenario == --avatars || $scenario == --profiles || $scenario == --library || $browser == true ]]; then set -- --sessions; fi
 if [[ $scenario == --auth-switch ]]; then set -- --sessions; fi
 if [[ $scenario == --auth-switch || $scenario == --library-switch || $scenario == --media-switch ]]; then pg_args=(-c shared_preload_libraries=pg_stat_statements); fi
 if [[ ${1:-} == --registration ]]; then auth+=(--add-host oauth.telegram.org:127.0.0.1); fi
@@ -55,8 +55,10 @@ if [[ ${1:-} == --registration || ${1:-} == --sessions || ${1:-} == --media-swit
   if [[ $1 == --stream || $1 == --availability || $1 == --metadata ]]; then feature=contract-metadata; fi
   build=(--bins --features "$feature")
   if [[ $1 == --registration || $1 == --sessions ]]; then build=(--bin yanemedia-home --bin yanemedia-public); fi
+  if [[ $scenario == --avatars ]]; then build+=(--bin avatar-cleanup); fi
   (cd .. && cargo build --locked -p yanemedia-server "${build[@]}")
   bins=$(cd .. && realpath "${CARGO_TARGET_DIR:-target}/debug")
+  if [[ $scenario == --avatars ]]; then probe+=(--tmpfs /avatars:size=4m -v "$bins/avatar-cleanup:/avatar-cleanup:ro"); fi
   probe+=(-v "$bins/yanemedia-home:/home-server:ro" -v "$bins/yanemedia-public:/public-server:ro")
 fi
 
@@ -74,7 +76,7 @@ if [[ ${1:-} == --registration || ${1:-} == --sessions || ${1:-} == --access || 
     client=$(mktemp -d "${TMPDIR:?}/web.XXXXXXXX")
     cat >"$client/client.ts" <<EOF
 export * from "$PWD/../frontend/src/entities/auth/api/authApi";
-export {getPrivateProfile, updateProfile, getProfileSettings, updateProfileSettings} from "$PWD/../frontend/src/entities/profile/api/profileApi";
+export {updateProfileAvatar, deleteProfileAvatar, updateAvatarFrame, getPrivateProfile, updateProfile, getProfileSettings, updateProfileSettings} from "$PWD/../frontend/src/entities/profile/api/profileApi";
 export * from "$PWD/../frontend/src/features/kids-lock/kidsPin";
 export {apiRequest} from "$PWD/../frontend/src/shared/api/apiClient";
 EOF

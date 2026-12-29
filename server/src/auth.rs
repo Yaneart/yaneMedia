@@ -124,8 +124,8 @@ fn token_hash(headers: &HeaderMap) -> Option<String> {
     Some(digest(&token))
 }
 
-fn digest(token: &str) -> String {
-    Sha256::digest(token.as_bytes())
+fn digest(token: impl AsRef<[u8]>) -> String {
+    Sha256::digest(token)
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()

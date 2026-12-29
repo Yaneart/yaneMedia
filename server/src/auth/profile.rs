@@ -1,4 +1,4 @@
-//! Private account endpoints. Public collections and avatar writes have separate owners.
+//! Private account endpoints. Public collections have a separate owner.
 use super::{
     registration::{bad_input, invalid, json_body, lock_owner, trim, valid_name},
     *,
@@ -7,6 +7,7 @@ use axum::{extract::Request, routing::post};
 use sqlx::PgConnection;
 use std::sync::Arc;
 
+mod avatar;
 mod pin;
 struct Profile {
     pool: PgPool,
@@ -16,6 +17,16 @@ struct Profile {
 
 pub(super) fn router(pool: PgPool, origin: HeaderValue) -> Router {
     Router::new()
+        .route("/api/v1/profile-assets/{key}", get(avatar::get))
+        .route(
+            "/api/v1/profile/avatar",
+            axum::routing::put(handle)
+                .delete(handle)
+                .layer(axum::extract::DefaultBodyLimit::max(
+                    avatar::MAX_BYTES + 65536,
+                )),
+        )
+        .route("/api/v1/profile/avatar-frame", axum::routing::patch(handle))
         .route("/api/v1/profile", get(handle).patch(handle))
         .route("/api/v1/profile/settings", get(handle).patch(handle))
         .route("/api/v1/profile/handle-availability", get(handle))
@@ -63,6 +74,9 @@ async fn handle(State(state): State<Arc<Profile>>, req: Request) -> Result<Respo
             }
             ("availability", 5, 60)
         }
+        ("avatar", &Method::PUT) => ("upload", 5, 600),
+        ("avatar", &Method::DELETE) => ("clear", 5, 600),
+        ("avatar-frame", _) => ("frame", 20, 60),
         ("profile", &Method::PATCH) => ("profile", 10, 600),
         ("settings", &Method::PATCH) => ("settings", 10, 600),
         ("kids-pin", &Method::PUT) => ("set", 5, 60),
@@ -148,11 +162,17 @@ impl Profile {
         owner: &Session,
         req: Request,
     ) -> Result<Response, sqlx::Error> {
+        if matches!(action, "upload" | "clear") {
+            return Ok(avatar::change(&self.pool, owner, req)
+                .await
+                .unwrap_or_else(|_| internal_error()));
+        }
         let (parts, body) = match json_body(req).await {
             Ok(v) => v,
             Err(e) => return Ok(e),
         };
         let allowed: &[&str] = match action {
+            "frame" => &["frame"],
             "profile" => &["displayName", "handle", "bio"],
             "settings" => &["ratingsVisibility", "favoritesVisibility"],
             "verify" => &["pin", "email"],
@@ -165,7 +185,7 @@ impl Profile {
         {
             return Ok(invalid("Укажите только разрешённые поля для изменения"));
         }
-        if body.as_object().unwrap().values().any(|v| !v.is_string()) {
+        if action != "frame" && body.as_object().unwrap().values().any(|v| !v.is_string()) {
             return Ok(bad_input());
         }
         let session = token_hash(&parts.headers).unwrap();
@@ -176,7 +196,9 @@ impl Profile {
         if lock_owner(&mut tx, &session).await?.as_ref() != Some(&owner.id) {
             return Ok(Denied::Anonymous.into_response());
         }
-        let result = if action == "profile" {
+        let result = if action == "frame" {
+            avatar::frame(&mut tx, &owner.id, &body["frame"]).await?
+        } else if action == "profile" {
             update(&mut tx, &owner.id, &body).await?
         } else {
             if body

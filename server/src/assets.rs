@@ -1,3 +1,4 @@
+pub mod avatar_cleanup;
 pub mod cleanup;
 mod variants;
 use crate::not_found;
@@ -10,7 +11,7 @@ use axum::{
 use rustix::fs::{Mode, OFlags, openat};
 use std::{fs::File, io, sync::Arc};
 use tokio_util::io::ReaderStream;
-pub(crate) use variants::vips::{external, normalize, pixels};
+pub(crate) use variants::vips::{avatar, external, normalize, pixels};
 
 #[derive(serde::Deserialize)]
 pub struct AssetPath {
@@ -24,7 +25,7 @@ const READ: OFlags = OFlags::RDONLY
     .union(OFlags::CLOEXEC)
     .union(OFlags::NOFOLLOW);
 
-fn regular(dir: &File, name: &str) -> io::Result<File> {
+pub(crate) fn regular(dir: &File, name: &str) -> io::Result<File> {
     let file = File::from(openat(dir, name, READ | OFlags::NONBLOCK, Mode::empty())?);
     if !file.metadata()?.is_file() {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -140,4 +141,17 @@ fn asset(kind: &str, key: &str) -> Option<(&'static str, &'static str, String)> 
         _ => return None,
     };
     Some((dir, mime, format!("\"{hash}\"")))
+}
+
+pub(crate) fn avatar_id(key: &str) -> Option<&str> {
+    let id = key.strip_prefix("avatar_")?.strip_suffix(".webp")?;
+    (id.len() == 36
+        && id.bytes().enumerate().all(|(i, b)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                b == b'-'
+            } else {
+                b.is_ascii_digit() || matches!(b, b'a'..=b'f')
+            }
+        }))
+    .then_some(id)
 }
