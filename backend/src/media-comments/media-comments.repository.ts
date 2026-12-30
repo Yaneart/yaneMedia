@@ -2,8 +2,9 @@ import { EventEmitter } from 'node:events';
 import { Injectable } from '@nestjs/common';
 import { alias } from 'drizzle-orm/pg-core';
 import { userBlocks } from '../friends/friendship.entity';
-import { desc, notExists, and, asc, eq, gt, isNull, or, sql } from 'drizzle-orm';
+import { desc, notExists, and, asc, eq, isNull, or, sql } from 'drizzle-orm';
 import { requirePostingAllowed } from '../users/posting-restriction';
+import { commentBoundary } from '../comments/comment-boundary';
 import { DatabaseService } from '../database/database.service';
 import { mediaWorks } from '../media/registry/media-registry.schema';
 import { users, type User } from '../users/entities/user.entity';
@@ -92,6 +93,21 @@ export class MediaCommentsRepository {
           .limit(1)
           .for('update');
         if (!parent) return undefined;
+        if (parent.parentCommentId) {
+          // A deleted root can still expose replies. A moderated root hides the entire thread.
+          const [root] = await transaction
+            .select({ id: mediaComments.commentId })
+            .from(mediaComments)
+            .where(
+              and(
+                eq(mediaComments.commentId, parent.parentCommentId),
+                eq(mediaComments.mediaRef, mediaRef),
+                eq(mediaComments.publicationState, 'published'),
+              ),
+            )
+            .for('share');
+          if (!root) return undefined;
+        }
         recipientId = parent.userId;
         parentCommentId = parent.parentCommentId ?? parent.commentId;
       }
@@ -283,13 +299,7 @@ export class MediaCommentsRepository {
             )`,
           ),
           after
-            ? or(
-                gt(mediaComments.createdAt, after.createdAt),
-                and(
-                  eq(mediaComments.createdAt, after.createdAt),
-                  gt(mediaComments.commentId, after.commentId),
-                ),
-              )
+            ? sql`(${mediaComments.createdAt}, ${mediaComments.commentId}) > ${commentBoundary(mediaComments, after)}`
             : undefined,
         ),
       )

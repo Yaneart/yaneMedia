@@ -32,7 +32,21 @@ disable(
 );
 const notifications = src + 'release-notifications/';
 const { NotificationDelivery } = require(notifications + 'notification-delivery');
-if (access && process.env.TEST_COMMUNITY === '1') {
+if (access && process.env.TEST_COMMENTS === '1') {
+  NotificationDelivery.prototype.onModuleInit = function () {
+    const { notices } = this.comments;
+    notices.on('reply', (user, reply) => process.send({ user, reply }));
+    require('node:http')
+      .createServer(async (req, res) => {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        const { user, reply } = JSON.parse(body);
+        notices.emit('reply', user, reply);
+        res.end();
+      })
+      .listen(3302, '127.0.0.1');
+  };
+} else if (access && process.env.TEST_COMMUNITY === '1') {
   const init = NotificationDelivery.prototype.onModuleInit;
   NotificationDelivery.prototype.onModuleInit = function () {
     init.call(this);

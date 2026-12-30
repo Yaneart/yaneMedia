@@ -122,7 +122,7 @@ async fn handle(
     Ok((headers, res).into_response())
 }
 
-fn valid_id(id: &str) -> bool {
+pub(super) fn valid_id(id: &str) -> bool {
     static ID: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(
             r"^review_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
@@ -132,7 +132,7 @@ fn valid_id(id: &str) -> bool {
     ID.is_match(id)
 }
 
-fn missing() -> Response {
+pub(super) fn missing() -> Response {
     error(S::NOT_FOUND, "REVIEW_NOT_FOUND", "Рецензия не найдена")
 }
 fn data(value: Value) -> Response {
@@ -217,23 +217,10 @@ fn dto(r: &PgRow, media: Value, viewer: Option<&Session>, own: bool, summary: bo
     let published = r.get::<bool, _>("published");
     let spoiler = r.get::<bool, _>("is_spoiler");
     let hidden = spoiler && (!own || summary);
-    let author = match r.get::<Option<&str>, _>("handle") {
-        Some(handle) => json!({
-            "state": "active",
-            "user": {
-                "handle": handle,
-                "displayName": r.get::<&str,_>("display_name"),
-                "isAdmin": r.get::<bool,_>("admin"),
-                "avatarUrl": r.get::<Option<&str>,_>("avatar")
-                    .map(|id| format!("/api/v1/profile-assets/avatar_{id}.webp"))
-            }
-        }),
-        None => json!({"state":"deleted","label":"Удалённый пользователь"}),
-    };
     let mut item = json!({
         "reviewId": r.get::<&str,_>("review_id"),
         "media": media,
-        "author": author,
+        "author": publication::author(r,false),
         "title": r.get::<&str,_>("title"),
         "isSpoiler": spoiler,
         "rating": r.get::<Option<i32>,_>("rating"),

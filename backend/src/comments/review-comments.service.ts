@@ -14,10 +14,7 @@ import type {
   UpdateReviewCommentDto,
 } from './dto/review-comment.dto';
 import type { ReviewComment } from './entities/review-comment.entity';
-import {
-  ReviewCommentCursorService,
-  type ReviewCommentBoundary,
-} from './review-comment-cursor.service';
+import { ReviewCommentCursorService } from './review-comment-cursor.service';
 import {
   ReviewCommentsRepository,
   type CommentAuthor,
@@ -55,7 +52,7 @@ export class ReviewCommentsService {
       pageCursor?.ceiling ?? (await this.repository.findLatestPublicBoundary(reviewId)) ?? null;
     const viewer = viewerId ? await this.repository.findViewer(viewerId) : undefined;
 
-    if (!ceiling || (after && compareBoundaries(after, ceiling) >= 0)) {
+    if (!ceiling || after?.commentId === ceiling.commentId) {
       return {
         items: [],
         nextCursor: null,
@@ -209,13 +206,6 @@ function toReviewComment(
 
 function boundaryOf(comment: Pick<PublicReviewCommentRow, 'commentId' | 'createdAt'>) {
   return { commentId: comment.commentId, createdAt: comment.createdAt };
-}
-
-function compareBoundaries(left: ReviewCommentBoundary, right: ReviewCommentBoundary): number {
-  return (
-    left.createdAt.getTime() - right.createdAt.getTime() ||
-    left.commentId.localeCompare(right.commentId)
-  );
 }
 
 function throwReviewNotFound(): never {

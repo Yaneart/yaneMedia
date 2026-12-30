@@ -94,6 +94,18 @@
 	import sessions
 }
 
+(comments) {
+	@comments path_regexp comments ^/api/v1/((media|reviews)/[^/]+/comments|comments/[^/]+|media-comments/([^/]+|notifications/replies(/([^/]+/)?read)?))/?$
+	handle @comments {
+		uri strip_suffix /
+		reverse_proxy 127.0.0.1:3200 {
+			header_up X-YaneMedia-Proxy {$AUTH_PROXY_KEY}
+			header_down X-Pilot-Owner axum
+		}
+	}
+	import sessions
+}
+
 (reviews) {
 	@reviews path_regexp reviews ^/api/v1/(media/[^/]+/reviews|reviews/[^/]+(/content)?|profiles/[^/]+/reviews|profile/reviews(/(media/)?[^/]+)?)/?$
 	handle @reviews {

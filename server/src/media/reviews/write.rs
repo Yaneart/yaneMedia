@@ -47,48 +47,13 @@ fn draft(value: &Value, create: bool) -> Result<Draft, Problem> {
     let expected = if create {
         None
     } else {
-        let s = value["expectedUpdatedAt"].as_str().ok_or(http::INVALID)?;
-        if s.len() != 24
-            || s.as_bytes()[10] != b'T'
-            || !s.ends_with('Z')
-            || time::OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339)
-                .is_err()
-        {
-            return Err(http::INVALID);
-        }
-        Some(s.to_owned())
+        Some(publication::expected(value)?)
     };
     Ok(Draft {
         title: text("title", 1, 120)?,
         body: text("body", 20, 10000)?,
         spoiler,
         expected,
-    })
-}
-
-async fn allowed(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    owner: &str,
-) -> Result<Option<Response>, Problem> {
-    let (verified, restricted) = sqlx::query_as::<_, (bool,bool)>(
-        "select email_verified_at is not null or telegram_subject is not null,
-        coalesce(posting_restricted_until>clock_timestamp(),false) from users where id=$1::text::uuid for share",
-    )
-        .bind(owner).fetch_one(&mut **tx).await?;
-    Ok(if !verified {
-        Some(error(
-            S::FORBIDDEN,
-            "EMAIL_VERIFICATION_REQUIRED",
-            "Подтвердите email перед публикацией",
-        ))
-    } else if restricted {
-        Some(error(
-            S::FORBIDDEN,
-            "POSTING_RESTRICTED",
-            "Публикация временно ограничена. Причина указана в разделе «Уведомления модерации» в профиле.",
-        ))
-    } else {
-        None
     })
 }
 
@@ -101,33 +66,8 @@ pub(super) async fn apply(
     let create = req.method() == Method::POST;
     let delete = req.method() == Method::DELETE;
     let input = if delete {
-        if req
-            .headers()
-            .get(CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|v| {
-                v.split(';')
-                    .next()
-                    .unwrap()
-                    .trim()
-                    .eq_ignore_ascii_case("application/json")
-            })
-        {
-            let Ok(bytes) = axum::body::to_bytes(req.into_body(), 102400).await else {
-                return Ok(error(
-                    S::PAYLOAD_TOO_LARGE,
-                    "PAYLOAD_TOO_LARGE",
-                    "Payload too large",
-                ));
-            };
-            if !bytes.is_empty()
-                && !matches!(
-                    serde_json::from_slice::<Value>(&bytes),
-                    Ok(Value::Object(_) | Value::Array(_))
-                )
-            {
-                return Err(Problem::Bad("Invalid request body"));
-            }
+        if let Some(r) = publication::empty_action(req).await? {
+            return Ok(r);
         }
         None
     } else {
@@ -156,7 +96,7 @@ pub(super) async fn apply(
     };
     let (row, media) = if let Some(mut media) = prepared {
         let target = ratings::current(&mut tx, &mut media).await?;
-        if let Some(r) = allowed(&mut tx, &user.id).await? {
+        if let Some(r) = publication::allowed(&mut tx, &user.id).await? {
             return Ok(r);
         }
         let d = input.unwrap();
@@ -231,7 +171,7 @@ pub(super) async fn apply(
             || d.spoiler
                 .is_some_and(|v| v != row.get::<bool, _>("is_spoiler"))
         {
-            if let Some(r) = allowed(&mut tx, &user.id).await? {
+            if let Some(r) = publication::allowed(&mut tx, &user.id).await? {
                 return Ok(r);
             }
             let result = sqlx::query(

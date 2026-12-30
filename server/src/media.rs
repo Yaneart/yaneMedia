@@ -1,6 +1,8 @@
 //! One immutable engine per server or catalog sync process.
 mod artwork;
 mod availability;
+#[cfg(feature = "contract-comments")]
+mod comments;
 mod country;
 mod cursor;
 mod dto;
@@ -15,6 +17,7 @@ mod policy;
 mod profiles;
 mod ratings;
 mod releases;
+mod publication;
 mod reviews;
 mod seasons;
 mod seo;

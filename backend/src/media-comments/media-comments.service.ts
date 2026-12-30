@@ -73,7 +73,11 @@ export class MediaCommentsService {
     assertCanPublish(author);
     if (!(await this.repository.mediaExists(mediaRef))) throwMediaNotFound();
     const comment = await this.repository.create(mediaRef, userId, dto.body, dto.parentCommentId);
-    if (!comment) throwParentNotFound();
+    if (!comment) {
+      // A merge can retire the work while publication waits for its row lock.
+      if (!(await this.repository.mediaExists(mediaRef))) throwMediaNotFound();
+      throwParentNotFound();
+    }
     return toOwnedMediaComment(comment, author, viewerCanModerate);
   }
 

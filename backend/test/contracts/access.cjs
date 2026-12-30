@@ -21,12 +21,20 @@ const browser = handover || process.argv[2] === '--library-web';
 const avatars = process.argv[2] === '--avatars';
 const profiles = process.argv[2] === '--profiles';
 const friends = process.argv[2] === '--friends';
+const comments = process.argv[2] === '--comments';
 const reviews = process.argv[2] === '--reviews';
 const library =
-  reviews || friends || avatars || profiles || browser || process.argv[2] === '--library';
+  comments ||
+  reviews ||
+  friends ||
+  avatars ||
+  profiles ||
+  browser ||
+  process.argv[2] === '--library';
 let step = 'setup';
 
 function expectedLimit(method, path) {
+  if (comments) return method === 'GET' || path.endsWith('/read') ? 0 : 10;
   if (reviews) return method !== 'GET' ? 10 : path.startsWith('/profiles/') ? 60 : 0;
   if (profiles) return 60;
   if (community) return path.startsWith('/profiles/') ? 60 : 0;
@@ -69,6 +77,7 @@ async function run(mode, copy, missing = false, production = true) {
       TELEGRAM_REDIRECT_URI: origin + '/api/v1/auth/telegram/callback',
     });
   const key = require('node:crypto').randomBytes(32).toString('hex');
+  if (comments) settings.TEST_COMMENTS = '1';
   if (friends) settings.TEST_FRIENDS = '1';
   if (community) settings.TEST_COMMUNITY = '1';
   if (library) settings.CURSOR_SECRET = require('node:crypto').randomBytes(32).toString('hex');
@@ -132,19 +141,21 @@ async function run(mode, copy, missing = false, production = true) {
           PILOT:
             switching || !pilot
               ? 'nest'
-              : reviews
-                ? 'reviews'
-                : friends
-                  ? 'friends'
-                  : avatars
-                    ? 'avatars'
-                    : profiles
-                      ? 'profiles'
-                      : library
-                        ? 'library'
-                        : registration
-                          ? 'registration'
-                          : 'sessions',
+              : comments
+                ? 'comments'
+                : reviews
+                  ? 'reviews'
+                  : friends
+                    ? 'friends'
+                    : avatars
+                      ? 'avatars'
+                      : profiles
+                        ? 'profiles'
+                        : library
+                          ? 'library'
+                          : registration
+                            ? 'registration'
+                            : 'sessions',
         },
       });
       children.push(caddy);
@@ -259,7 +270,7 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
       const method = init.method ?? 'GET';
       step = mode + ' ' + trace.length + ' ' + device + ' ' + method + ' ' + path;
       const headers = new Headers(init.headers);
-      if (reviews) {
+      if (reviews || comments) {
         assert.equal(init.credentials, path.endsWith('/content') ? undefined : 'include');
       } else if (profiles) {
         assert.equal(init.credentials, path.endsWith('/ratings') ? 'same-origin' : undefined);
@@ -302,7 +313,8 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
           h.get('x-pilot-owner'),
           options.owner ??
             ((library &&
-              (reviews ||
+              (comments ||
+                reviews ||
                 friends ||
                 path.startsWith('/history') ||
                 path.startsWith('/favorites') ||
@@ -363,8 +375,8 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
         assert.equal(Number(limit), expected, key);
         if (expected) {
           const reset = Number(h.get('x-ratelimit-reset'));
-          assert(reset > 0 && reset <= (expected === 10 ? 600 : 60));
-          if (expected === 10 && (!reviews || method === 'POST')) assert(reset > 540);
+          assert(reset > 0 && reset <= (expected === 10 && !comments ? 600 : 60));
+          if (expected === 10 && !comments && (!reviews || method === 'POST')) assert(reset > 540);
         }
       }
       const retry = Number(h.get('retry-after'));
@@ -377,7 +389,7 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
         limit,
         changes,
       };
-      if (profiles || reviews) assert.equal(h.get('etag'), null);
+      if (profiles || reviews || comments) assert.equal(h.get('etag'), null);
       if (community || profiles) {
         record.location = h.get('content-location');
         record.secFetchSite = headers.get('sec-fetch-site');
@@ -442,6 +454,8 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
     if (!options.difference) trace.push(record);
     return result;
   }
+  if (comments)
+    return require('./comments.cjs')({ db, call, devices, session, trace, pilot, messages });
   if (reviews)
     return require('./reviews.cjs')({
       db,
@@ -573,17 +587,19 @@ async function main() {
     console.log(
       mode,
       first.length,
-      reviews
-        ? 'review checks per copy'
-        : friends
-          ? 'friend checks per copy'
-          : avatars
-            ? 'avatar checks per copy'
-            : profiles
-              ? 'profile requests per copy'
-              : community
-                ? 'community requests per copy'
-                : 'library requests per copy, 15 routes',
+      comments
+        ? 'discussion checks per copy'
+        : reviews
+          ? 'review checks per copy'
+          : friends
+            ? 'friend checks per copy'
+            : avatars
+              ? 'avatar checks per copy'
+              : profiles
+                ? 'profile requests per copy'
+                : community
+                  ? 'community requests per copy'
+                  : 'library requests per copy, 15 routes',
     );
     return;
   }

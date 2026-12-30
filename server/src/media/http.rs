@@ -45,6 +45,8 @@ pub(crate) fn router(
         .route_layer(axum::middleware::from_fn(catalog::http::cache::validate))
         .with_state(app.clone());
     let routes = Router::new();
+    #[cfg(feature = "contract-comments")]
+    let routes = routes.merge(comments::router(origin.clone()));
     #[cfg(feature = "contract-friends")]
     let routes = routes.merge(friends::router(origin.clone()));
     routes

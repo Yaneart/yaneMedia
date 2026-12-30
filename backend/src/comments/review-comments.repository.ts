@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, gt, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import { requirePostingAllowed } from '../users/posting-restriction';
+import { commentBoundary } from './comment-boundary';
 import { DatabaseService } from '../database/database.service';
 import { reviews } from '../reviews/entities/review.entity';
 import { users, type User } from '../users/entities/user.entity';
@@ -174,21 +175,9 @@ export class ReviewCommentsRepository {
         and(
           publicCommentCondition(reviewId),
           after
-            ? or(
-                gt(reviewComments.createdAt, after.createdAt),
-                and(
-                  eq(reviewComments.createdAt, after.createdAt),
-                  gt(reviewComments.commentId, after.commentId),
-                ),
-              )
+            ? sql`(${reviewComments.createdAt}, ${reviewComments.commentId}) > ${commentBoundary(reviewComments, after)}`
             : undefined,
-          or(
-            lt(reviewComments.createdAt, ceiling.createdAt),
-            and(
-              eq(reviewComments.createdAt, ceiling.createdAt),
-              lte(reviewComments.commentId, ceiling.commentId),
-            ),
-          ),
+          sql`(${reviewComments.createdAt}, ${reviewComments.commentId}) <= ${commentBoundary(reviewComments, ceiling)}`,
         ),
       )
       .orderBy(asc(reviewComments.createdAt), asc(reviewComments.commentId))

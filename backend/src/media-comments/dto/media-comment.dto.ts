@@ -100,12 +100,11 @@ export class MediaCommentCursorPageDto {
 }
 
 function normalizeCommentBody(value: unknown): unknown {
-  return typeof value === 'string'
-    ? value
-        .replace(/\r\n?/g, '\n')
-        .replace(/[^\S\n]+/gu, ' ')
-        .replace(/ *\n */g, '\n')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim()
-    : value;
+  if (typeof value !== 'string' || value.includes('\0')) return undefined;
+  return value
+    .replace(/\r\n?/g, '\n')
+    .replace(/[^\S\n]+/gu, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }

@@ -8,14 +8,14 @@ docker image inspect "$image" >/dev/null
 auth=()
 pg_args=()
 probe=()
-if [[ ${1:-} == --rust-db || ${1:-} == --rust-catalog || ${1:-} == --rust-registry || ${1:-} == --reviews || ${1:-} == --friends || ${1:-} == --library ]]; then
+if [[ ${1:-} == --rust-db || ${1:-} == --rust-catalog || ${1:-} == --rust-registry || ${1:-} == --comments || ${1:-} == --reviews || ${1:-} == --friends || ${1:-} == --library ]]; then
   test_bin=$(cd .. && cargo test --locked -p yanemedia-server --lib --no-run --message-format=json |
   node -e 'for (const line of require("fs").readFileSync(0,"utf8").trim().split("\n")) {
     const {executable} = JSON.parse(line);
     if (executable) console.log(executable);
   }')
   test -x "$test_bin"
-  if [[ $1 == --reviews || $1 == --friends || $1 == --library ]]; then probe=(-v "$test_bin:/probe:ro"); fi
+  if [[ $1 == --comments || $1 == --reviews || $1 == --friends || $1 == --library ]]; then probe=(-v "$test_bin:/probe:ro"); fi
   if [[ $1 == --rust-catalog ]]; then
     probe=(-v "$test_bin:/probe:ro" -v "$PWD/../server/src/catalog:/catalog:ro")
   elif [[ $1 == --rust-registry ]]; then
@@ -30,7 +30,7 @@ scenario=${1:-}
 browser=false
 if [[ $scenario == --community ]]; then set -- --access; fi
 if [[ $scenario == --library-web || $scenario == --library-switch ]]; then browser=true; fi
-if [[ $scenario == --reviews || $scenario == --friends || $scenario == --avatars || $scenario == --profiles || $scenario == --library || $browser == true ]]; then set -- --sessions; fi
+if [[ $scenario == --comments || $scenario == --reviews || $scenario == --friends || $scenario == --avatars || $scenario == --profiles || $scenario == --library || $browser == true ]]; then set -- --sessions; fi
 if [[ $scenario == --auth-switch ]]; then set -- --sessions; fi
 if [[ $scenario == --auth-switch || $scenario == --library-switch || $scenario == --media-switch ]]; then pg_args=(-c shared_preload_libraries=pg_stat_statements); fi
 if [[ ${1:-} == --registration ]]; then auth+=(--add-host oauth.telegram.org:127.0.0.1); fi
@@ -56,6 +56,7 @@ if [[ ${1:-} == --registration || ${1:-} == --sessions || ${1:-} == --media-swit
   build=(--bins --features "$feature")
   if [[ $1 == --registration || $1 == --sessions ]]; then build=(--bin yanemedia-public); fi
   if [[ $scenario == --avatars ]]; then build+=(--bin avatar-cleanup); fi
+  if [[ $scenario == --comments ]]; then build+=(--features contract-comments); fi
   if [[ $scenario == --friends ]]; then build+=(--features contract-friends); fi
   (cd .. && cargo build --locked -p yanemedia-server "${build[@]}")
   bins=$(cd .. && realpath "${CARGO_TARGET_DIR:-target}/debug")
@@ -81,6 +82,12 @@ export {updateProfileAvatar, deleteProfileAvatar, updateAvatarFrame, getPrivateP
 export * from "$PWD/../frontend/src/features/kids-lock/kidsPin";
 export {apiRequest} from "$PWD/../frontend/src/shared/api/apiClient";
 EOF
+    if [[ $scenario == --comments ]]; then
+      cat >>"$client/client.ts" <<EOF
+export * from "$PWD/../frontend/src/entities/review-comment/api/reviewCommentApi";
+export * from "$PWD/../frontend/src/entities/media-comment/api/mediaCommentApi";
+EOF
+    fi
     if [[ $scenario == --reviews ]]; then echo "export * from '$PWD/../frontend/src/entities/review/api/reviewApi';" >>"$client/client.ts"; fi
     if [[ $scenario == --community || $scenario == --profiles ]]; then
       cat >>"$client/client.ts" <<EOF
