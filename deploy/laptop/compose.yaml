@@ -16,7 +16,6 @@ services:
       - ./deploy/laptop/run:/run/media-egress:ro
 
   turn:
-    profiles: [turn]
     image: coturn/coturn:4.19.2@sha256:ccdbc51e6f072130b0fc9eebda21f8d026d0a25581746c52557e887818011a3f
     network_mode: host
     restart: unless-stopped
@@ -28,7 +27,12 @@ services:
     tmpfs:
       - /tmp:size=8m,mode=1777,nosuid,nodev
     volumes:
-      - ./deploy/laptop/run/turn.conf:/etc/turnserver.conf:ro
+      - type: bind
+        source: ./deploy/laptop/run/turn.conf
+        target: /etc/turnserver.conf
+        read_only: true
+        bind:
+          create_host_path: false
     entrypoint: [turnserver]
     command:
       - -c

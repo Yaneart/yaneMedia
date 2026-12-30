@@ -15,6 +15,11 @@ check_http() {
   done
 }
 
+if [[ ! -f "$script_dir/run/turn.conf" || ! -s "$script_dir/run/turn.conf" ]]; then
+  echo "Подготовьте deploy/laptop/run/turn.conf по инструкции в docs/deployment.md." >&2
+  exit 1
+fi
+
 if [[ ${1:-} == --check && $# == 1 ]]; then
   "${compose[@]}" config --quiet
   "${compose[@]}" ps
@@ -71,6 +76,6 @@ for service in happ media-direct; do
   "${compose[@]}" up -d --no-deps --no-build "$service" ||
     printf 'Не удалось запустить необязательный сервис %s.\n' "$service" >&2
 done
-"${compose[@]}" up -d --no-deps --no-build --wait --wait-timeout 60 backend frontend
+"${compose[@]}" up -d --no-deps --no-build --wait --wait-timeout 60 backend frontend turn
 check_http
 printf 'Обновление завершено. Версия: %s\n' "$(git rev-parse --short HEAD)"

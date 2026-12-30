@@ -6,7 +6,7 @@
 [Обёртка Compose](../deploy/laptop/compose.sh) объединяет [базовый файл](../compose.yaml)
 и [настройки ноутбука](../deploy/laptop/compose.yaml)
 под именем проекта `yanemedia`. Она допускает только `postgres`, `backend`, `frontend`,
-`happ`, `media-direct` и опциональный `turn`. Раздачи
+`happ`, `media-direct` и `turn`. Раздачи
 воспроизводит [Companion](./companion.md) на устройстве зрителя.
 
 Для разработки на этом же ноутбуке используйте `./scripts/dev.sh up`.
@@ -14,14 +14,18 @@
 
 ## Ручная пересборка на ноутбуке
 
+Перед первым запуском или обновлением [настройте TURN](#голосовой-ретранслятор-turn).
+Если `deploy/laptop/run/turn.conf` уже настроен, сохраните его.
+
 Для уже настроенного `yanemedia.online` с включённым голосовым чатом
 пересоберите текущую рабочую копию из корня репозитория.
 
 ```bash
-./deploy/laptop/compose.sh --profile turn up --build -d
+./deploy/laptop/compose.sh up --build -d
 ```
 
-Без TURN опустите `--profile turn`. Обёртка выбирает файлы Compose, фиксирует
+Для полной остановки сайта вместе с TURN выполните `./deploy/laptop/compose.sh down`.
+Обёртка выбирает файлы Compose, фиксирует
 имя проекта и проверяет список сервисов. Обычный `docker compose up` читает
 только базовую конфигурацию и может заменить рабочие контейнеры локальными.
 Ручная пересборка не получает код из Git, не создаёт резервную копию и не
@@ -79,6 +83,7 @@ git ls-tree -r --name-only FETCH_HEAD -- docs
    `FILMIX_API_BASE_URL`, по умолчанию токен передаётся по HTTP без TLS.
    Сверьте [почту](../backend/README.md#почта-на-публичном-сервере), Telegram,
    push и ключи провайдеров. Секреты храните вне Git.
+   До запуска контейнеров [настройте TURN](#голосовой-ретранслятор-turn).
 2. Направьте DNS A на публичный IPv4 и пробросьте TCP 80 и 443 на сервер.
    При смене адреса сверьте [Caddyfile](../deploy/laptop/Caddyfile),
    `FRONTEND_ORIGIN`, `VITE_API_BASE_URL` и разрешённый HTTPS origin Companion.
@@ -94,7 +99,7 @@ install -d -m 700 deploy/laptop/run
 ./deploy/laptop/compose.sh config --services
 ./deploy/laptop/compose.sh build backend frontend
 ./deploy/laptop/compose.sh up -d --wait postgres
-./deploy/laptop/compose.sh up -d happ media-direct
+./deploy/laptop/compose.sh up -d happ media-direct turn
 ./deploy/laptop/compose.sh run --rm --no-deps -T backend npm run db:migrate
 ./deploy/laptop/compose.sh up -d --wait backend frontend
 ```
@@ -117,7 +122,7 @@ git status --short
 и иконку реакции по локальному HTTP. Чистоту ветки проверяет сам запуск обновления.
 Скрипт блокирует параллельный запуск, выполняет fast-forward, собирает образы,
 создаёт дамп PostgreSQL, проверяет его оглавление и применяет миграции.
-Затем он пытается запустить оба прокси, обновляет backend и frontend и повторяет
+Затем он пытается запустить оба прокси, обновляет backend, frontend и TURN и повторяет
 HTTP-проверку. Ошибка запуска прокси даёт предупреждение. Если обновление
 прервалось после fast-forward, проверьте версию контейнеров и состояние миграций
 перед повтором. Автоматического отката базы нет.
@@ -159,7 +164,6 @@ install -d -m 700 deploy/laptop/run
   key=$(openssl rand -hex 32)
   printf 'static-auth-secret=%s\n' "$key" > deploy/laptop/run/turn.conf
 )
-./deploy/laptop/compose.sh up -d --no-deps turn
 ```
 
 В `backend/.env` задайте обе переменные. Имя хоста должно указывать на
@@ -170,18 +174,19 @@ TURN_HOST=yanemedia.online
 TURN_CONFIG_FILE=/run/media-egress/turn.conf
 ```
 
-Примените изменения командой `./deploy/laptop/compose.sh up -d --no-deps --wait backend`.
+На работающем сервере примените настройки командой
+`./deploy/laptop/compose.sh up -d --no-deps --wait backend turn`.
 Перезапуск завершит текущие комнаты. После обновления сайта заново войдите
 в голосовой чат из двух сетей. Проверьте звук в обе стороны и маршрут в
 настройках голоса. Для диагностики контейнера используйте
-`./deploy/laptop/compose.sh --profile turn logs --tail=30 turn`.
+`./deploy/laptop/compose.sh logs --tail=30 turn`.
 Без обеих переменных backend поддерживает прямые звонки без ретранслятора.
 
 ## Диагностика
 
 ```bash
 ./deploy/laptop/compose.sh ps
-./deploy/laptop/compose.sh logs --tail=80 frontend backend happ media-direct
+./deploy/laptop/compose.sh logs --tail=80 frontend backend happ media-direct turn
 curl -fsS -o /dev/null http://127.0.0.1:8080/
 curl -fsS -o /dev/null http://127.0.0.1:8080/reactions/love.png
 curl -fsS http://127.0.0.1:8080/api/v1/health
@@ -231,8 +236,8 @@ HTTPS, поиск, постеры и перенаправления `/install/ya
 Возьмите ревизию из `revision`, восстановите `backend/.env`, распакуйте
 `assets.tar.gz` из корня проекта, сверив владельца и права. Сравните
 `laptop.tar.gz` с конфигурацией этой ревизии. Верните файлы IndexNow при наличии.
-Если включён TURN, восстановите `deploy/laptop/run/turn.conf` с правами 600
-перед запуском backend и запустите сервис `turn` отдельно.
+Восстановите `deploy/laptop/run/turn.conf` с правами 600
+перед запуском backend и TURN.
 Запустите только PostgreSQL по инструкции первого запуска. Задайте `backup`
 путём к копии и выполните для новой пустой базы:
 

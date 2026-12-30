@@ -49,10 +49,11 @@ describeCompose('Deployment configuration (Docker Compose CLI required)', () => 
       {
         cwd: root,
         encoding: 'utf8',
+        env: { ...process.env, COMPOSE_PROFILES: '' },
       },
     );
 
-  it('keeps only the five Laptop services active', () => {
+  it('includes TURN by default on Laptop', () => {
     const result = laptopServices();
     expect(result.status).toBe(0);
     expect(result.stdout.trim().split(/\r?\n/).sort()).toEqual([
@@ -61,6 +62,7 @@ describeCompose('Deployment configuration (Docker Compose CLI required)', () => 
       'happ',
       'media-direct',
       'postgres',
+      'turn',
     ]);
   });
 });
