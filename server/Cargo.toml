@@ -6,11 +6,13 @@ publish = false
 
 [features]
 contract-clock = []
+contract-bot = ["dep:subtle"]
 contract-friends = ["axum/ws", "dep:tokio-tungstenite", "dep:uuid"]
 contract-comments = []
 contract-metadata = []
 
 [dependencies]
+subtle = {version = "2", optional = true}
 tokio-tungstenite = { version = "0.29", optional = true }
 uuid = { version = "1", features = ["v4"], optional = true }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "multipart"] }

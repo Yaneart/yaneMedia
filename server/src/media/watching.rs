@@ -115,6 +115,25 @@ async fn watching(
         });
         target = Some(current);
     }
+    let entries = entries(pool, owner, mappings, target, save).await?;
+    Ok(response(
+        StatusCode::OK,
+        json!({"data":{"entries":entries}}),
+    ))
+}
+
+#[cfg(feature = "contract-bot")]
+pub(super) async fn recent(pool: &PgPool, owner: &str) -> Result<Vec<Value>, Problem> {
+    entries(pool, owner, vec![], None, None).await
+}
+
+async fn entries(
+    pool: &PgPool,
+    owner: &str,
+    mut mappings: Vec<MediaRefMapping>,
+    target: Option<String>,
+    save: Option<Progress<'_>>,
+) -> Result<Vec<Value>, Problem> {
     let stale = sqlx::query_as::<_, (String, String)>(
         "select c.media_ref,w.redirect_media_ref from continue_watching_items c
          join media_works w using(media_ref) where c.user_id=$1::text::uuid
@@ -175,10 +194,7 @@ async fn watching(
             },
         )
         .collect();
-    Ok(response(
-        StatusCode::OK,
-        json!({"data":{"entries":entries}}),
-    ))
+    Ok(entries)
 }
 
 async fn write(

@@ -67,22 +67,44 @@ disable(
   require(notifications + 'release-notifications.scheduler').ReleaseNotificationsScheduler,
   'onApplicationBootstrap',
 );
-disable(
-  require(src + 'telegram-bot/telegram-bot-polling').TelegramBotPolling,
-  'onApplicationBootstrap',
-);
-disable(
-  require(src + 'telegram-bot/telegram-bot-delivery').TelegramBotDelivery,
-  'onApplicationBootstrap',
-);
+if (catalog && process.env.TEST_BOT) {
+  const { answer } = require('./external-fetch.cjs');
+  const http = global.fetch;
+  global.fetch = async (url, init) => {
+    const parsed = new URL(url);
+    if (parsed.hostname === 'api.telegram.org')
+      return http('http://127.0.0.1:3303/' + parsed.pathname.split('/').pop(), init);
+    return answer(parsed, init?.body && JSON.parse(init.body));
+  };
+  const { TelegramBotDelivery } = require(src + 'telegram-bot/telegram-bot-delivery');
+  TelegramBotDelivery.prototype.onApplicationBootstrap = function () {
+    require('node:http')
+      .createServer(async (req, res) => {
+        let now = '';
+        for await (const part of req) now += part;
+        await this.deliver(new Date(now));
+        res.writeHead(204).end();
+      })
+      .listen(3304, '127.0.0.1');
+  };
+} else {
+  disable(
+    require(src + 'telegram-bot/telegram-bot-polling').TelegramBotPolling,
+    'onApplicationBootstrap',
+  );
+  disable(
+    require(src + 'telegram-bot/telegram-bot-delivery').TelegramBotDelivery,
+    'onApplicationBootstrap',
+  );
+}
 if (!access) disable(require(src + 'rooms/rooms.service').RoomsService, 'onModuleInit');
 if (external) require('./external-fetch.cjs').install();
-else if (catalog) {
+else if (catalog && !process.env.TEST_BOT) {
   Date.now = existsSync('/fixture/clock')
     ? () => Number(require('node:fs').readFileSync('/fixture/clock', 'utf8'))
     : () => Date.parse('2026-01-01T12:30:00Z');
 }
-if (catalog && !external && process.env.SWITCH !== 'catalog') {
+if (catalog && !external && !process.env.TEST_BOT && process.env.SWITCH !== 'catalog') {
   const { Client } = require('pg');
   const { appendFileSync } = require('node:fs');
   const query = Client.prototype.query;

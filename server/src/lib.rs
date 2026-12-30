@@ -43,6 +43,8 @@ async fn serve(
     let origin = config.origin;
     let root = std::sync::Arc::new(std::fs::File::open(&config.media_root)?);
     let mut warmup = None;
+    #[cfg(feature = "contract-bot")]
+    let mut bot = media::bot::Workers::default();
     let seo = pool.is_some() && config.template.is_some();
     let app = Router::new()
         .route("/api/v1/health", get(health))
@@ -62,6 +64,8 @@ async fn serve(
                     pool,
                     engine,
                     &mut warmup,
+                    #[cfg(feature = "contract-bot")]
+                    &mut bot,
                     config.media_root.join("external"),
                     config.template,
                     origin.clone(),
@@ -103,6 +107,8 @@ async fn serve(
     )
     .with_graceful_shutdown(async move {
         shutdown().await;
+        #[cfg(feature = "contract-bot")]
+        bot.stop().await;
         if let Some(task) = warmup {
             task.abort();
             let _ = task.await;

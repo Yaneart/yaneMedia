@@ -8,14 +8,14 @@ docker image inspect "$image" >/dev/null
 auth=()
 pg_args=()
 probe=()
-if [[ ${1:-} == --rust-db || ${1:-} == --rust-catalog || ${1:-} == --rust-registry || ${1:-} == --comments || ${1:-} == --reviews || ${1:-} == --friends || ${1:-} == --library ]]; then
+if [[ ${1:-} == --bot || ${1:-} == --rust-db || ${1:-} == --rust-catalog || ${1:-} == --rust-registry || ${1:-} == --comments || ${1:-} == --reviews || ${1:-} == --friends || ${1:-} == --library ]]; then
   test_bin=$(cd .. && cargo test --locked -p yanemedia-server --lib --no-run --message-format=json |
   node -e 'for (const line of require("fs").readFileSync(0,"utf8").trim().split("\n")) {
     const {executable} = JSON.parse(line);
     if (executable) console.log(executable);
   }')
   test -x "$test_bin"
-  if [[ $1 == --comments || $1 == --reviews || $1 == --friends || $1 == --library ]]; then probe=(-v "$test_bin:/probe:ro"); fi
+  if [[ $1 == --bot || $1 == --comments || $1 == --reviews || $1 == --friends || $1 == --library ]]; then probe=(-v "$test_bin:/probe:ro"); fi
   if [[ $1 == --rust-catalog ]]; then
     probe=(-v "$test_bin:/probe:ro" -v "$PWD/../server/src/catalog:/catalog:ro")
   elif [[ $1 == --rust-registry ]]; then
@@ -30,7 +30,7 @@ scenario=${1:-}
 browser=false
 if [[ $scenario == --community ]]; then set -- --access; fi
 if [[ $scenario == --library-web || $scenario == --library-switch ]]; then browser=true; fi
-if [[ $scenario == --accounts || $scenario == --moderation || $scenario == --comments || $scenario == --reviews || $scenario == --friends || $scenario == --avatars || $scenario == --profiles || $scenario == --library || $browser == true ]]; then set -- --sessions; fi
+if [[ $scenario == --bot || $scenario == --accounts || $scenario == --moderation || $scenario == --comments || $scenario == --reviews || $scenario == --friends || $scenario == --avatars || $scenario == --profiles || $scenario == --library || $browser == true ]]; then set -- --sessions; fi
 if [[ $scenario == --auth-switch ]]; then set -- --sessions; fi
 if [[ $scenario == --auth-switch || $scenario == --library-switch || $scenario == --media-switch ]]; then pg_args=(-c shared_preload_libraries=pg_stat_statements); fi
 if [[ ${1:-} == --registration ]]; then auth+=(--add-host oauth.telegram.org:127.0.0.1); fi
@@ -58,6 +58,7 @@ if [[ ${1:-} == --registration || ${1:-} == --sessions || ${1:-} == --media-swit
   if [[ $scenario == --avatars ]]; then build+=(--bin avatar-cleanup); fi
   if [[ $scenario == --accounts || $scenario == --moderation || $scenario == --comments ]]; then build+=(--features contract-comments); fi
   if [[ $scenario == --friends ]]; then build+=(--features contract-friends); fi
+  if [[ $scenario == --bot ]]; then build+=(--features contract-bot,contract-metadata); fi
   (cd .. && cargo build --locked -p yanemedia-server "${build[@]}")
   bins=$(cd .. && realpath "${CARGO_TARGET_DIR:-target}/debug")
   if [[ $scenario == --avatars ]]; then probe+=(--tmpfs /avatars:size=4m -v "$bins/avatar-cleanup:/avatar-cleanup:ro"); fi
@@ -139,6 +140,7 @@ EOF
     fi
     probe+=(-v "$CADDY_BIN:/usr/local/bin/caddy:ro" --tmpfs /bridge)
   fi
+  if [[ $scenario == --bot ]]; then suite=bot; fi
   if [[ $1 == --metadata ]]; then suite=metadata; fi
   if [[ $1 == --feeds ]]; then suite=feeds; fi
   if [[ $1 == --external ]]; then suite=external; fi

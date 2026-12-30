@@ -28,6 +28,7 @@ pub(crate) fn router(
     pool: PgPool,
     service: Service,
     warmup: &mut Option<tokio::task::JoinHandle<()>>,
+    #[cfg(feature = "contract-bot")] workers: &mut bot::Workers,
     root: std::path::PathBuf,
     template: Option<Url>,
     origin: HeaderValue,
@@ -57,6 +58,8 @@ pub(crate) fn router(
         .route_layer(axum::middleware::from_fn(catalog::http::cache::validate))
         .with_state(app.clone());
     let routes = Router::new();
+    #[cfg(feature = "contract-bot")]
+    let routes = routes.merge(bot::router(origin.clone(), &app, workers));
     #[cfg(feature = "contract-comments")]
     let routes = routes.merge(comments::router(origin.clone()));
     #[cfg(feature = "contract-friends")]
@@ -170,6 +173,15 @@ fn parse(raw: &str) -> Result<(SearchQuery, Option<String>), Problem> {
 }
 async fn search(State(app): State<Arc<App>>, RawQuery(raw): RawQuery) -> Result<Response, Problem> {
     let (q, country) = parse(raw.as_deref().unwrap_or_default())?;
+    let cards = search_cards(&app, q, country).await?;
+    Ok(response(S::OK, json!({"data":cards})))
+}
+
+pub(super) async fn search_cards(
+    app: &App,
+    q: SearchQuery,
+    country: Option<String>,
+) -> Result<Vec<Value>, Problem> {
     let (mut items, failed) = if let Some(code) = country {
         (
             app.service
@@ -202,7 +214,7 @@ async fn search(State(app): State<Arc<App>>, RawQuery(raw): RawQuery) -> Result<
     if cards.is_empty() && failed {
         return Err(PROVIDERS);
     }
-    Ok(response(S::OK, json!({"data":cards})))
+    Ok(cards)
 }
 async fn details(
     State(app): State<Arc<App>>,

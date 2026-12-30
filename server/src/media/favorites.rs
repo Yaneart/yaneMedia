@@ -37,7 +37,6 @@ async fn favorites(
     path: Option<Path<String>>,
     req: Request,
 ) -> Result<Response, Problem> {
-    let pool = &app.pool;
     let add = req.method() == Method::POST;
     let keys = if add {
         let body = match auth::json_body(req).await {
@@ -53,6 +52,17 @@ async fn favorites(
     } else {
         vec![]
     };
+    let list = change(app, owner, keys, add).await?;
+    Ok(response(StatusCode::OK, json!({"data":{"mediaRefs":list}})))
+}
+
+pub(super) async fn change(
+    app: &App,
+    owner: &str,
+    keys: Vec<String>,
+    add: bool,
+) -> Result<Vec<String>, Problem> {
+    let pool = &app.pool;
     let refs: Vec<_> = keys.iter().map(String::as_str).collect();
     let mut resolved = registry::resolve_refs(pool, &refs).await?;
     if add && resolved.len() != keys.len() {
@@ -115,5 +125,5 @@ async fn favorites(
     let list = sqlx::query_scalar::<_, String>(
         "select media_ref from favorites where user_id=$1::text::uuid order by added_at desc,media_ref",
     ).bind(owner).fetch_all(pool).await?;
-    Ok(response(StatusCode::OK, json!({"data":{"mediaRefs":list}})))
+    Ok(list)
 }

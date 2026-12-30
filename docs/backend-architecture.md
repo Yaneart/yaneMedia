@@ -530,6 +530,29 @@ DELETE удаляет работу и по алиасу, и по текущем�
 Релизы используют очередь Push и журнал доставок Telegram. Состояние вкладок
 и события комнат хранятся в процессе backend, как и существующий сокет друзей.
 
+### Telegram-бот
+
+На [стенде B07-10](../backend/test/contracts/README.md#telegram-бот-b07-10)
+[Axum](../server/src/media/bot.rs) использует те же таблицы и подписи кнопок,
+что и NestJS. Вход через Telegram настраивается отдельно. Для бота нужны
+TELEGRAM_BOT_TOKEN, TELEGRAM_BOT_USERNAME, TELEGRAM_BOT_WEBHOOK_SECRET
+и TELEGRAM_BOT_SITE_ORIGIN (HTTPS). В режиме webhook по умолчанию POST
+`/telegram-bot/webhook` требует секрет в X-Telegram-Bot-Api-Secret-Token.
+При TELEGRAM_BOT_UPDATES=polling webhook закрыт, offset хранится в памяти.
+Один процесс Axum держит сессионную блокировку PostgreSQL 700710 на время опроса.
+Второй процесс ждёт освобождения блокировки. После обнаружения обрыва
+сессии читатель повторяет подключение через пять секунд.
+NestJS эту блокировку не берёт. Перед переходом или откатом остановить прежнего читателя
+и таймер доставки, сохранить тот же секрет для кнопок. Рабочий владелец пока NestJS.
+
+Для `/telegram-bot/settings` нужна сессия, для записи также CSRF.
+POST `/telegram-bot/settings/link` выдаёт ссылку на 10 минут, повтор заменяет
+предыдущую. Чат связывается только через личный /start. PATCH принимает
+`{"mode":"daily"}`, также доступны instant и off. DELETE удаляет привязку
+и отключения отдельных тайтлов. Повтор update_id может повторить ответ или
+команду. Журнал релизов защищает от повтора после COMMIT, при обрыве между
+отправкой и COMMIT возможен дубль. Личные события обрабатываются отдельно.
+
 ### Сессия Web Push
 
 `GET /push-notifications/settings` возвращает ключ аккаунта по правилу `accountKey ?? email` и отдельный `sessionKey` для push. Клиент сверяет аккаунт перед кешированием и передаёт исходный `sessionKey` в теле PUT подписки и PATCH настройки. После каждого ожидания [хук](../frontend/src/features/release-notifications/usePushNotifications.ts) проверяет, что операция ещё активна и в кеше осталась та же сессия.
