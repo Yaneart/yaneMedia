@@ -5,6 +5,7 @@ const { generateToken, hashToken } = require('../../src/auth/token');
 const web = require('/web.cjs');
 
 module.exports = async function friends({
+  child,
   db,
   call,
   devices,
@@ -181,7 +182,19 @@ module.exports = async function friends({
   assert.deepEqual((await inbox('a')).items, []);
   await act('b', 'c', 'decline');
   assert.equal((await directory('b'))[0].online, false);
-  const ws = new WebSocket(base.replace('http:', 'ws:') + '/friends/live', {
+  await require('./friends-socket.cjs')({
+    db,
+    devices,
+    ids,
+    child,
+    raw,
+    base,
+    server: pilot ? proxy : base,
+    origin,
+    session,
+    trace,
+  });
+  const ws = new WebSocket((pilot ? proxy : base).replace('http:', 'ws:') + '/friends/live', {
     origin,
     headers: { Cookie: session + '=' + devices.a[session] },
   });

@@ -14,9 +14,12 @@ use regex::Regex;
 use std::sync::LazyLock;
 
 mod pair;
+mod socket;
+use socket::Hub;
 
-pub(super) fn router(origin: HeaderValue) -> Router<Arc<App>> {
+pub(super) fn router(origin: HeaderValue, pool: PgPool) -> Router<Arc<App>> {
     Router::new()
+        .route("/api/v1/friends/live", get(socket::upgrade))
         .route("/api/v1/friends", get(handle).layer(Extension("list")))
         .route(
             "/api/v1/friends/directory",
@@ -46,10 +49,11 @@ pub(super) fn router(origin: HeaderValue) -> Router<Arc<App>> {
             "/api/v1/rooms/watchlist/{peer}",
             get(handle).post(handle).layer(Extension("watchlist")),
         )
+        .layer(Extension(Hub::start(pool)))
         .layer(Extension(origin))
 }
 
-// Contract fixture only. One Nest process owns all live state, including room revocation.
+// Contract fixture only. Rooms and social events still belong to Nest.
 async fn live(event: Value) -> Result<Value, Problem> {
     static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
     let bytes = CLIENT
@@ -84,18 +88,20 @@ fn param(req: &Request, key: &str) -> Result<Option<String>, Problem> {
 async fn handle(
     State(app): State<Arc<App>>,
     Extension(origin): Extension<HeaderValue>,
+    Extension(hub): Extension<Hub>,
     Extension(op): Extension<&'static str>,
     Path(params): Path<Vec<String>>,
     req: Request,
 ) -> Result<Response, auth::Denied> {
     let owner = Session::required(&app.pool, req.headers()).await?;
     auth::csrf(req.method(), req.headers(), &origin)?;
-    Ok(dispatch(&app.pool, &owner.id, op, params, req)
+    Ok(dispatch(&hub, &app.pool, &owner.id, op, params, req)
         .await
         .unwrap_or_else(IntoResponse::into_response))
 }
 
 async fn dispatch(
+    hub: &Hub,
     pool: &PgPool,
     id: &str,
     op: &str,
@@ -123,7 +129,7 @@ async fn dispatch(
                 .collect();
             return Ok(data(json!({"relationships":links})));
         }
-        "directory" => return directory(pool, id, param(&req, "handles")?).await,
+        "directory" => return directory(hub, pool, id, param(&req, "handles")?).await,
         "inbox" => return inbox(pool, id).await,
         "change" => {
             let notice = param(&req, "notificationId")?;
@@ -208,11 +214,22 @@ async fn dispatch(
             .rows_affected();
         clear = op == "watching" && (!visible || n > 0);
     }
-    live(json!({"refresh":[id],"presence":op!="read","clear":clear})).await?;
+    if clear {
+        hub.clear(id);
+    }
+    live(json!({"refresh":[id],"clear":clear})).await?;
+    if op != "read" {
+        hub.changed(id, socket::Change::Visibility);
+    }
     Ok(S::NO_CONTENT.into_response())
 }
 
-async fn directory(pool: &PgPool, id: &str, handles: Option<String>) -> Result<Response, Problem> {
+async fn directory(
+    hub: &Hub,
+    pool: &PgPool,
+    id: &str,
+    handles: Option<String>,
+) -> Result<Response, Problem> {
     static HANDLES: LazyLock<Regex> =
         LazyLock::new(|| Regex::new("^[a-z0-9_]{3,30}(,[a-z0-9_]{3,30}){0,19}$").unwrap());
     if handles.as_ref().is_some_and(|s| !HANDLES.is_match(s)) {
@@ -234,24 +251,12 @@ async fn directory(pool: &PgPool, id: &str, handles: Option<String>) -> Result<R
         .fetch_all(pool)
         .await?;
     let mut people = Vec::new();
-    let mut lookup = Vec::new();
     for (row, online, watching) in rows {
-        let person: Value = serde_json::from_str(&row).map_err(|_| Problem::Internal)?;
-        if person["status"] == "friends" && (online || watching) {
-            lookup.push(json!({"id":person["userId"],"online":online,"watching":watching}));
+        let mut person: Value = serde_json::from_str(&row).map_err(|_| Problem::Internal)?;
+        if person["status"] == "friends" {
+            hub.describe(&mut person, online, watching);
         }
         people.push(person);
-    }
-    if !lookup.is_empty() {
-        let states = live(json!({"op":"presence","lookup":lookup})).await?;
-        for person in &mut people {
-            let state = &states[person["userId"].as_str().unwrap()];
-            for key in ["online", "watching", "watchId"] {
-                if !state[key].is_null() {
-                    person[key] = state[key].clone();
-                }
-            }
-        }
     }
     Ok(data(Value::Array(people)))
 }

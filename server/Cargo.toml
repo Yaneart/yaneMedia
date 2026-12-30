@@ -6,11 +6,13 @@ publish = false
 
 [features]
 contract-clock = []
-contract-friends = []
+contract-friends = ["axum/ws", "dep:tokio-tungstenite", "dep:uuid"]
 contract-comments = []
 contract-metadata = []
 
 [dependencies]
+tokio-tungstenite = { version = "0.29", optional = true }
+uuid = { version = "1", features = ["v4"], optional = true }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "multipart"] }
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 indexmap = "2"

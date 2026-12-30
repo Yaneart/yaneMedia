@@ -91,6 +91,8 @@ async function run(mode, copy, missing = false, production = true) {
   const key = require('node:crypto').randomBytes(32).toString('hex');
   if (comments) settings.TEST_COMMENTS = '1';
   if (friends) settings.TEST_FRIENDS = '1';
+  if (friends && copy === 2)
+    Object.assign(settings, { TEST_AXUM_SOCKET: '1', TEST_MANUAL_HEARTBEAT: '1' });
   if (community) settings.TEST_COMMUNITY = '1';
   if (library) settings.CURSOR_SECRET = require('node:crypto').randomBytes(32).toString('hex');
   const name = (production ? mode : 'test') + '_' + copy;
@@ -503,6 +505,7 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
     });
   if (friends)
     return require('./friends.cjs')({
+      child,
       db,
       call,
       devices,

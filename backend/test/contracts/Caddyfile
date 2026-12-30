@@ -73,6 +73,11 @@
 }
 
 (friends) {
+	handle /api/v1/friends/live {
+		reverse_proxy 127.0.0.1:3200 {
+			header_down X-Pilot-Owner axum
+		}
+	}
 	@friends path_regexp friends ^/api/v1/(friends(/(directory|inbox|read|visibility|watching|[^/]+/[^/]+))?|rooms/watchlist/[^/]+)/?$
 	handle @friends {
 		uri strip_suffix /

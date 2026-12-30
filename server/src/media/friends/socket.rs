@@ -1,0 +1,343 @@
+use super::*;
+use ::uuid::Uuid;
+use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
+use futures_util::{SinkExt, StreamExt};
+use indexmap::IndexMap;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Mutex,
+};
+use tokio::{
+    sync::mpsc,
+    time::{Duration, Instant, sleep, timeout},
+};
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{Error, Message as Signal},
+};
+use tokio_util::sync::CancellationToken;
+
+#[derive(Clone)]
+pub(super) struct Hub {
+    pool: PgPool,
+    users: Arc<Mutex<HashMap<String, IndexMap<Uuid, Peer>>>>,
+}
+
+struct Peer {
+    hash: String,
+    revoked: CancellationToken,
+    out: mpsc::Sender<Message>,
+    alive: bool,
+    stalled: CancellationToken,
+    watching: Value,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Change {
+    Online,
+    Watching,
+    Visibility,
+}
+
+impl Hub {
+    pub(super) fn start(pool: PgPool) -> Self {
+        let hub = Self {
+            pool,
+            users: Default::default(),
+        };
+        if std::env::var_os("TEST_MANUAL_HEARTBEAT").is_none() {
+            let timer = hub.clone();
+            tokio::spawn(async move {
+                loop {
+                    sleep(Duration::from_secs(15)).await;
+                    timer.heartbeat();
+                }
+            });
+        }
+        hub
+    }
+
+    pub(super) fn describe(&self, person: &mut Value, online: bool, watching: bool) {
+        let users = self.users.lock().unwrap();
+        let peers = users.get(person["userId"].as_str().unwrap());
+        if online {
+            person["online"] = json!(peers.is_some());
+        }
+        if watching
+            && let Some(p) =
+                peers.and_then(|tabs| tabs.values().rev().find(|p| !p.watching.is_null()))
+        {
+            person["watching"] = p.watching["title"].clone();
+            if !p.watching["watchId"].is_null() {
+                person["watchId"] = p.watching["watchId"].clone();
+            }
+        }
+    }
+
+    pub(super) fn clear(&self, id: &str) {
+        if let Some(peers) = self.users.lock().unwrap().get_mut(id) {
+            for p in peers.values_mut() {
+                p.watching = Value::Null;
+            }
+        }
+    }
+
+    pub(super) fn changed(&self, id: &str, change: Change) {
+        let hub = self.clone();
+        let id = id.to_owned();
+        tokio::spawn(async move {
+            let rows = sqlx::query_scalar::<_,String>("select
+                (case when requester_id=$1::uuid then recipient_id else requester_id end)::text
+                from friendships where accepted_at is not null and $1::uuid in (requester_id,recipient_id)
+                and ($2 or not exists(select from hidden_presence where user_id=$1::uuid))
+                and ($3 or exists(select from shared_watching where user_id=$1::uuid))")
+                .bind(id).bind(!matches!(change,Change::Online)).bind(!matches!(change,Change::Watching))
+                .fetch_all(&hub.pool).await;
+            let Ok(rows) = rows else {
+                return eprintln!("friends presence lookup failed");
+            };
+            let users = hub.users.lock().unwrap();
+            for user in rows {
+                if let Some(peers) = users.get(&user) {
+                    for p in peers.values() {
+                        let _ = p.out.try_send(Message::Text("refresh".into()));
+                    }
+                }
+            }
+        });
+    }
+
+    fn heartbeat(&self) {
+        let mut checked = HashSet::new();
+        for peers in self.users.lock().unwrap().values_mut() {
+            for p in peers.values_mut() {
+                if p.out.is_closed() {
+                    continue;
+                }
+                if !p.alive || p.out.try_send(Message::Ping(Default::default())).is_err() {
+                    p.stalled.cancel();
+                }
+                p.alive = false;
+                if checked.insert(p.hash.clone()) {
+                    let hub = self.clone();
+                    let hash = p.hash.clone();
+                    tokio::spawn(async move {
+                        if !matches!(Session::by_hash(&hub.pool, &hash, false).await, Ok(Some(_))) {
+                            for peers in hub.users.lock().unwrap().values() {
+                                for peer in peers.values().filter(|peer| peer.hash == hash) {
+                                    peer.revoked.cancel();
+                                }
+                            }
+                        }
+                    });
+                }
+            }
+        }
+    }
+
+    fn watch(&self, id: &str, key: Uuid, raw: &str) -> Option<Value> {
+        let mut fields = raw.split('\n');
+        let title = http::trim(fields.next()?);
+        if title.encode_utf16().count() > 300 {
+            return None;
+        }
+        let room = fields.next();
+        let content = fields.next();
+        let mut users = self.users.lock().unwrap();
+        let peers = users.get_mut(id)?;
+        let old = &peers[&key].watching;
+        if old["title"].as_str().unwrap_or_default() == title
+            && old["roomId"].as_str() == room
+            && old["content"].as_str() == content
+        {
+            return None;
+        }
+        let mut next = Value::Null;
+        if !title.is_empty() {
+            next = json!({"title":title, "roomId":room, "content":content});
+            if [room, content].into_iter().flatten().any(|s| !s.is_empty()) {
+                next["watchId"] = json!(Uuid::new_v4().to_string());
+            }
+        }
+        let mut peer = peers.shift_remove(&key)?;
+        peer.watching = next.clone();
+        peers.insert(key, peer);
+        self.changed(id, Change::Watching);
+        Some(next)
+    }
+}
+
+pub(super) async fn upgrade(
+    Extension(hub): Extension<Hub>,
+    Extension(origin): Extension<HeaderValue>,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    let Some(hash) = auth::token_hash(&headers) else {
+        return S::FORBIDDEN.into_response();
+    };
+    if uri.query().is_some() || headers.get_all(ORIGIN).iter().ne([&origin]) {
+        return S::FORBIDDEN.into_response();
+    }
+    let Ok(Some(owner)) = Session::by_hash(&hub.pool, &hash, true).await else {
+        return S::UNAUTHORIZED.into_response();
+    };
+    upgrade
+        .max_frame_size(16384)
+        .max_message_size(16384)
+        .on_upgrade(move |socket| run(hub, owner.id, hash, socket))
+}
+
+async fn send(ws: &mut WebSocket, frame: Message) -> bool {
+    matches!(
+        timeout(Duration::from_secs(2), ws.send(frame)).await,
+        Ok(Ok(()))
+    )
+}
+
+async fn run(hub: Hub, id: String, hash: String, mut ws: WebSocket) {
+    // One loopback stream per tab gives Nest Voice a stable socket identity until B09.
+    let Ok(Ok((mut rooms, _))) = timeout(
+        Duration::from_secs(2),
+        connect_async(format!("ws://127.0.0.1:3301/{id}")),
+    )
+    .await
+    else {
+        return;
+    };
+    let key = Uuid::new_v4();
+    let revoked = CancellationToken::new();
+    let stalled = CancellationToken::new();
+    let (out, mut rx) = mpsc::channel(64);
+    let peer = Peer {
+        hash: hash.clone(),
+        out,
+        alive: true,
+        stalled: stalled.clone(),
+        watching: Value::Null,
+        revoked: revoked.clone(),
+    };
+    {
+        let mut users = hub.users.lock().unwrap();
+        let peers = users.entry(id.clone()).or_default();
+        peers.insert(key, peer);
+        if peers.len() == 1 {
+            hub.changed(&id, Change::Online);
+        }
+    }
+    // Cover logout between the upgrade lookup and attachment to the session signal.
+    if !matches!(Session::by_hash(&hub.pool, &hash, false).await, Ok(Some(u)) if u.id == id) {
+        revoked.cancel();
+    }
+    let mut start = Instant::now();
+    let mut count = 0;
+    let code = loop {
+        let frame = tokio::select! {
+            biased;
+            _ = revoked.cancelled() => break Some(4001),
+            _ = stalled.cancelled() => break None,
+            msg = rooms.next() => match msg {
+                Some(Ok(Signal::Text(s))) if s == "heartbeat" => { hub.heartbeat(); continue; }
+                Some(Ok(Signal::Text(s))) if s.starts_with("logout:") => {
+                    if s[7..] == hash { revoked.cancel(); }
+                    continue;
+                }
+                Some(Ok(Signal::Text(s))) => Message::Text(s.to_string().into()),
+                _ => break None,
+            },
+            msg = rx.recv() => match msg { Some(msg) => msg, None => break None },
+            msg = ws.recv() => match msg {
+                Some(Ok(Message::Pong(_))) => {
+                    hub.users.lock().unwrap().get_mut(&id).unwrap()[&key].alive = true;
+                    continue;
+                }
+                Some(Ok(Message::Ping(_))) => continue,
+                Some(Ok(Message::Close(_))) => {
+                    // Tungstenite queues the response to a client close until the next flush.
+                    let _ = timeout(Duration::from_secs(2), ws.flush()).await;
+                    break None;
+                }
+                None => break None,
+                Some(Err(e)) => break match e.into_inner().downcast_ref::<Error>() {
+                    Some(Error::Capacity(_)) => Some(1009),
+                    Some(Error::Utf8(_)) => Some(1007),
+                    _ => None,
+                },
+                Some(Ok(msg)) => {
+                    if start.elapsed() >= Duration::from_secs(5) { start = Instant::now(); count = 0; }
+                    count += 1;
+                    if count > 150 { break Some(1008); }
+                    let Message::Text(text) = msg else { continue };
+                    let signal = if let Some(raw) = text.strip_prefix("watching:") {
+                        let Some(watching) = hub.watch(&id, key, raw) else { continue };
+                        json!({"watching":watching})
+                    } else if matches!(text.as_str(), "focused" | "visible" | "hidden") || text.starts_with("received:") {
+                        // Delivery and receipts move in B07-11.
+                        continue;
+                    } else { json!({"voice":text.as_str()}) };
+                    let write = rooms.send(Signal::Text(signal.to_string().into()));
+                    if !matches!(timeout(Duration::from_secs(2), write).await, Ok(Ok(()))) {
+                        break None;
+                    }
+                    continue;
+                }
+            }
+        };
+        if !send(&mut ws, frame).await {
+            break None;
+        }
+    };
+    drop(rx);
+    hub.watch(&id, key, "");
+    // Detach Voice immediately. Keep only the logout subscription during reconnect grace.
+    let _ = timeout(Duration::from_secs(1), async {
+        rooms.send(Signal::Text("disconnect".into())).await.ok()?;
+        while let Some(Ok(Signal::Text(s))) = rooms.next().await {
+            if s == "disconnected" {
+                break;
+            }
+            if s.strip_prefix("logout:") == Some(&hash) {
+                revoked.cancel();
+            }
+            if code == Some(4001) && json_ended(&s) {
+                send(&mut ws, Message::Text(s.to_string().into())).await;
+            }
+        }
+        Some(())
+    })
+    .await;
+    if let Some(code) = code {
+        send(
+            &mut ws,
+            Message::Close(Some(CloseFrame {
+                code,
+                reason: Default::default(),
+            })),
+        )
+        .await;
+    }
+    drop(ws);
+    let grace = async {
+        while let Some(Ok(Signal::Text(s))) = rooms.next().await {
+            if s.strip_prefix("logout:") == Some(&hash) {
+                break;
+            }
+        }
+    };
+    tokio::select! {
+        _ = revoked.cancelled() => {},
+        _ = timeout(Duration::from_secs(10),grace) => {},
+    }
+    let mut users = hub.users.lock().unwrap();
+    let peers = users.get_mut(&id).unwrap();
+    peers.shift_remove(&key);
+    if peers.is_empty() {
+        users.remove(&id);
+        hub.changed(&id, Change::Online);
+    }
+}
+
+fn json_ended(raw: &str) -> bool {
+    serde_json::from_str::<Value>(raw).is_ok_and(|v| v["type"] == "ended")
+}

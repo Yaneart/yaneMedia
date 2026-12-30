@@ -60,7 +60,7 @@ pub(crate) fn router(
     #[cfg(feature = "contract-comments")]
     let routes = routes.merge(comments::router(origin.clone()));
     #[cfg(feature = "contract-friends")]
-    let routes = routes.merge(friends::router(origin.clone()));
+    let routes = routes.merge(friends::router(origin.clone(), pool.clone()));
     routes
         .route("/api/v1/media/kids/search", get(feeds::search))
         .route("/api/v1/media/kids/details/{locator}", get(feeds::details))

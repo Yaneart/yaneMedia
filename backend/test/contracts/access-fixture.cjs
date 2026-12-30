@@ -19,6 +19,7 @@ if (!process.env.TEST_SMTP)
 const { FriendsSocket } = require('../../src/friends/friends.socket');
 const init = FriendsSocket.prototype.onModuleInit;
 FriendsSocket.prototype.onModuleInit = function () {
+  if (process.env.TEST_AXUM_SOCKET === '1') return;
   init.call(this);
   // Drive the real heartbeat manually so a timer cannot race the pending pong.
   clearInterval(this.timer);

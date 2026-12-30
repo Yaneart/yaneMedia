@@ -112,7 +112,7 @@ fn cookie(headers: &HeaderMap, key: &str) -> Option<String> {
     )
 }
 
-fn token_hash(headers: &HeaderMap) -> Option<String> {
+pub(crate) fn token_hash(headers: &HeaderMap) -> Option<String> {
     let token = cookie(headers, "yanemedia_session")?;
     if token.len() != 43
         || !token
@@ -136,10 +136,18 @@ impl Session {
         let Some(hash) = token_hash(headers) else {
             return Ok(None);
         };
+        Self::by_hash(pool, &hash, true).await
+    }
+
+    pub(crate) async fn by_hash(
+        pool: &PgPool,
+        hash: &str,
+        cleanup: bool,
+    ) -> Result<Option<Self>, Denied> {
         // The cleanup and the read use one snapshot and the same expiration boundary.
         let row = sqlx::query(r#"
             WITH expired AS (
-                DELETE FROM sessions WHERE token_hash=$1::char(64) AND expires_at <= statement_timestamp()
+                DELETE FROM sessions WHERE $2 AND token_hash=$1::char(64) AND expires_at <= statement_timestamp()
             )
             SELECT u.id::text, u.display_name, u.email, u.registered_with_telegram,
                 to_char(u.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at,
@@ -149,7 +157,7 @@ impl Session {
             WHERE s.token_hash=$1::char(64) AND s.expires_at > statement_timestamp()
                 AND (u.banned_at IS NULL OR u.banned_until <= statement_timestamp())
                 AND (u.email_verified_at IS NOT NULL OR u.telegram_subject IS NOT NULL)
-        "#).bind(hash).fetch_optional(pool).await.map_err(|_| Denied::Database)?;
+        "#).bind(hash).bind(cleanup).fetch_optional(pool).await.map_err(|_| Denied::Database)?;
         Ok(row.map(Self::from_row))
     }
 
