@@ -29,3 +29,31 @@ FriendsSocket.prototype.onModuleInit = function () {
     if (message === 'heartbeat') this.heartbeat();
   });
 };
+
+if (process.env.TEST_PLAYBACK === '1') {
+  const { MediaService } = require('../../src/media/media.service');
+  const { TorrentCatalogsService } = require('../../src/torrent/torrent-catalogs.service');
+  MediaService.prototype.getSummaryByRef = async (mediaRef) => ({
+    summary: { mediaRef, title: 'North', year: 2020 },
+  });
+  TorrentCatalogsService.prototype.search = async ({ query, kind, offset }) => {
+    if (query !== 'North' || kind !== 'movie' || offset !== 0) throw Error('unexpected search');
+    const infoHash = 'ab'.repeat(20);
+    return {
+      degraded: false,
+      releases: [
+        {
+          title: 'North 2020 1080p',
+          tracker: 'fixture',
+          catalog: 'JacRed',
+          size: 1024 ** 3,
+          seeders: 2,
+          publishedAt: null,
+          guid: null,
+          infoHash,
+          downloadUrl: 'magnet:?xt=urn:btih:' + infoHash,
+        },
+      ],
+    };
+  };
+}

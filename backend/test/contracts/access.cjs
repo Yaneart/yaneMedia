@@ -16,6 +16,7 @@ const handover = process.argv[2] === '--library-switch';
 const social = process.argv[2] === '--community-switch';
 const switching = social || handover || process.argv[2] === '--auth-switch';
 const community = process.argv[2] === '--community';
+const playback = process.argv[2] === '--playback';
 const sessions = process.argv[2] === '--sessions';
 const registration = process.argv[2] === '--registration';
 const browser = handover || process.argv[2] === '--library-web';
@@ -98,6 +99,8 @@ async function run(mode, copy, missing = false, production = true) {
   if (friends) settings.TEST_FRIENDS = '1';
   if (friends && copy === 2)
     Object.assign(settings, { TEST_AXUM_SOCKET: '1', TEST_MANUAL_HEARTBEAT: '1' });
+  const adsRoot = playback ? '/fixture/ads-' + copy : '/fixture/ads';
+  if (playback) settings.TEST_PLAYBACK = '1';
   if (community) settings.TEST_COMMUNITY = '1';
   if (library) settings.CURSOR_SECRET = require('node:crypto').randomBytes(32).toString('hex');
   const name = (production ? mode : 'test') + '_' + copy;
@@ -114,7 +117,7 @@ async function run(mode, copy, missing = false, production = true) {
         FRONTEND_ORIGIN: origin,
         MEDIA_ASSETS_ROOT: '/fixture/media',
         PROFILE_ASSETS_ROOT: root,
-        PLAYBACK_AD_VIDEOS_ROOT: '/fixture/ads',
+        PLAYBACK_AD_VIDEOS_ROOT: adsRoot,
         SMTP_HOST: 'localhost',
         SMTP_USER: 'fixture',
         SMTP_PASSWORD: 'fixture',
@@ -220,6 +223,10 @@ async function run(mode, copy, missing = false, production = true) {
           pilot ? proxy : base,
           handover ? { children, origin } : null,
         ),
+      );
+    if (playback)
+      return await connected(name, (db) =>
+        require('./playback.cjs')({ db, base, http, origin, session, adsRoot }),
       );
     if (avatars)
       return await connected(name, (db) =>
@@ -685,7 +692,7 @@ async function main() {
     compare(disabled, await run(mode, 2, false, false));
     first.push(...disabled);
   }
-  if (library || community) {
+  if (library || community || playback) {
     const output = JSON.stringify(first, null, 2);
     assert(!/token_hash|yanemedia_session|password_hash/.test(output));
     writeFileSync('/output/' + mode + '.json', output);
@@ -710,7 +717,9 @@ async function main() {
                   ? 'profile requests per copy'
                   : community
                     ? 'community requests per copy'
-                    : 'library requests per copy, 15 routes',
+                    : playback
+                      ? 'playback snapshots per copy'
+                      : 'library requests per copy, 15 routes',
     );
     return;
   }

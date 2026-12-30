@@ -28,7 +28,7 @@ if [[ ${1:-} == --rust-db ]]; then
 fi
 scenario=${1:-}
 browser=false
-if [[ $scenario == --community ]]; then set -- --access; fi
+if [[ $scenario == --community || $scenario == --playback ]]; then set -- --access; fi
 if [[ $scenario == --library-web || $scenario == --library-switch ]]; then browser=true; fi
 if [[ $scenario == --community-switch || $scenario == --notifications || $scenario == --bot || $scenario == --accounts || $scenario == --moderation || $scenario == --comments || $scenario == --reviews || $scenario == --friends || $scenario == --avatars || $scenario == --profiles || $scenario == --library || $browser == true ]]; then set -- --sessions; fi
 if [[ $scenario == --auth-switch ]]; then set -- --sessions; fi
@@ -109,6 +109,12 @@ EOF
       cat >>"$client/client.ts" <<EOF
 export * from "$PWD/../frontend/src/features/release-notifications/api";
 export * from "$PWD/../frontend/src/entities/media-comment/api/mediaCommentApi";
+EOF
+    fi
+    if [[ $scenario == --playback ]]; then
+      cat >>"$client/client.ts" <<EOF
+export * from "$PWD/../frontend/src/entities/playback-ads";
+export * from "$PWD/../frontend/src/entities/torrent-session/api/torrentDiscovery";
 EOF
     fi
     if [[ $scenario == --library ]]; then
