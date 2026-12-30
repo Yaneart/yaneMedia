@@ -30,7 +30,7 @@ scenario=${1:-}
 browser=false
 if [[ $scenario == --community ]]; then set -- --access; fi
 if [[ $scenario == --library-web || $scenario == --library-switch ]]; then browser=true; fi
-if [[ $scenario == --comments || $scenario == --reviews || $scenario == --friends || $scenario == --avatars || $scenario == --profiles || $scenario == --library || $browser == true ]]; then set -- --sessions; fi
+if [[ $scenario == --moderation || $scenario == --comments || $scenario == --reviews || $scenario == --friends || $scenario == --avatars || $scenario == --profiles || $scenario == --library || $browser == true ]]; then set -- --sessions; fi
 if [[ $scenario == --auth-switch ]]; then set -- --sessions; fi
 if [[ $scenario == --auth-switch || $scenario == --library-switch || $scenario == --media-switch ]]; then pg_args=(-c shared_preload_libraries=pg_stat_statements); fi
 if [[ ${1:-} == --registration ]]; then auth+=(--add-host oauth.telegram.org:127.0.0.1); fi
@@ -56,7 +56,7 @@ if [[ ${1:-} == --registration || ${1:-} == --sessions || ${1:-} == --media-swit
   build=(--bins --features "$feature")
   if [[ $1 == --registration || $1 == --sessions ]]; then build=(--bin yanemedia-public); fi
   if [[ $scenario == --avatars ]]; then build+=(--bin avatar-cleanup); fi
-  if [[ $scenario == --comments ]]; then build+=(--features contract-comments); fi
+  if [[ $scenario == --moderation || $scenario == --comments ]]; then build+=(--features contract-comments); fi
   if [[ $scenario == --friends ]]; then build+=(--features contract-friends); fi
   (cd .. && cargo build --locked -p yanemedia-server "${build[@]}")
   bins=$(cd .. && realpath "${CARGO_TARGET_DIR:-target}/debug")
@@ -82,10 +82,18 @@ export {updateProfileAvatar, deleteProfileAvatar, updateAvatarFrame, getPrivateP
 export * from "$PWD/../frontend/src/features/kids-lock/kidsPin";
 export {apiRequest} from "$PWD/../frontend/src/shared/api/apiClient";
 EOF
-    if [[ $scenario == --comments ]]; then
+    if [[ $scenario == --moderation || $scenario == --comments ]]; then
       cat >>"$client/client.ts" <<EOF
 export * from "$PWD/../frontend/src/entities/review-comment/api/reviewCommentApi";
 export * from "$PWD/../frontend/src/entities/media-comment/api/mediaCommentApi";
+EOF
+    fi
+    if [[ $scenario == --moderation ]]; then
+      cat >>"$client/client.ts" <<EOF
+export * from "$PWD/../frontend/src/entities/moderation/api/moderationApi";
+export {getPublicProfile} from "$PWD/../frontend/src/entities/profile/api/profileApi";
+export * from "$PWD/../frontend/src/entities/moderation/api/moderationWorkspaceApi";
+export * from "$PWD/../frontend/src/entities/review/api/reviewApi";
 EOF
     fi
     if [[ $scenario == --reviews ]]; then echo "export * from '$PWD/../frontend/src/entities/review/api/reviewApi';" >>"$client/client.ts"; fi

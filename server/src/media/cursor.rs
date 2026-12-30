@@ -36,13 +36,22 @@ pub(super) fn digest(input: &str) -> String {
 }
 
 pub(super) fn encode(payload: Value) -> String {
+    encode_scoped(payload, "")
+}
+
+pub(super) fn encode_scoped(payload: Value, prefix: &str) -> String {
     let encoded = B64.encode(payload.to_string());
-    format!("{encoded}.{}", digest(&encoded))
+    format!("{encoded}.{}", digest(&format!("{prefix}{encoded}")))
 }
 
 pub(super) fn decode(cursor: &str) -> Option<Value> {
+    decode_scoped(cursor, "")
+}
+
+pub(super) fn decode_scoped(cursor: &str, prefix: &str) -> Option<Value> {
     let (encoded, sig) = cursor.split_once('.')?;
     signer()
+        .chain_update(prefix.as_bytes())
         .chain_update(encoded.as_bytes())
         .verify_slice(&B64.decode(sig).ok()?)
         .ok()?;

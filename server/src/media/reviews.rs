@@ -9,7 +9,7 @@ use axum::{
 };
 use catalog::http::{error, response};
 use sqlx::{Row, postgres::PgRow};
-use std::{net::SocketAddr, sync::LazyLock};
+use std::net::SocketAddr;
 
 mod page;
 mod write;
@@ -123,13 +123,7 @@ async fn handle(
 }
 
 pub(super) fn valid_id(id: &str) -> bool {
-    static ID: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(
-            r"^review_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
-        )
-        .unwrap()
-    });
-    ID.is_match(id)
+    publication::valid_id(id, "review_")
 }
 
 pub(super) fn missing() -> Response {

@@ -87,3 +87,38 @@ pub(super) fn author(r: &PgRow, deleted: bool) -> Value {
         _ => json!({"state":"deleted","label":"Удалённый пользователь"}),
     }
 }
+
+pub(super) fn plain_text(raw: &str, max: usize) -> Result<String, Problem> {
+    let mut body = String::new();
+    for line in raw.replace("\r\n", "\n").replace('\r', "\n").split('\n') {
+        let line = http::trim(line);
+        if !body.is_empty() && !body.ends_with("\n\n") {
+            body.push('\n')
+        }
+        let mut space = false;
+        for c in line.chars() {
+            if c == '\u{feff}' || c.is_whitespace() && c != '\u{85}' {
+                space = true;
+                continue;
+            }
+            if space {
+                body.push(' ');
+                space = false
+            }
+            body.push(c)
+        }
+    }
+    body.truncate(body.trim_end_matches('\n').len());
+    if body.contains(['<', '>', '\0']) || !(1..=max).contains(&body.chars().count()) {
+        return Err(http::INVALID);
+    }
+    Ok(body)
+}
+
+pub(super) fn valid_id(id: &str, prefix: &str) -> bool {
+    static ID: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+            .unwrap()
+    });
+    id.strip_prefix(prefix).is_some_and(|s| ID.is_match(s))
+}

@@ -1,5 +1,5 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { and, desc, eq, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
 import { reviewComments } from '../comments/entities/review-comment.entity';
 import { mediaComments } from '../media-comments/entities/media-comment.entity';
@@ -164,13 +164,12 @@ export class ModerationRepository {
         and(
           status === 'all' ? undefined : eq(contentReports.status, status),
           boundary
-            ? or(
-                lt(contentReports.createdAt, boundary.createdAt),
-                and(
-                  eq(contentReports.createdAt, boundary.createdAt),
-                  lt(contentReports.reportId, boundary.reportId),
-                ),
-              )
+            ? sql`(${contentReports.createdAt}, ${contentReports.reportId}) < (
+                coalesce((select created_at from content_reports
+                  where report_id = ${boundary.reportId}
+                  and date_trunc('milliseconds', created_at) = ${boundary.createdAt.toISOString()}::timestamptz
+                ), ${boundary.createdAt.toISOString()}::timestamptz), ${boundary.reportId}
+              )`
             : undefined,
         ),
       )

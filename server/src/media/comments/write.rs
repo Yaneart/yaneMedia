@@ -1,33 +1,6 @@
 use super::*;
 use sqlx::PgConnection;
 
-fn normalize(raw: &str) -> Result<String, Problem> {
-    let mut body = String::new();
-    for line in raw.replace("\r\n", "\n").replace('\r', "\n").split('\n') {
-        let line = http::trim(line);
-        if !body.is_empty() && !body.ends_with("\n\n") {
-            body.push('\n')
-        }
-        let mut space = false;
-        for c in line.chars() {
-            if c == '\u{feff}' || c.is_whitespace() && c != '\u{85}' {
-                space = true;
-                continue;
-            }
-            if space {
-                body.push(' ');
-                space = false
-            }
-            body.push(c)
-        }
-    }
-    body.truncate(body.trim_end_matches('\n').len());
-    if body.contains(['<', '>', '\0']) || !(1..=2000).contains(&body.chars().count()) {
-        return Err(http::INVALID);
-    }
-    Ok(body)
-}
-
 async fn create(
     conn: &mut PgConnection,
     thread: Thread,
@@ -145,7 +118,7 @@ pub(super) async fn apply(
                 "Укажите только разрешённые поля для изменения",
             ));
         }
-        body = normalize(v["body"].as_str().ok_or(http::INVALID)?)?;
+        body = publication::plain_text(v["body"].as_str().ok_or(http::INVALID)?, 2000)?;
         if !creating {
             expected = Some(publication::expected(&v)?)
         }

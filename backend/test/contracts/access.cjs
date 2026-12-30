@@ -21,9 +21,11 @@ const browser = handover || process.argv[2] === '--library-web';
 const avatars = process.argv[2] === '--avatars';
 const profiles = process.argv[2] === '--profiles';
 const friends = process.argv[2] === '--friends';
+const moderation = process.argv[2] === '--moderation';
 const comments = process.argv[2] === '--comments';
 const reviews = process.argv[2] === '--reviews';
 const library =
+  moderation ||
   comments ||
   reviews ||
   friends ||
@@ -34,6 +36,14 @@ const library =
 let step = 'setup';
 
 function expectedLimit(method, path) {
+  if (moderation)
+    return method === 'GET'
+      ? path.startsWith('/profiles/')
+        ? 60
+        : 0
+      : path === '/reports'
+        ? 5
+        : 30;
   if (comments) return method === 'GET' || path.endsWith('/read') ? 0 : 10;
   if (reviews) return method !== 'GET' ? 10 : path.startsWith('/profiles/') ? 60 : 0;
   if (profiles) return 60;
@@ -141,21 +151,23 @@ async function run(mode, copy, missing = false, production = true) {
           PILOT:
             switching || !pilot
               ? 'nest'
-              : comments
-                ? 'comments'
-                : reviews
-                  ? 'reviews'
-                  : friends
-                    ? 'friends'
-                    : avatars
-                      ? 'avatars'
-                      : profiles
-                        ? 'profiles'
-                        : library
-                          ? 'library'
-                          : registration
-                            ? 'registration'
-                            : 'sessions',
+              : moderation
+                ? 'moderation'
+                : comments
+                  ? 'comments'
+                  : reviews
+                    ? 'reviews'
+                    : friends
+                      ? 'friends'
+                      : avatars
+                        ? 'avatars'
+                        : profiles
+                          ? 'profiles'
+                          : library
+                            ? 'library'
+                            : registration
+                              ? 'registration'
+                              : 'sessions',
         },
       });
       children.push(caddy);
@@ -270,7 +282,9 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
       const method = init.method ?? 'GET';
       step = mode + ' ' + trace.length + ' ' + device + ' ' + method + ' ' + path;
       const headers = new Headers(init.headers);
-      if (reviews || comments) {
+      if (moderation && path.startsWith('/profiles/') && !path.endsWith('/reviews'))
+        assert.equal(init.credentials, undefined);
+      else if (moderation || reviews || comments) {
         assert.equal(init.credentials, path.endsWith('/content') ? undefined : 'include');
       } else if (profiles) {
         assert.equal(init.credentials, path.endsWith('/ratings') ? 'same-origin' : undefined);
@@ -313,7 +327,8 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
           h.get('x-pilot-owner'),
           options.owner ??
             ((library &&
-              (comments ||
+              (moderation ||
+                comments ||
                 reviews ||
                 friends ||
                 path.startsWith('/history') ||
@@ -362,10 +377,11 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
       const cache = h.get('cache-control');
       assert.equal(
         cache,
-        (reviews && path.endsWith('/content')) ||
-          ((path === '/profile/kids-pin' || (reviews && path.startsWith('/profile/reviews/'))) &&
+        ((reviews || moderation) && path.endsWith('/content')) ||
+          ((path === '/profile/kids-pin' ||
+            ((reviews || moderation) && path.startsWith('/profile/reviews/'))) &&
             method === 'GET' &&
-            (status === 200 || (reviews && status !== 401)))
+            (status === 200 || ((reviews || moderation) && status !== 401)))
           ? 'private, no-store'
           : 'no-store',
       );
@@ -389,7 +405,7 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
         limit,
         changes,
       };
-      if (profiles || reviews || comments) assert.equal(h.get('etag'), null);
+      if (moderation || profiles || reviews || comments) assert.equal(h.get('etag'), null);
       if (community || profiles) {
         record.location = h.get('content-location');
         record.secFetchSite = headers.get('sec-fetch-site');
@@ -454,6 +470,19 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
     if (!options.difference) trace.push(record);
     return result;
   }
+  if (moderation)
+    return require('./moderation.cjs')({
+      db,
+      call,
+      devices,
+      session,
+      trace,
+      pilot,
+      http,
+      base,
+      proxy,
+      origin,
+    });
   if (comments)
     return require('./comments.cjs')({ db, call, devices, session, trace, pilot, messages });
   if (reviews)
@@ -587,19 +616,21 @@ async function main() {
     console.log(
       mode,
       first.length,
-      comments
-        ? 'discussion checks per copy'
-        : reviews
-          ? 'review checks per copy'
-          : friends
-            ? 'friend checks per copy'
-            : avatars
-              ? 'avatar checks per copy'
-              : profiles
-                ? 'profile requests per copy'
-                : community
-                  ? 'community requests per copy'
-                  : 'library requests per copy, 15 routes',
+      moderation
+        ? 'moderation checks per copy'
+        : comments
+          ? 'discussion checks per copy'
+          : reviews
+            ? 'review checks per copy'
+            : friends
+              ? 'friend checks per copy'
+              : avatars
+                ? 'avatar checks per copy'
+                : profiles
+                  ? 'profile requests per copy'
+                  : community
+                    ? 'community requests per copy'
+                    : 'library requests per copy, 15 routes',
     );
     return;
   }

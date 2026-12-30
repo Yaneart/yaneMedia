@@ -10,7 +10,7 @@ use axum::{
 };
 use catalog::http::{error, response};
 use sqlx::{Row, postgres::PgRow};
-use std::{net::SocketAddr, sync::LazyLock};
+use std::net::SocketAddr;
 
 // Keep table names and projections static. Only bind values from the request.
 macro_rules! comment_sql {
@@ -98,16 +98,13 @@ pub(super) fn router(origin: HeaderValue) -> Router<Arc<App>> {
 }
 
 fn valid_comment(key: &str, thread: Thread) -> bool {
-    static ID: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(
-            r"^comment_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
-        )
-        .unwrap()
-    });
-    match thread {
-        Media => key.strip_prefix("media_").is_some_and(|k| ID.is_match(k)),
-        Review => ID.is_match(key),
-    }
+    publication::valid_id(
+        key,
+        match thread {
+            Media => "media_comment_",
+            Review => "comment_",
+        },
+    )
 }
 
 async fn handle(

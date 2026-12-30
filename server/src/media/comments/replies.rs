@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::LazyLock;
 
 pub(super) async fn handle(
     State(app): State<Arc<App>>,

@@ -35,6 +35,9 @@ async function waiting(db, blocker, mode) {
       } else if (mode === 'row') {
         assert.equal(lock.locktype, 'transactionid');
         assert.match(lock.query, lock.held.length ? /for no key update/i : /for update/i);
+      } else if (mode === 'decision') {
+        assert.equal(lock.locktype, 'transactionid');
+        assert.match(lock.query, /content_reports/i);
       } else if (mode === 'progress') {
         assert.equal(lock.locktype, 'transactionid');
         assert.deepEqual(lock.held, [shared]);

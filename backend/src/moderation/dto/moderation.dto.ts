@@ -12,6 +12,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  NotContains,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
@@ -58,7 +59,9 @@ export class ReportTargetDto {
   commentId?: string;
 
   @IsOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? normalizeHandle(value) : value))
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? normalizeHandle(value) : value,
+  )
   @IsString()
   @Matches(HANDLE_PATTERN)
   handle?: string;
@@ -79,6 +82,7 @@ export class CreateReportDto {
   @ValidateIf((object: CreateReportDto) => object.reason === 'other' || object.note !== undefined)
   @Transform(({ value }) => normalizePlainText(value))
   @IsString()
+  @NotContains('\0')
   @Length(1, 1000)
   @Matches(PLAIN_TEXT_PATTERN, { message: 'Пояснение должно содержать только обычный текст' })
   note?: string;
@@ -87,6 +91,7 @@ export class CreateReportDto {
 export class ModerationDecisionDto {
   @Transform(({ value }) => normalizePlainText(value))
   @IsString()
+  @NotContains('\0')
   @Length(1, 1000)
   @Matches(PLAIN_TEXT_PATTERN, { message: 'Решение должно содержать только обычный текст' })
   decision!: string;

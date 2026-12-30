@@ -521,10 +521,13 @@ spoiler и moderation-hidden состояние, с `Cache-Control: private, no-
 ### Жалобы и модерация
 
 ```ts
+type ProfileModerationField = "avatar" | "bio" | "handle" | "displayName";
+
 type CreateReport = {
   target:
     | { type: "review"; reviewId: string }
-    | { type: "comment"; commentId: string };
+    | { type: "comment"; commentId: string }
+    | { type: "profile"; handle: string; field?: ProfileModerationField };
 } & (
   | {
       reason:
@@ -543,7 +546,10 @@ type AdminReport = {
   reporterUserId: string | null;
   target:
     | { type: "review"; reviewId: string }
-    | { type: "comment"; commentId: string };
+    | { type: "comment"; commentId: string }
+    | { type: "profile"; userId: string; field?: ProfileModerationField };
+  preview?: ModerationPreview;
+  snapshot?: ModerationPreview;
   reason: CreateReport["reason"];
   note: string | null;
   status: "open" | "resolved" | "rejected";
@@ -565,13 +571,28 @@ type AdminReport = {
 | `POST /admin/comments/:commentId/restore` | admin         | `ModerationDecision` → `204`                    |
 | `POST /admin/reports/:reportId/resolve`   | admin         | `ModerationDecision` → `204`                    |
 | `POST /admin/reports/:reportId/reject`    | admin         | `ModerationDecision` → `204`                    |
+| `POST /admin/reports/:reportId/hide-and-resolve` | admin | `ModerationDecision` → `204` |
+| `GET /admin/hidden-publications` | admin | Страница скрытых публикаций |
+| `GET /admin/moderation-events` | admin | Страница журнала |
+| `GET /moderation/inbox` | user | Свои события и жалобы |
 
 Нельзя жаловаться на собственный контент или повторно создавать активную жалобу на ту же цель.
 Для `reason: "other"` пояснение обязательно; для остальных причин оно необязательно.
 `GET /admin/reports` принимает `status=open|resolved|rejected|all`, `cursor` и `limit`; по умолчанию
-возвращается очередь `open`. Автор контента не видит наличие жалобы, личность заявителя, решение или
-администратора. `AdminReport` остаётся закрытым административным DTO и не становится публичным
-контрактом frontend.
+возвращается очередь `open`. Размер страницы от 1 до 50, по умолчанию 20.
+[Модели Web](../frontend/src/entities/moderation/model/moderation.ts) различают снимок цели
+при подаче жалобы (`snapshot`) и текущее состояние (`preview`). В пояснении и решении
+недопустимы U+0000 и угловые скобки. Лимит после нормализации — 1000 кодовых точек.
+
+`resolve` и `reject` закрывают одну открытую жалобу, повтор даёт 404.
+`hide-and-resolve` скрывает публикацию и закрывает все открытые жалобы на неё.
+Для профиля возвращается 404, для удалённой публикации или уже закрытой жалобы — 409.
+Повтор скрытия или восстановления без смены состояния возвращает 204 без нового события.
+
+Списки скрытых публикаций и журнала принимают `offset` от 0 до 100000 и возвращают
+`items` и `nextOffset` по 20 записей. В `inbox` приходят до 20 личных событий
+и до 20 своих жалоб. Автор видит причину изменения видимости, без данных о жалобе,
+заявителе и администраторе. Заявитель видит статус своей жалобы без текста решения.
 
 ## Матрица прав
 

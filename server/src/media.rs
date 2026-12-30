@@ -12,6 +12,7 @@ mod feeds;
 mod friends;
 pub(crate) mod history;
 mod http;
+mod moderation;
 mod network;
 mod policy;
 mod profiles;
