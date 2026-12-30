@@ -164,7 +164,7 @@ docker compose config --services
 
 Для проверки порта сравни `services.backend.environment.PORT` в выводе
 `docker compose config --format json` с ожидаемым значением 3000. Не публикуй полный вывод с секретами. Для Laptop из Bash
-используй [обёртку](../deploy/laptop/compose.sh) `bash deploy/laptop/compose.sh config --services`.
+используй [обёртку](../deploy/laptop/compose.sh) `./deploy/laptop/compose.sh config --services`.
 Для обновления каталога сохрани тот же набор файлов по [инструкции каталога](../CATALOG_ASSETS_GUIDE.md).
 
 Из `backend` с доступным Docker проверь границы сборки и Compose.

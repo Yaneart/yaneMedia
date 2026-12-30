@@ -13,14 +13,7 @@ KNABEN_BASE_URL=https://api.knaben.org
 Для JacRed допускаются до двух резервных origins через запятую. Очистка всех трёх
 значений отключает поиск, сохраняя ручной ввод magnet/`.torrent` и тот же playback pipeline.
 После изменения `.env` на ноутбуке с `yanemedia.online` выполните
-`bash deploy/laptop/compose.sh up -d --no-deps backend`. Для диагностики на
-ноутбуке также заменяйте `docker compose` на `bash deploy/laptop/compose.sh`.
-В отдельной локальной установке пересоздайте backend следующей командой.
-
-```sh
-# Папка: yaneMedia/ (корень проекта)
-docker compose up -d --no-deps backend
-```
+`./deploy/laptop/compose.sh up -d --no-deps backend`.
 
 ## Как работает поиск
 
@@ -58,7 +51,7 @@ Backend не загружает `.torrent` по URL из результата п
 
 ```sh
 # Папка: yaneMedia/ (корень проекта)
-docker compose exec -T backend npm run probe:torrent-discovery -- --query Oppenheimer --kind movie --rounds 2
+./deploy/laptop/compose.sh exec -T backend npm run probe:torrent-discovery -- --query Oppenheimer --kind movie --rounds 2
 ```
 
 Probe печатает длительность, число результатов по трекерам/каталогам и degraded/error,

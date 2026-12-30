@@ -26,11 +26,9 @@
 
 ## Обычное обновление подборок
 
-Команды `docker compose` ниже предназначены для отдельной локальной установки.
-На ноутбуке с `yanemedia.online` используйте [обёртку](docs/deployment.md#ручная-пересборка-на-ноутбуке)
-вместо `docker compose` во всех командах, в том числе при полной пересборке.
+Следующие команды меняют каталог [рабочего сайта](docs/deployment.md#ручная-пересборка-на-ноутбуке).
 Для синхронизации уже установленной версии выполните
-`bash deploy/laptop/compose.sh exec -T backend npm run catalog:sync`.
+`./deploy/laptop/compose.sh exec -T backend npm run catalog:sync`.
 
 Измени manifest и увеличь его `version`:
 
@@ -38,15 +36,15 @@
 
 Убедитесь, что PostgreSQL уже запущен. Флаг `--no-deps` обновляет только backend.
 
-```powershell
-docker compose up --build -d --no-deps backend
-docker compose exec -T backend npm run catalog:sync
+```bash
+./deploy/laptop/compose.sh up --build -d --no-deps backend
+./deploy/laptop/compose.sh exec -T backend npm run catalog:sync
 ```
 
 ## Полная пересборка каталога
 
-```powershell
-docker compose exec -T backend npm run catalog:rebuild
+```bash
+./deploy/laptop/compose.sh exec -T backend npm run catalog:rebuild
 ```
 
 Команда готовит новую ревизию и переключает каталог после загрузки всех изображений. Во время

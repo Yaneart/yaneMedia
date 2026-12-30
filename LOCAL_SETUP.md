@@ -1,11 +1,12 @@
 # Локальный запуск yaneMedia
 
-Для рабочего сайта `yanemedia.online` используйте [команды ноутбука](docs/deployment.md#ручная-пересборка-на-ноутбуке).
-Быстрый старт ниже предназначен для отдельной машины без рабочего сайта.
+Для разработки на ПК и ноутбуке используйте `./scripts/dev.sh up`. Этот стенд
+не обновляет [рабочий сайт yanemedia.online](docs/deployment.md#ручная-пересборка-на-ноутбуке).
 
 ## Разработка рядом с работающим сервером
 
-На Linux и macOS из корня проекта с Docker Compose 2.24.4 или новее выполните
+Запустите Docker с Compose 2.24.4 или новее. На Windows откройте Docker Desktop
+и Git Bash, на Linux и macOS используйте терминал. Из корня репозитория выполните
 
 ```sh
 ./scripts/dev.sh up
@@ -27,8 +28,8 @@
 [compose.dev.yaml](compose.dev.yaml). Порты 5173 и 3000 доступны на 127.0.0.1.
 PostgreSQL доступен внутри сети DEV. Данные лежат в отдельных томах
 `yanemedia-dev_database` и `yanemedia-dev_storage`. Не запускайте обычный
-`docker compose up` или `scripts/start.sh` для разработки рядом с рабочим
-сервером. Они могут заменить его контейнеры и подключают рабочие файлы.
+`docker compose up` для разработки. На ноутбуке он может заменить контейнеры
+рабочего сайта. DEV не требует `backend/.env` и не запускает Rust из `server/`.
 
 Vite подхватывает изменения в `frontend/src`, NestJS пересобирает код из
 `backend/src`, используемый точкой входа Public. После изменения зависимостей,
@@ -57,55 +58,6 @@ Telegram и Web Push не настроены, регистрация с подт
 [синхронизацию каталога](CATALOG_ASSETS_GUIDE.md) внутри DEV. Нужен доступ к
 провайдерам. Успешная публикация заменит стартовую подборку только в DEV.
 Файлы `backend/.env` и `frontend/.env` для этого стенда не нужны.
-
-## Обновление старой установки
-
-Если в прежнем Compose работал отдельный контейнер для раздач, до замены
-конфигурации остановите его командой `docker compose stop torrserver`.
-После замены проверьте `docker ps --filter label=com.docker.compose.service=torrserver`.
-Если старый контейнер ещё запущен, сверьте имя проекта и остановите только
-этот контейнер через `docker stop <ID>`. БД, файлы и тома удалять не нужно.
-Сохраните существующий `backend/.env`, уберите из него параметры прежнего
-движка и пересоберите приложение по шагу 3.
-
-## Быстрый старт
-
-Нужен Docker с Compose **2.24.4 или новее**. Выполняйте команды из корня проекта, где лежит `compose.yaml`.
-
-1. Скопируйте настройки:
-
-   ```sh
-   cp backend/.env.example backend/.env
-   ```
-
-2. В `backend/.env` укажите `TMDB_API_KEY` для каталога. Источники подключаются автоматически, если заданы их ключи `KODIK_API_KEY`, `VEOVEO_API_KEY` или `FILMIX_API_KEY` (токен устройства Filmix).
-
-   По умолчанию API Filmix передаёт токен по HTTP без TLS. Адрес можно задать через `FILMIX_API_BASE_URL`. Для регистрации [настройте SMTP](backend/README.md#почта-на-публичном-сервере). Гостевой режим работает без почты.
-
-3. Запустите приложение.
-
-   **Windows / PowerShell**
-
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1 -Build
-   ```
-
-   **Linux / macOS**
-
-   ```sh
-   sh scripts/start.sh --build
-   ```
-
-4. При первом запуске создайте таблицы и заполните подборки каталога:
-
-   ```sh
-   docker compose exec -T backend npm run db:migrate
-   docker compose exec -T backend npm run catalog:sync
-   ```
-
-   Наполнение каталога требует доступа к внешним источникам данных. После обновлений проекта применяйте новые миграции командой `db:migrate`.
-
-Откройте **[localhost:5173](http://localhost:5173)**. API доступен на [localhost:3000/api/v1](http://localhost:3000/api/v1).
 
 ## Торренты через yaneCompanion
 

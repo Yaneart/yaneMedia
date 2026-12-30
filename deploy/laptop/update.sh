@@ -4,7 +4,7 @@ umask 077
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd -- "$script_dir/../.."
-compose=(bash "$script_dir/compose.sh")
+compose=("$script_dir/compose.sh")
 export GIT_SSH_COMMAND='ssh -o BatchMode=yes'
 
 check_http() {
@@ -24,7 +24,7 @@ if [[ ${1:-} == --check && $# == 1 ]]; then
   exit 0
 fi
 if (( $# != 0 )); then
-  echo "Использование: bash $0 [--check]" >&2
+  echo "Использование: $0 [--check]" >&2
   exit 2
 fi
 

@@ -40,21 +40,12 @@ describeCompose('Deployment configuration (Docker Compose CLI required)', () => 
     );
   });
 
-  const launchers: [string, string[]][] = [
-    ['sh', ['scripts/start.sh', '--check']],
-    ...(process.platform === 'win32'
-      ? [
-          [
-            'powershell',
-            ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/start.ps1', '-Check'],
-          ] as [string, string[]],
-        ]
-      : []),
-  ];
   const laptopServices = () =>
     spawnSync(
-      process.platform === 'win32' ? 'sh' : 'bash',
-      ['deploy/laptop/compose.sh', 'config', '--services'],
+      process.platform === 'win32' ? 'sh' : './deploy/laptop/compose.sh',
+      process.platform === 'win32'
+        ? ['./deploy/laptop/compose.sh', 'config', '--services']
+        : ['config', '--services'],
       {
         cwd: root,
         encoding: 'utf8',
@@ -71,16 +62,6 @@ describeCompose('Deployment configuration (Docker Compose CLI required)', () => 
       'media-direct',
       'postgres',
     ]);
-  });
-
-  it.each(launchers)('%s validates Compose without starting services', (command, args) => {
-    const result = spawnSync(command, args, {
-      cwd: root,
-      encoding: 'utf8',
-      env: { ...process.env, COMPOSE_PROFILES: '' },
-    });
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain('Compose configuration is valid. No services changed.');
   });
 });
 

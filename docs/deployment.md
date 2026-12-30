@@ -9,13 +9,16 @@
 `happ`, `media-direct` и опциональный `turn`. Раздачи
 воспроизводит [Companion](./companion.md) на устройстве зрителя.
 
+Для разработки на этом же ноутбуке используйте `./scripts/dev.sh up`.
+Все команды ниже относятся к рабочему сайту.
+
 ## Ручная пересборка на ноутбуке
 
 Для уже настроенного `yanemedia.online` с включённым голосовым чатом
 пересоберите текущую рабочую копию из корня репозитория.
 
 ```bash
-bash deploy/laptop/compose.sh --profile turn up --build -d
+./deploy/laptop/compose.sh --profile turn up --build -d
 ```
 
 Без TURN опустите `--profile turn`. Обёртка выбирает файлы Compose, фиксирует
@@ -70,7 +73,10 @@ git ls-tree -r --name-only FETCH_HEAD -- docs
 ## Первый запуск на новом сервере
 
 1. Подготовьте Docker Compose с поддержкой `!reset` и `!override`.
-   Создайте `backend/.env` из примера по [инструкции](../LOCAL_SETUP.md).
+   Если файла `backend/.env` ещё нет, выполните `cp backend/.env.example backend/.env`.
+   Укажите `TMDB_API_KEY` для каталога. Дополнительные источники используют
+   `KODIK_API_KEY`, `VEOVEO_API_KEY` и `FILMIX_API_KEY`. Для Filmix проверьте
+   `FILMIX_API_BASE_URL`, по умолчанию токен передаётся по HTTP без TLS.
    Сверьте [почту](../backend/README.md#почта-на-публичном-сервере), Telegram,
    push и ключи провайдеров. Секреты храните вне Git.
 2. Направьте DNS A на публичный IPv4 и пробросьте TCP 80 и 443 на сервер.
@@ -85,12 +91,12 @@ git ls-tree -r --name-only FETCH_HEAD -- docs
 
 ```bash
 install -d -m 700 deploy/laptop/run
-bash deploy/laptop/compose.sh config --services
-bash deploy/laptop/compose.sh build backend frontend
-bash deploy/laptop/compose.sh up -d --wait postgres
-bash deploy/laptop/compose.sh up -d happ media-direct
-bash deploy/laptop/compose.sh run --rm --no-deps -T backend npm run db:migrate
-bash deploy/laptop/compose.sh up -d --wait backend frontend
+./deploy/laptop/compose.sh config --services
+./deploy/laptop/compose.sh build backend frontend
+./deploy/laptop/compose.sh up -d --wait postgres
+./deploy/laptop/compose.sh up -d happ media-direct
+./deploy/laptop/compose.sh run --rm --no-deps -T backend npm run db:migrate
+./deploy/laptop/compose.sh up -d --wait backend frontend
 ```
 
 При восстановлении существующей базы загрузите дамп в пустую БД до миграций.
@@ -102,9 +108,9 @@ bash deploy/laptop/compose.sh up -d --wait backend frontend
 чистую ветку `main` и доступ к Git без интерактивного ввода.
 
 ```bash
-bash deploy/laptop/update.sh --check
+./deploy/laptop/update.sh --check
 git status --short
-bash deploy/laptop/update.sh
+./deploy/laptop/update.sh
 ```
 
 `--check` проверяет Compose, доступ к `origin/main`, главную страницу, подборки
@@ -153,7 +159,7 @@ install -d -m 700 deploy/laptop/run
   key=$(openssl rand -hex 32)
   printf 'static-auth-secret=%s\n' "$key" > deploy/laptop/run/turn.conf
 )
-bash deploy/laptop/compose.sh up -d --no-deps turn
+./deploy/laptop/compose.sh up -d --no-deps turn
 ```
 
 В `backend/.env` задайте обе переменные. Имя хоста должно указывать на
@@ -164,18 +170,18 @@ TURN_HOST=yanemedia.online
 TURN_CONFIG_FILE=/run/media-egress/turn.conf
 ```
 
-Примените изменения командой `bash deploy/laptop/compose.sh up -d --no-deps --wait backend`.
+Примените изменения командой `./deploy/laptop/compose.sh up -d --no-deps --wait backend`.
 Перезапуск завершит текущие комнаты. После обновления сайта заново войдите
 в голосовой чат из двух сетей. Проверьте звук в обе стороны и маршрут в
 настройках голоса. Для диагностики контейнера используйте
-`bash deploy/laptop/compose.sh --profile turn logs --tail=30 turn`.
+`./deploy/laptop/compose.sh --profile turn logs --tail=30 turn`.
 Без обеих переменных backend поддерживает прямые звонки без ретранслятора.
 
 ## Диагностика
 
 ```bash
-bash deploy/laptop/compose.sh ps
-bash deploy/laptop/compose.sh logs --tail=80 frontend backend happ media-direct
+./deploy/laptop/compose.sh ps
+./deploy/laptop/compose.sh logs --tail=80 frontend backend happ media-direct
 curl -fsS -o /dev/null http://127.0.0.1:8080/
 curl -fsS -o /dev/null http://127.0.0.1:8080/reactions/love.png
 curl -fsS http://127.0.0.1:8080/api/v1/health
@@ -204,8 +210,8 @@ HTTPS, поиск, постеры и перенаправления `/install/ya
   mkdir -p "$HOME/yanemedia-backup"
   backup=$(mktemp -d "$HOME/yanemedia-backup/manual-$(date +%F)-XXXXXX")
   git rev-parse HEAD > "$backup/revision"
-  bash deploy/laptop/compose.sh exec -T postgres pg_dump -U yanemedia -d yanemedia -Fc > "$backup/postgres.dump"
-  bash deploy/laptop/compose.sh exec -T postgres pg_restore -l < "$backup/postgres.dump" > /dev/null
+  ./deploy/laptop/compose.sh exec -T postgres pg_dump -U yanemedia -d yanemedia -Fc > "$backup/postgres.dump"
+  ./deploy/laptop/compose.sh exec -T postgres pg_restore -l < "$backup/postgres.dump" > /dev/null
   tar -czf "$backup/assets.tar.gz" storage/media-assets storage/profile-assets storage/playback-ad-videos
   tar -tzf "$backup/assets.tar.gz" > /dev/null
   cp backend/.env "$backup/backend.env"
@@ -231,7 +237,7 @@ HTTPS, поиск, постеры и перенаправления `/install/ya
 путём к копии и выполните для новой пустой базы:
 
 ```bash
-bash deploy/laptop/compose.sh exec -T postgres pg_restore --exit-on-error --single-transaction -U yanemedia -d yanemedia < "$backup/postgres.dump"
+./deploy/laptop/compose.sh exec -T postgres pg_restore --exit-on-error --single-transaction -U yanemedia -d yanemedia < "$backup/postgres.dump"
 ```
 
 Завершите запуск, проверьте API, каталог и пользовательские файлы.
