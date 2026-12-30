@@ -13,14 +13,16 @@ const flow = 'yanemedia_telegram';
 const http = global.fetch;
 const proxy = base.replace(':3100/', ':18180/');
 const handover = process.argv[2] === '--library-switch';
-const switching = handover || process.argv[2] === '--auth-switch';
+const social = process.argv[2] === '--community-switch';
+const switching = social || handover || process.argv[2] === '--auth-switch';
 const community = process.argv[2] === '--community';
 const sessions = process.argv[2] === '--sessions';
 const registration = process.argv[2] === '--registration';
 const browser = handover || process.argv[2] === '--library-web';
 const avatars = process.argv[2] === '--avatars';
 const profiles = process.argv[2] === '--profiles';
-const notifications = process.argv[2] === '--notifications' && require('./notifications.cjs');
+const notifications =
+  (social || process.argv[2] === '--notifications') && require('./notifications.cjs');
 const friends = Boolean(notifications) || process.argv[2] === '--friends';
 const accounts = process.argv[2] === '--accounts';
 const moderation = accounts || process.argv[2] === '--moderation';
@@ -144,13 +146,29 @@ async function run(mode, copy, missing = false, production = true) {
             PORT: '3200',
             DATABASE_URL: url + name,
             FRONTEND_ORIGIN: origin,
-            ...(avatars && {
+            ...((social || avatars) && {
               PROFILE_ASSETS_ROOT: root,
               LD_LIBRARY_PATH: '/backend/node_modules/@img/sharp-libvips-linux-x64/lib',
             }),
             MEDIA_ASSETS_ROOT: '/fixture/media',
           },
         });
+      if (social)
+        return await connected(name, (db) =>
+          require('./community-switch.cjs')({
+            db,
+            children,
+            startNest,
+            startOwner,
+            settings,
+            origin,
+            base,
+            proxy,
+            root,
+            session,
+            http,
+          }),
+        );
       children.push(startOwner());
     }
     if (pilot || registration) {

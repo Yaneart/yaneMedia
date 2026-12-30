@@ -17,7 +17,6 @@ const exclusive = 'ExclusiveLock';
 async function waiting(db, blocker, mode) {
   const deadline = Date.now() + 3000;
   do {
-    if (mode === 'account') await db.query('select pg_stat_clear_snapshot()');
     const { rows } = await db.query(
       `
       select l.pid, l.locktype, l.classid, l.objid, l.objsubid, l.mode, a.query,
@@ -39,7 +38,16 @@ async function waiting(db, blocker, mode) {
       } else if (mode === 'account') {
         assert.equal(lock.locktype, 'transactionid');
         assert.deepEqual(lock.held, []);
-        assert.match(lock.query, /from "?users"?.*for update/is);
+        // The first activity snapshot can precede the wait observed in pg_locks.
+        // The test still owns the blocker, so read the waiting statement again.
+        await db.query('select pg_stat_clear_snapshot()');
+        const {
+          rows: [activity],
+        } = await db.query(
+          'select query from pg_stat_activity where pid=$1 and $2=any(pg_blocking_pids(pid))',
+          [lock.pid, blocker],
+        );
+        assert.match(activity.query, /from "?users"?.*for update/is);
       } else if (mode === 'decision') {
         assert.equal(lock.locktype, 'transactionid');
         assert.match(lock.query, /content_reports/i);
@@ -107,8 +115,8 @@ async function race(db, table, rollback, first, second, held, wait) {
   } finally {
     await db.query('select pg_advisory_unlock(900,1)');
     results = await Promise.all(pending);
-    for (const result of results) if (result instanceof Error) throw result;
   }
+  for (const result of results) if (result instanceof Error) throw result;
   if (!rollback) assert.equal(results[0]?.status, undefined);
   assert.notEqual(results[1]?.status, 500);
   if (rollback) assert.deepEqual(results[0], { status: 500, message: 'fixture failure' });

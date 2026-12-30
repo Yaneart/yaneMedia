@@ -61,6 +61,20 @@ const subscription = {
   auth: randomBytes(16).toString('base64url'),
   p256dh: key.generateKeys().toString('base64url'),
 };
+exports.subscription = subscription;
+exports.decodePush = (req, bytes) => {
+  const { topic, authorization } = req.headers;
+  checkVapid(authorization, req.url);
+  const body = JSON.parse(
+    require('http_ece').decrypt(bytes, {
+      version: 'aes128gcm',
+      privateKey: key,
+      authSecret: Buffer.from(subscription.auth, 'base64url'),
+    }),
+  );
+  assert.equal(topic, body.tag.replaceAll('-', ''));
+  return body;
+};
 const api =
   (path, method = 'GET', data) =>
   () =>
@@ -231,16 +245,8 @@ exports.run = async ({ db, call, devices, session, trace, child, origin, base, r
       res.writeHead(botStatus).end('{"ok":true,"result":{}}');
       return;
     }
-    const { topic, ttl, authorization } = req.headers;
-    checkVapid(authorization, req.url);
-    const body = JSON.parse(
-      require('http_ece').decrypt(bytes, {
-        version: 'aes128gcm',
-        privateKey: key,
-        authSecret: Buffer.from(subscription.auth, 'base64url'),
-      }),
-    );
-    assert.equal(topic, body.tag.replaceAll('-', ''));
+    const body = exports.decodePush(req, bytes);
+    const { ttl } = req.headers;
     push.push({ url: req.url, ttl: Number(ttl), body });
     if (hold) await hold.promise;
     res.writeHead(status).end();

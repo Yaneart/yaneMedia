@@ -30,9 +30,9 @@ scenario=${1:-}
 browser=false
 if [[ $scenario == --community ]]; then set -- --access; fi
 if [[ $scenario == --library-web || $scenario == --library-switch ]]; then browser=true; fi
-if [[ $scenario == --notifications || $scenario == --bot || $scenario == --accounts || $scenario == --moderation || $scenario == --comments || $scenario == --reviews || $scenario == --friends || $scenario == --avatars || $scenario == --profiles || $scenario == --library || $browser == true ]]; then set -- --sessions; fi
+if [[ $scenario == --community-switch || $scenario == --notifications || $scenario == --bot || $scenario == --accounts || $scenario == --moderation || $scenario == --comments || $scenario == --reviews || $scenario == --friends || $scenario == --avatars || $scenario == --profiles || $scenario == --library || $browser == true ]]; then set -- --sessions; fi
 if [[ $scenario == --auth-switch ]]; then set -- --sessions; fi
-if [[ $scenario == --auth-switch || $scenario == --library-switch || $scenario == --media-switch ]]; then pg_args=(-c shared_preload_libraries=pg_stat_statements); fi
+if [[ $scenario == --community-switch || $scenario == --auth-switch || $scenario == --library-switch || $scenario == --media-switch ]]; then pg_args=(-c shared_preload_libraries=pg_stat_statements); fi
 if [[ ${1:-} == --registration ]]; then auth+=(--add-host oauth.telegram.org:127.0.0.1); fi
 db=$(docker run --rm -d --network none --tmpfs /var/lib/postgresql \
   "${auth[@]}" \
@@ -57,7 +57,7 @@ if [[ ${1:-} == --registration || ${1:-} == --sessions || ${1:-} == --media-swit
   if [[ $1 == --registration || $1 == --sessions ]]; then build=(--bin yanemedia-public); fi
   if [[ $scenario == --avatars ]]; then build+=(--bin avatar-cleanup); fi
   if [[ $scenario == --accounts || $scenario == --moderation || $scenario == --comments ]]; then build+=(--features contract-comments); fi
-  if [[ $scenario == --notifications ]]; then build+=(--features contract-notifications,contract-metadata); fi
+  if [[ $scenario == --community-switch || $scenario == --notifications ]]; then build+=(--features contract-notifications,contract-metadata); fi
   if [[ $scenario == --friends ]]; then build+=(--features contract-friends); fi
   if [[ $scenario == --bot ]]; then build+=(--features contract-bot,contract-metadata); fi
   (cd .. && cargo build --locked -p yanemedia-server "${build[@]}")
@@ -105,7 +105,7 @@ export {getPublicProfile, getPublicFavorites, searchPublicProfiles, getProfileRa
 export {getAdminReports, setAdminAccountBan} from "$PWD/../frontend/src/entities/moderation/api/moderationWorkspaceApi";
 EOF
     fi
-    if [[ $scenario == --notifications ]]; then
+    if [[ $scenario == --community-switch || $scenario == --notifications ]]; then
       cat >>"$client/client.ts" <<EOF
 export * from "$PWD/../frontend/src/features/release-notifications/api";
 export * from "$PWD/../frontend/src/entities/media-comment/api/mediaCommentApi";

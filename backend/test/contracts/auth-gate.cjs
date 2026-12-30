@@ -13,6 +13,7 @@ const operations = new Map([
   ['POST /auth/email/confirm', 5],
   ['POST /auth/telegram/start', 5],
   ['GET /profile/handle-availability', 5],
+  ['PUT /profile/avatar', 5],
   ['PATCH /profile', 10],
   ['PATCH /profile/settings', 10],
   ['PUT /profile/kids-pin', 5],
@@ -60,7 +61,7 @@ module.exports = function gate(rows, origin) {
         if (rating || profile) owner = session.user_id;
       }
       const key = operation + ' ' + owner;
-      const ttl = limit === 10 ? 600000 : 60000;
+      const ttl = limit === 10 || path === '/profile/avatar' ? 600000 : 60000;
       const now = performance.now();
       const hits = (windows.get(key) ?? []).filter((t) => now - t < ttl);
       if (hits.length >= limit) {

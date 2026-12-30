@@ -72,6 +72,21 @@
 	}
 }
 
+(switch-community) {
+	forward_auth 127.0.0.1:3300 {
+		uri /check
+	}
+	@community path_regexp community ^/api/v1/(profile(/avatar(-frame)?)?|profile-assets/[^/]+|friends/(live|directory|inbox|[^/]+/(request|accept))|push-notifications/(settings|subscription)|release-notifications/(settings|channels))$
+	handle @community {
+		reverse_proxy 127.0.0.1:3200 {
+			header_down X-Pilot-Owner axum
+		}
+	}
+	handle {
+		import nest
+	}
+}
+
 (notifications) {
 	@notifications path_regexp notifications ^/api/v1/((push-notifications/(settings|subscription)|release-notifications(/(settings|channels|read|[^/]+/read|clear(/[^/]+/undo)?))?)|media/[^/]+/comments)/?$
 	handle @notifications {

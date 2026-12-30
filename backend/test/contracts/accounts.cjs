@@ -349,6 +349,7 @@ module.exports = async ({
       );
       await db.query('begin');
       await db.query('select id from users where id=$1 for update', [b]);
+      let failure;
       const pending = unchanged(restore).catch((e) => e);
       try {
         await waiting(db, db.processID, 'account');
@@ -358,9 +359,9 @@ module.exports = async ({
         await db.query('select pg_sleep(1.05)');
       } finally {
         await db.query('rollback');
-        const failure = await pending;
-        if (failure) throw failure;
+        failure = await pending;
       }
+      if (failure) throw failure;
     }
     for (let i = 0; i < 30; i++) await admin(204, post(0), other);
     await admin(429, post(0), other);
