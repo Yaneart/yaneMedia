@@ -24,8 +24,8 @@ pub(super) use api::{Bot, Failure};
 
 #[derive(Default)]
 pub(crate) struct Workers {
-    cancel: CancellationToken,
-    tasks: Vec<tokio::task::JoinHandle<()>>,
+    pub(super) cancel: CancellationToken,
+    pub(super) tasks: Vec<tokio::task::JoinHandle<()>>,
 }
 impl Workers {
     pub(crate) async fn stop(self) {

@@ -55,10 +55,12 @@ describe('release inbox cursor', () => {
     expect(parseInboxCursor(`${timestamp}_${id}`)).toEqual({ timestamp, id });
   });
 
-  it.each(['', '2026-02-30T17:59:06.123456Z', '2026-12-07T24:00:00.000000Z'])(
-    'rejects invalid boundary %s',
-    (timestamp) => {
-      expect(() => parseInboxCursor(`${timestamp}_${id}`)).toThrow('Invalid notification cursor');
-    },
-  );
+  it.each([
+    '',
+    '0000-01-01T00:00:00.000000Z',
+    '2026-02-30T17:59:06.123456Z',
+    '2026-12-07T24:00:00.000000Z',
+  ])('rejects invalid boundary %s', (timestamp) => {
+    expect(() => parseInboxCursor(`${timestamp}_${id}`)).toThrow('Invalid notification cursor');
+  });
 });

@@ -73,7 +73,7 @@ pub(crate) fn router(
         bot,
     );
     #[cfg(feature = "contract-notifications")]
-    let routes = routes.merge(notifications::router(origin.clone(), &hub));
+    let routes = routes.merge(notifications::router(origin.clone(), &hub, &app, workers));
     #[cfg(feature = "contract-friends")]
     let routes = routes.layer(axum::Extension(hub));
     routes

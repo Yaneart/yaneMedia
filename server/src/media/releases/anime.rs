@@ -7,7 +7,7 @@ fn season(day: Date) -> String {
     let name = ["winter", "spring", "summer", "fall"][(d.month() as usize - 1) / 3];
     format!("{name}_{}", d.year())
 }
-fn date(value: &Value) -> Option<String> {
+pub(super) fn date(value: &Value) -> Option<String> {
     let mut result = value["year"].as_u64()?.to_string();
     for k in ["month", "day"] {
         let Some(n) = value[k].as_u64().filter(|n| *n > 0) else {

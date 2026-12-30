@@ -102,25 +102,28 @@ async function run(mode, copy, missing = false, production = true) {
   if (!missing)
     await connected('postgres', (db) => db.query('create database ' + name + ' template fixture'));
   const root = avatars ? '/avatars/' + name : '/fixture/profile';
-  const child = fork(require.resolve('./nest.cjs'), [mode, '--access', name], {
-    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-    env: {
-      ...process.env,
-      PORT: '3100',
-      DATABASE_URL: url + name,
-      FRONTEND_ORIGIN: origin,
-      MEDIA_ASSETS_ROOT: '/fixture/media',
-      PROFILE_ASSETS_ROOT: root,
-      PLAYBACK_AD_VIDEOS_ROOT: '/fixture/ads',
-      SMTP_HOST: 'localhost',
-      SMTP_USER: 'fixture',
-      SMTP_PASSWORD: 'fixture',
-      MAIL_FROM: 'test@example.org',
-      ...settings,
-    },
-  });
+  const startNest = () =>
+    fork(require.resolve('./nest.cjs'), [mode, '--access', name], {
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      env: {
+        ...process.env,
+        PORT: '3100',
+        DATABASE_URL: url + name,
+        FRONTEND_ORIGIN: origin,
+        MEDIA_ASSETS_ROOT: '/fixture/media',
+        PROFILE_ASSETS_ROOT: root,
+        PLAYBACK_AD_VIDEOS_ROOT: '/fixture/ads',
+        SMTP_HOST: 'localhost',
+        SMTP_USER: 'fixture',
+        SMTP_PASSWORD: 'fixture',
+        MAIL_FROM: 'test@example.org',
+        ...settings,
+      },
+    });
+  const child = startNest();
   const pilot = switching || ((library || sessions || registration) && copy === 2);
   const children = [child];
+  let startOwner = startNest;
   const messages = [];
   child.on('message', (message) => messages.push(message));
   try {
@@ -130,24 +133,25 @@ async function run(mode, copy, missing = false, production = true) {
       await wait(100);
     }
     if (pilot) {
-      const rust = spawn('/' + mode + '-server', [], {
-        stdio: 'ignore',
-        env: {
-          ...process.env,
-          ...settings,
-          AUTH_PROXY_KEY: key,
-          NODE_ENV: registration && production ? 'production' : 'test',
-          PORT: '3200',
-          DATABASE_URL: url + name,
-          FRONTEND_ORIGIN: origin,
-          ...(avatars && {
-            PROFILE_ASSETS_ROOT: root,
-            LD_LIBRARY_PATH: '/backend/node_modules/@img/sharp-libvips-linux-x64/lib',
-          }),
-          MEDIA_ASSETS_ROOT: '/fixture/media',
-        },
-      });
-      children.push(rust);
+      startOwner = () =>
+        spawn('/' + mode + '-server', [], {
+          stdio: 'ignore',
+          env: {
+            ...process.env,
+            ...settings,
+            AUTH_PROXY_KEY: key,
+            NODE_ENV: registration && production ? 'production' : 'test',
+            PORT: '3200',
+            DATABASE_URL: url + name,
+            FRONTEND_ORIGIN: origin,
+            ...(avatars && {
+              PROFILE_ASSETS_ROOT: root,
+              LD_LIBRARY_PATH: '/backend/node_modules/@img/sharp-libvips-linux-x64/lib',
+            }),
+            MEDIA_ASSETS_ROOT: '/fixture/media',
+          },
+        });
+      children.push(startOwner());
     }
     if (pilot || registration) {
       const caddy = spawn('caddy', ['run', '--config', 'test/contracts/Caddyfile'], {
@@ -226,7 +230,17 @@ async function run(mode, copy, missing = false, production = true) {
         }),
       );
     return await connected(name, (db) =>
-      history(mode, db, child, messages, pilot, children, key, settings.CURSOR_SECRET),
+      history(mode, db, child, messages, pilot, children, key, settings.CURSOR_SECRET, async () => {
+        const owner = children[Number(pilot)];
+        owner.kill('SIGKILL');
+        await once(owner, 'exit');
+        children[Number(pilot)] = startOwner();
+        for (let i = 0; i < 500; i++) {
+          if (await http('http://127.0.0.1:3302/scan', { method: 'GET' }).catch(() => null)) return;
+          await wait(50);
+        }
+        assert.fail('Notification worker did not restart');
+      }),
     );
   } finally {
     global.fetch = http;
@@ -234,7 +248,7 @@ async function run(mode, copy, missing = false, production = true) {
   }
 }
 
-async function history(mode, db, child, messages, pilot, children, key, cursorSecret) {
+async function history(mode, db, child, messages, pilot, children, key, cursorSecret, restart) {
   let dispatcher;
   function changeAddress() {
     dispatcher = new Agent({ localAddress: '127.0.0.2' });
@@ -389,10 +403,12 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
         cache,
         ((reviews || moderation) && path.endsWith('/content')) ||
           ((path === '/profile/kids-pin' ||
-            (notifications && path.endsWith('/settings')) ||
+            (notifications && (path.endsWith('/settings') || path === '/release-notifications')) ||
             ((reviews || moderation) && path.startsWith('/profile/reviews/'))) &&
             method === 'GET' &&
-            (status === 200 || ((reviews || moderation) && status !== 401)))
+            (status === 200 ||
+              (notifications && path === '/release-notifications' && status === 400) ||
+              ((reviews || moderation) && status !== 401)))
           ? 'private, no-store'
           : 'no-store',
       );
@@ -521,6 +537,8 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
     });
   if (notifications)
     return notifications.run({
+      restart,
+      http,
       db,
       call,
       devices,

@@ -8,14 +8,14 @@ docker image inspect "$image" >/dev/null
 auth=()
 pg_args=()
 probe=()
-if [[ ${1:-} == --bot || ${1:-} == --rust-db || ${1:-} == --rust-catalog || ${1:-} == --rust-registry || ${1:-} == --comments || ${1:-} == --reviews || ${1:-} == --friends || ${1:-} == --library ]]; then
+if [[ ${1:-} == --notifications || ${1:-} == --bot || ${1:-} == --rust-db || ${1:-} == --rust-catalog || ${1:-} == --rust-registry || ${1:-} == --comments || ${1:-} == --reviews || ${1:-} == --friends || ${1:-} == --library ]]; then
   test_bin=$(cd .. && cargo test --locked -p yanemedia-server --lib --no-run --message-format=json |
   node -e 'for (const line of require("fs").readFileSync(0,"utf8").trim().split("\n")) {
     const {executable} = JSON.parse(line);
     if (executable) console.log(executable);
   }')
   test -x "$test_bin"
-  if [[ $1 == --bot || $1 == --comments || $1 == --reviews || $1 == --friends || $1 == --library ]]; then probe=(-v "$test_bin:/probe:ro"); fi
+  if [[ $1 == --notifications || $1 == --bot || $1 == --comments || $1 == --reviews || $1 == --friends || $1 == --library ]]; then probe=(-v "$test_bin:/probe:ro"); fi
   if [[ $1 == --rust-catalog ]]; then
     probe=(-v "$test_bin:/probe:ro" -v "$PWD/../server/src/catalog:/catalog:ro")
   elif [[ $1 == --rust-registry ]]; then
@@ -57,7 +57,7 @@ if [[ ${1:-} == --registration || ${1:-} == --sessions || ${1:-} == --media-swit
   if [[ $1 == --registration || $1 == --sessions ]]; then build=(--bin yanemedia-public); fi
   if [[ $scenario == --avatars ]]; then build+=(--bin avatar-cleanup); fi
   if [[ $scenario == --accounts || $scenario == --moderation || $scenario == --comments ]]; then build+=(--features contract-comments); fi
-  if [[ $scenario == --notifications ]]; then build+=(--features contract-notifications); fi
+  if [[ $scenario == --notifications ]]; then build+=(--features contract-notifications,contract-metadata); fi
   if [[ $scenario == --friends ]]; then build+=(--features contract-friends); fi
   if [[ $scenario == --bot ]]; then build+=(--features contract-bot,contract-metadata); fi
   (cd .. && cargo build --locked -p yanemedia-server "${build[@]}")

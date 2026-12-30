@@ -152,6 +152,13 @@ impl Window {
             .then_some(date)
     }
 }
+#[cfg(feature = "contract-notifications")]
+pub(super) fn next_premiere(d: &Value, day: Date) -> Option<(u64, &str)> {
+    let mut w = Window::new(Target("series", "upcoming"), day, Band::All);
+    w.from = day.to_string();
+    w.through = (day + Days::days(365)).to_string();
+    w.premiere(text(&d["first_air_date"]), d, true)
+}
 fn valid_date(s: &str) -> bool {
     s.len() == 10
         && s.bytes().enumerate().all(|(i, b)| {

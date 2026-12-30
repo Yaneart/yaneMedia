@@ -196,18 +196,7 @@ impl Push {
             };
             match self.transmit(&sub, tag, &body, ttl).await {
                 Some(S::NOT_FOUND | S::GONE) => {
-                    // A replacement on the same endpoint can race this response.
-                    sqlx::query(
-                        "delete from push_subscriptions where session_hash=$1 and endpoint=$2
-                         and auth=$3 and p256dh=$4 and vapid_public_key=$5",
-                    )
-                    .bind(r.get::<&str, _>("session_hash"))
-                    .bind(sub.endpoint)
-                    .bind(sub.auth)
-                    .bind(sub.p256dh)
-                    .bind(&self.public)
-                    .execute(pool)
-                    .await?;
+                    self.remove(pool, r.get("session_hash"), &sub).await?;
                 }
                 Some(s) if s.is_success() => (),
                 _ => eprintln!("Social Web Push failed"),
@@ -219,4 +208,112 @@ impl Push {
             .into_iter()
             .collect()
     }
+
+    async fn remove(
+        &self,
+        pool: &PgPool,
+        hash: &str,
+        sub: &Subscription<'_>,
+    ) -> Result<(), Problem> {
+        // A replacement on the same endpoint can race this response.
+        sqlx::query(
+            "delete from push_subscriptions where session_hash=$1 and endpoint=$2
+                         and auth=$3 and p256dh=$4 and vapid_public_key=$5",
+        )
+        .bind(hash)
+        .bind(sub.endpoint)
+        .bind(sub.auth)
+        .bind(sub.p256dh)
+        .bind(&self.public)
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+    pub async fn drain(&self, app: &App) -> Result<(), Problem> {
+        let rows = sqlx::query(include_str!("claim.sql"))
+            .bind(&self.public)
+            .fetch_all(&app.pool)
+            .await?;
+        for group in rows.chunks(10) {
+            for result in
+                futures_util::future::join_all(group.iter().map(|r| self.release(app, r))).await
+            {
+                result?
+            }
+        }
+        Ok(())
+    }
+
+    async fn release(&self, app: &App, r: &sqlx::postgres::PgRow) -> Result<(), Problem> {
+        let ttl = i64::from(r.get::<i32, _>("ttl"));
+        if ttl < 30 || r.get::<Option<bool>, _>("canSend") != Some(true) {
+            return Ok(());
+        }
+        let sub = Subscription {
+            endpoint: r.get("endpoint"),
+            auth: r.get("auth"),
+            p256dh: r.get("p256dh"),
+        };
+        let id: &str = r.get("id");
+        let hash: &str = r.get("sessionHash");
+        let mut payload = json!({
+            "tag":id, "title":r.get::<&str,_>("title"),
+            "body":scheduler::body(r.get("event"),r.get("season"),r.get("episode")),
+            "path":format!("/media/{}",delivery::component(r.get("slug")))
+        });
+        for (field, width) in [("backdropUrl", 780), ("posterUrl", 342)] {
+            if let Some(image) = r
+                .get::<Option<&str>, _>(field)
+                .and_then(|s| image(app, s, width))
+            {
+                payload["image"] = image;
+                break;
+            }
+        }
+        match self.transmit(&sub, id, &payload.to_string(), ttl).await {
+            Some(S::GONE | S::NOT_FOUND) => self.remove(&app.pool, hash, &sub).await?,
+            Some(S::TOO_MANY_REQUESTS) if ttl > 300 => {
+                sqlx::query(
+                    "insert into push_deliveries(notification_id,session_hash,release_date,available_at)
+                     select n.id,p.session_hash,n.release_date,now()+interval '5 minutes'
+                     from release_notifications n join push_subscriptions p on p.session_hash=$1
+                     where n.id=$2::uuid and n.release_date=$3::date and p.endpoint=$4
+                     on conflict do nothing",
+                )
+                .bind(hash).bind(id).bind(r.get::<&str,_>("releaseDate")).bind(sub.endpoint).execute(&app.pool).await?;
+            }
+            Some(s) if s.is_success() => (),
+            _ => eprintln!("Release Web Push failed"),
+        }
+        Ok(())
+    }
+}
+
+fn image(app: &App, src: &str, width: u16) -> Option<Value> {
+    let mut url = if let Some(q) = src.strip_prefix("/api/v1/media/artwork/external?") {
+        Url::parse(
+            &url::form_urlencoded::parse(q.as_bytes())
+                .find(|(k, _)| k == "url")?
+                .1,
+        )
+        .ok()?
+    } else {
+        Url::parse(src).ok()?
+    };
+    if !dto::allowed(&url) {
+        return None;
+    }
+    if matches!(
+        url.host_str(),
+        Some("image.tmdb.org" | "media.themoviedb.org")
+    ) && let Some((size, tail)) = url.path().strip_prefix("/t/p/")?.split_once('/')
+        && (size == "original"
+            || size
+                .strip_prefix('w')
+                .is_some_and(|s| s.parse::<u32>().is_ok()))
+    {
+        url.set_path(&format!("/t/p/w{width}/{tail}"));
+    }
+    let img = app.image(Some(url.as_str()))?;
+    (img["url"].as_str()?.encode_utf16().count() <= 1536).then(|| img["url"].clone())
 }

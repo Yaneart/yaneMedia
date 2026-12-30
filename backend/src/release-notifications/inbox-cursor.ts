@@ -9,6 +9,7 @@ export function parseInboxCursor(value: string) {
   const [, timestamp, id] = match;
   const date = new Date(timestamp);
   if (
+    timestamp.startsWith('0000-') ||
     !Number.isFinite(date.getTime()) ||
     date.toISOString().slice(0, 23) !== timestamp.slice(0, 23)
   ) {

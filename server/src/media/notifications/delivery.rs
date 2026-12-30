@@ -2,7 +2,7 @@ use super::*;
 use ::uuid::Uuid;
 
 // Test bridge for the room events still owned by Nest. No public event ingestion.
-pub(super) fn rooms(hub: Hub) {
+pub(super) fn rooms(hub: Hub, state: Arc<App>) {
     if std::env::var("NODE_ENV").as_deref() != Ok("test")
         || std::env::var("TEST_NOTIFICATIONS").as_deref() != Ok("1")
     {
@@ -12,6 +12,7 @@ pub(super) fn rooms(hub: Hub) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:3302")
             .await
             .expect("room fixture");
+        let (scan_hub, push_hub, push_app) = (hub.clone(), hub.clone(), state.clone());
         let app = Router::new().route(
             "/",
             axum::routing::post(move |body: String| async move {
@@ -27,6 +28,23 @@ pub(super) fn rooms(hub: Hub) {
                 S::NO_CONTENT
             }),
         );
+        let app = app
+            .route(
+                "/scan",
+                axum::routing::post(move || async move {
+                    scheduler::scan(&state, &scan_hub)
+                        .await
+                        .map(|_| S::NO_CONTENT)
+                }),
+            )
+            .route(
+                "/deliver",
+                axum::routing::post(move || async move {
+                    scheduler::deliver(&push_app, &push_hub)
+                        .await
+                        .map(|_| S::NO_CONTENT)
+                }),
+            );
         axum::serve(listener, app).await.expect("room fixture");
     });
 }
@@ -84,17 +102,7 @@ impl Hub {
                 return Ok(());
             };
             detail = Some(r.get("preview"));
-            const COMPONENT: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
-                .remove(b'-')
-                .remove(b'_')
-                .remove(b'.')
-                .remove(b'~')
-                .remove(b'!')
-                .remove(b'(')
-                .remove(b')')
-                .remove(b'*')
-                .remove(b'\'');
-            let slug = percent_encoding::utf8_percent_encode(r.get("slug"), COMPONENT);
+            let slug = component(r.get("slug"));
             path = format!("/media/{slug}#comment-{actor}");
             r
         } else {
@@ -189,4 +197,18 @@ impl Hub {
         let (tg, web) = tokio::join!(telegram, browser);
         tg.and(web)
     }
+}
+
+pub(super) fn component(s: &str) -> String {
+    const COMPONENT: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'_')
+        .remove(b'.')
+        .remove(b'~')
+        .remove(b'!')
+        .remove(b'(')
+        .remove(b')')
+        .remove(b'*')
+        .remove(b'\'');
+    percent_encoding::utf8_percent_encode(s, COMPONENT).to_string()
 }

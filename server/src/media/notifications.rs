@@ -1,4 +1,4 @@
-//! Contract pilot. Release scheduling and delivery queues remain with Nest.
+//! Contract pilot for notification preferences, inbox and delivery.
 use super::friends::Hub;
 use super::*;
 use crate::auth::{self, Session};
@@ -13,7 +13,9 @@ use catalog::http::response;
 use sqlx::Row;
 
 mod delivery;
+mod inbox;
 mod push;
+mod scheduler;
 use push::Push;
 
 pub(super) struct Channels {
@@ -30,9 +32,31 @@ impl Channels {
     }
 }
 
-pub(super) fn router(origin: HeaderValue, hub: &Hub) -> Router<Arc<App>> {
-    delivery::rooms(hub.clone());
+pub(super) fn router(
+    origin: HeaderValue,
+    hub: &Hub,
+    app: &Arc<App>,
+    workers: &mut bot::Workers,
+) -> Router<Arc<App>> {
+    scheduler::start(app.clone(), hub.clone(), workers);
     Router::new()
+        .route("/api/v1/release-notifications", get(handle))
+        .route(
+            "/api/v1/release-notifications/read",
+            axum::routing::post(handle),
+        )
+        .route(
+            "/api/v1/release-notifications/{id}/read",
+            axum::routing::post(handle),
+        )
+        .route(
+            "/api/v1/release-notifications/clear",
+            axum::routing::post(handle),
+        )
+        .route(
+            "/api/v1/release-notifications/clear/{token}/undo",
+            axum::routing::post(handle),
+        )
         .route(
             "/api/v1/push-notifications/settings",
             get(handle).patch(handle),
@@ -54,8 +78,12 @@ async fn handle(
     let user = Session::required(&hub.pool, req.headers()).await?;
     auth::csrf(req.method(), req.headers(), &origin)?;
     let read = matches!(*req.method(), Method::GET | Method::HEAD);
-    let result = settings(&hub, user, req, read)
-        .await
+    let result =
+        if req.method() == Method::POST || req.uri().path() == "/api/v1/release-notifications" {
+            inbox::handle(&hub.pool, &user.id, req).await
+        } else {
+            settings(&hub, user, req, read).await
+        }
         .unwrap_or_else(IntoResponse::into_response);
     Ok(if read {
         ([(CACHE_CONTROL, "private, no-store")], result).into_response()

@@ -73,7 +73,7 @@
 }
 
 (notifications) {
-	@notifications path_regexp notifications ^/api/v1/((push-notifications/(settings|subscription)|release-notifications/(settings|channels))|media/[^/]+/comments)/?$
+	@notifications path_regexp notifications ^/api/v1/((push-notifications/(settings|subscription)|release-notifications(/(settings|channels|read|[^/]+/read|clear(/[^/]+/undo)?))?)|media/[^/]+/comments)/?$
 	handle @notifications {
 		uri strip_suffix /
 		reverse_proxy 127.0.0.1:3200 {

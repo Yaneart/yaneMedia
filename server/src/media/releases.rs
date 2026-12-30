@@ -1,5 +1,7 @@
 mod anime;
 mod cinema;
+#[cfg(feature = "contract-notifications")]
+pub(super) mod tracked;
 
 use super::*;
 use axum::{
@@ -71,7 +73,7 @@ fn parse(raw: &str) -> Result<(Target, usize), Problem> {
         .ok_or(INVALID)?;
     Ok((target, page))
 }
-fn moscow(at: OffsetDateTime) -> Date {
+pub(super) fn moscow(at: OffsetDateTime) -> Date {
     at.to_offset(UtcOffset::from_hms(3, 0, 0).unwrap()).date()
 }
 fn russian(s: &str) -> bool {

@@ -98,6 +98,29 @@ disable(
   require(notifications + 'release-notifications.scheduler').ReleaseNotificationsScheduler,
   'onApplicationBootstrap',
 );
+if (access && process.env.TEST_NOTIFICATIONS && !process.env.TEST_AXUM_SOCKET) {
+  require(
+    notifications + 'release-notifications.scheduler',
+  ).ReleaseNotificationsScheduler.prototype.onApplicationBootstrap = function () {
+    this.releases.json = async (url, init) => {
+      const response = await fetch('http://127.0.0.1:3305' + new URL(url).pathname, init);
+      if (!response.ok) throw Error('fixture');
+      return response.json();
+    };
+    require('node:http')
+      .createServer(async (req, res) => {
+        if (req.method !== 'POST') return res.writeHead(405).end();
+        try {
+          if (req.url === '/scan') await this.scan();
+          else await this.push.deliver();
+          res.writeHead(204).end();
+        } catch {
+          res.writeHead(500).end();
+        }
+      })
+      .listen(3302, '127.0.0.1');
+  };
+}
 if (catalog && process.env.TEST_BOT) {
   const { answer } = require('./external-fetch.cjs');
   const http = global.fetch;

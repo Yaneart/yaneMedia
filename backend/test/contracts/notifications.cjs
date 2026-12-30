@@ -8,6 +8,9 @@ const web = require('/web.cjs');
 const vapid = require('web-push').generateVAPIDKeys();
 exports.settings = {
   TEST_NOTIFICATIONS: '1',
+  MEDIA_ENGINE_SHIKIMORI_USER_AGENT: 'yaneMedia',
+  TMDB_API_KEY: 'fixture-only-key',
+  MEDIA_EGRESS_SOCKET: '/fixture/providers.sock',
   WEB_PUSH_PUBLIC_KEY: vapid.publicKey,
   WEB_PUSH_PRIVATE_KEY: vapid.privateKey,
   WEB_PUSH_CONTACT: 'mailto:test@example.org',
@@ -75,7 +78,7 @@ async function until(done) {
     await wait(10);
   }
 }
-exports.run = async ({ db, call, devices, session, trace, child, origin, base }) => {
+exports.run = async ({ db, call, devices, session, trace, child, origin, base, restart, http }) => {
   const ids = {},
     keys = {};
   for (const [i, d] of ['a', 'b', 'tg'].entries()) {
@@ -328,6 +331,17 @@ exports.run = async ({ db, call, devices, session, trace, child, origin, base })
     await first.send('visible');
     await second.send('visible');
     const work = 'work_00000000-0000-4000-8000-000000000001';
+    await require('./inbox.cjs')({
+      db,
+      check,
+      ids,
+      work,
+      trace,
+      http,
+      base,
+      origin,
+      cookie: session + '=' + devices.a[session],
+    });
     const root = await check('a', 201, () => web.createMediaComment(work, 'Root'));
     const reply = await check('b', 201, () =>
       web.createMediaComment(work, 'Reply', root.commentId),
@@ -390,6 +404,19 @@ exports.run = async ({ db, call, devices, session, trace, child, origin, base })
     await until(() => push.length === 7);
     assert.equal(push[6].url, '/push/tab');
     assert.equal(telegram.length, 9);
+    await check('a', 200, () => web.setReleaseNotificationSetting(true));
+    await check('a', 200, channel('release.site', true));
+    await require('./release-queue.cjs')({
+      db,
+      first,
+      until,
+      http,
+      restart,
+      trace,
+      user: ids.a,
+      push,
+      status: (s) => (status = s),
+    });
     trace.push({
       telegram,
       push: push.map(({ url, body, ttl }) => ({ url, body, ttl: ttl === 86400 ? ttl : 'room' })),
