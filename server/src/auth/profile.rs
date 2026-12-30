@@ -299,12 +299,7 @@ async fn update(conn: &mut PgConnection, id: &str, body: &Value) -> Result<Respo
       .bind(id).bind(name).bind(handle).bind(bio).execute(&mut *conn).await;
     match result {
         Err(sqlx::Error::Database(e)) if e.constraint() == Some("users_handle_unique") => {
-            let message = "Этот handle уже занят";
-            Ok(response(
-                StatusCode::CONFLICT,
-                json!({"error":{"code":"HANDLE_TAKEN","message":message,
-                "details":{"fields":[{"path":"handle","code":"HANDLE_TAKEN","message":message}]}}}),
-            ))
+            Ok(handle_taken())
         }
         Err(e) => Err(e),
         Ok(r) if r.rows_affected() == 0 => Ok(error(
@@ -334,4 +329,13 @@ async fn profile(conn: &mut PgConnection, id: &str) -> Result<Response, sqlx::Er
         .fetch_one(conn)
         .await?;
     Ok(([(CONTENT_TYPE, crate::JSON)], value).into_response())
+}
+
+pub(crate) fn handle_taken() -> Response {
+    let message = "Этот handle уже занят";
+    response(
+        StatusCode::CONFLICT,
+        json!({"error":{"code":"HANDLE_TAKEN","message":message,
+                "details":{"fields":[{"path":"handle","code":"HANDLE_TAKEN","message":message}]}}}),
+    )
 }

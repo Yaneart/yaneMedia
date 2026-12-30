@@ -21,7 +21,8 @@ const browser = handover || process.argv[2] === '--library-web';
 const avatars = process.argv[2] === '--avatars';
 const profiles = process.argv[2] === '--profiles';
 const friends = process.argv[2] === '--friends';
-const moderation = process.argv[2] === '--moderation';
+const accounts = process.argv[2] === '--accounts';
+const moderation = accounts || process.argv[2] === '--moderation';
 const comments = process.argv[2] === '--comments';
 const reviews = process.argv[2] === '--reviews';
 const library =
@@ -36,12 +37,13 @@ const library =
 let step = 'setup';
 
 function expectedLimit(method, path) {
+  if (accounts && method === 'POST' && path.endsWith('/comments')) return 10;
   if (moderation)
     return method === 'GET'
       ? path.startsWith('/profiles/')
         ? 60
         : 0
-      : path === '/reports'
+      : path === '/reports' || path === '/moderation/profile-change-requests'
         ? 5
         : 30;
   if (comments) return method === 'GET' || path.endsWith('/read') ? 0 : 10;
@@ -245,6 +247,7 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
   const raw = () =>
     rows(`select (select jsonb_agg(u order by id) from users u),
     (select jsonb_agg(e order by id) from moderation_events e) audit,
+    (select jsonb_agg(r order by id) from profile_change_requests r) requests,
     (select jsonb_agg(s order by token_hash) from sessions s) sessions,
     (select jsonb_agg(t order by token_hash) from email_verification_tokens t) verification,
     (select jsonb_agg(t order by token_hash) from password_reset_tokens t) reset`);
@@ -391,8 +394,9 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
         assert.equal(Number(limit), expected, key);
         if (expected) {
           const reset = Number(h.get('x-ratelimit-reset'));
-          assert(reset > 0 && reset <= (expected === 10 && !comments ? 600 : 60));
-          if (expected === 10 && !comments && (!reviews || method === 'POST')) assert(reset > 540);
+          assert(reset > 0 && reset <= (expected === 10 && !accounts && !comments ? 600 : 60));
+          if (expected === 10 && !accounts && !comments && (!reviews || method === 'POST'))
+            assert(reset > 540);
         }
       }
       const retry = Number(h.get('retry-after'));
@@ -471,7 +475,8 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
     return result;
   }
   if (moderation)
-    return require('./moderation.cjs')({
+    return (accounts ? require('./accounts.cjs') : require('./moderation.cjs'))({
+      child,
       db,
       call,
       devices,
@@ -617,7 +622,9 @@ async function main() {
       mode,
       first.length,
       moderation
-        ? 'moderation checks per copy'
+        ? accounts
+          ? 'account checks per copy'
+          : 'moderation checks per copy'
         : comments
           ? 'discussion checks per copy'
           : reviews

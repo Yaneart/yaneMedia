@@ -12,6 +12,18 @@ use futures_util::future::join_all;
 use regex::Regex;
 use std::{collections::HashSet, sync::LazyLock};
 
+pub(super) fn uuid(s: &str) -> bool {
+    static UUID: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"(?i-u)^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$",
+        )
+        .unwrap()
+    });
+    UUID.is_match(s)
+        || s == "00000000-0000-0000-0000-000000000000"
+        || s.eq_ignore_ascii_case("ffffffff-ffff-ffff-ffff-ffffffffffff")
+}
+
 pub(crate) fn router(
     pool: PgPool,
     service: Service,
@@ -89,6 +101,7 @@ impl IntoResponse for Problem {
         match self {
             Self::Catalog(e) => e.into_response(),
             Self::Bad(s) => error(S::BAD_REQUEST, "VALIDATION_FAILED", s),
+            Self::Conflict(s) => error(S::CONFLICT, "RESOURCE_CONFLICT", s),
             Self::Unavailable(s) => error(S::SERVICE_UNAVAILABLE, "UPSTREAM_UNAVAILABLE", s),
             Self::Missing => error(S::NOT_FOUND, "RESOURCE_NOT_FOUND", "Not Found"),
             Self::Internal => internal_error(),

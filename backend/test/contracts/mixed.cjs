@@ -17,6 +17,7 @@ const exclusive = 'ExclusiveLock';
 async function waiting(db, blocker, mode) {
   const deadline = Date.now() + 3000;
   do {
+    if (mode === 'account') await db.query('select pg_stat_clear_snapshot()');
     const { rows } = await db.query(
       `
       select l.pid, l.locktype, l.classid, l.objid, l.objsubid, l.mode, a.query,
@@ -35,6 +36,10 @@ async function waiting(db, blocker, mode) {
       } else if (mode === 'row') {
         assert.equal(lock.locktype, 'transactionid');
         assert.match(lock.query, lock.held.length ? /for no key update/i : /for update/i);
+      } else if (mode === 'account') {
+        assert.equal(lock.locktype, 'transactionid');
+        assert.deepEqual(lock.held, []);
+        assert.match(lock.query, /from "?users"?.*for update/is);
       } else if (mode === 'decision') {
         assert.equal(lock.locktype, 'transactionid');
         assert.match(lock.query, /content_reports/i);
@@ -381,3 +386,4 @@ module.exports = async function mixed({
 };
 
 module.exports.race = race;
+module.exports.waiting = waiting;

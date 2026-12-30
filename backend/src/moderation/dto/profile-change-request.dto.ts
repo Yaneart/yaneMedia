@@ -1,20 +1,21 @@
 import { Transform } from 'class-transformer';
-import { IsIn, IsString, IsUUID, Length, Matches, MaxLength, ValidateIf } from 'class-validator';
+import { IsIn, IsString, IsUUID, Matches, NotContains, ValidateIf } from 'class-validator';
 import { PROFILE_IDENTITY_FIELDS, type ProfileIdentityField } from '../../users/profile-identity';
-import { ModerationDecisionDto, normalizePlainText } from './moderation.dto';
+import { MODERATION_TEXT, ModerationDecisionDto, normalizePlainText } from './moderation.dto';
 
 export class CreateProfileChangeRequestDto {
   @IsIn(PROFILE_IDENTITY_FIELDS)
   field!: ProfileIdentityField;
 
   @IsString()
-  @MaxLength(50)
+  @NotContains('\0')
+  @Matches(/^.{0,50}$/su)
   value!: string;
 
   @Transform(({ value }: { value: unknown }) => normalizePlainText(value))
   @IsString()
-  @Length(1, 1000)
-  @Matches(/^[^<>]*$/u)
+  @NotContains('\0')
+  @Matches(MODERATION_TEXT)
   reason!: string;
 }
 
@@ -27,7 +28,8 @@ export class AdminProfileIdentityDto extends ModerationDecisionDto {
 
   @ValidateIf((dto: AdminProfileIdentityDto) => dto.action === 'edit' || dto.value !== undefined)
   @IsString()
-  @MaxLength(50)
+  @NotContains('\0')
+  @Matches(/^.{0,50}$/su)
   value?: string;
 
   @ValidateIf(

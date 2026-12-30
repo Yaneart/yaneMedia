@@ -16,9 +16,9 @@ pub(crate) mod limits;
 mod login;
 mod mail;
 mod profile;
-pub(crate) use profile::{handle_format, normalize_handle};
+pub(crate) use profile::{handle_format, handle_taken, normalize_handle};
 mod registration;
-pub(crate) use registration::json_body;
+pub(crate) use registration::{json_body, valid_name};
 
 static PASSWORD_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
 

@@ -1,7 +1,5 @@
-SELECT jsonb_build_object('handle',handle,'displayName',display_name,'isAdmin',role='admin',
-  'avatarUrl','/api/v1/profile-assets/avatar_' || avatar_asset_id || '.webp')::text
 FROM (
-  SELECT handle,display_name,role,avatar_asset_id,
+  SELECT users.*,
     lower(regexp_replace(trim(display_name),'[[:space:]]+',' ','g')) AS name
   FROM users
 ) profiles

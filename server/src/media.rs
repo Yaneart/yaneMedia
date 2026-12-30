@@ -266,6 +266,7 @@ struct App {
 enum Problem {
     Catalog(CatalogError),
     Bad(&'static str),
+    Conflict(&'static str),
     Unavailable(&'static str),
     Missing,
     Internal,

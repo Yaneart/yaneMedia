@@ -1,4 +1,5 @@
 //! The pilot is built only with contract-friends until the socket and rooms move together.
+use super::http::uuid;
 use super::*;
 use crate::auth::{self, Session};
 use axum::{
@@ -68,18 +69,6 @@ async fn live(event: Value) -> Result<Value, Problem> {
 
 fn data(value: Value) -> Response {
     response(S::OK, json!({"data":value}))
-}
-
-fn uuid(s: &str) -> bool {
-    static UUID: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
-            r"(?i-u)^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$",
-        )
-        .unwrap()
-    });
-    UUID.is_match(s)
-        || s == "00000000-0000-0000-0000-000000000000"
-        || s.eq_ignore_ascii_case("ffffffff-ffff-ffff-ffff-ffffffffffff")
 }
 
 fn param(req: &Request, key: &str) -> Result<Option<String>, Problem> {

@@ -144,7 +144,7 @@ pub(super) fn dto_length(value: &str) -> usize {
         .count()
 }
 
-pub(super) fn valid_name(name: &str) -> bool {
+pub(crate) fn valid_name(name: &str) -> bool {
     static EMOJI: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(r"[\p{Extended_Pictographic}\p{Emoji_Presentation}\x{20E3}♡❥❦❧\x00]")
             .unwrap()

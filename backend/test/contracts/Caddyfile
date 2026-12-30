@@ -95,7 +95,7 @@
 }
 
 (moderation) {
-	@moderation path_regexp moderation ^/api/v1/(reports|moderation/inbox|admin/(reports|hidden-publications|moderation-events|reports/[^/]+/(resolve|reject|hide-and-resolve)|(reviews|comments)/[^/]+/(hide|restore))|media/[^/]+/(comments|reviews)|media-comments/notifications/replies|reviews/[^/]+(/(content|comments))?|profiles/[^/]+(/reviews)?|profile/reviews(/(media/)?[^/]+)?)/?$
+	@moderation path_regexp moderation ^/api/v1/(reports|moderation/(inbox|profile-change-requests)|admin/(profile-change-requests|users(/[^/]+(/(moderation-events|posting-restriction|account-ban|sponsorship|profile-field|profile-identity))?)?|reports|hidden-publications|moderation-events|reports/[^/]+/(resolve|reject|hide-and-resolve)|(reviews|comments)/[^/]+/(hide|restore))|media/[^/]+/(comments|reviews)|media-comments/notifications/replies|reviews/[^/]+(/(content|comments))?|profiles/[^/]+(/reviews)?|profile/reviews(/(media/)?[^/]+)?)/?$
 	handle @moderation {
 		uri strip_suffix /
 		reverse_proxy 127.0.0.1:3200 {

@@ -15,10 +15,22 @@ pub(super) async fn apply(
         Ok(v) => v,
         Err(r) => return Ok(r),
     };
-    let fields: &[&str] = if action == "create" {
-        &["target", "reason", "note"]
-    } else {
-        &["decision"]
+    let fields: &[&str] = match action {
+        "create" => &["target", "reason", "note"],
+        "request" => &["field", "value", "reason"],
+        "identity" => &[
+            "action",
+            "field",
+            "value",
+            "attempts",
+            "requestId",
+            "decision",
+        ],
+        "ban" => &["decision", "banned", "days"],
+        "posting" => &["decision", "days"],
+        "sponsor" => &["decision", "term"],
+        "field" => &["decision", "field"],
+        _ => &["decision"],
     };
     if !body
         .as_object()
@@ -31,7 +43,16 @@ pub(super) async fn apply(
     if action == "create" {
         return create(pool, user, &body).await;
     }
+    if action == "request" {
+        return identity::create(pool, user, &body).await;
+    }
     let decision = publication::plain_text(body["decision"].as_str().ok_or(http::INVALID)?, 1000)?;
+    if matches!(action, "identity" | "ban" | "posting" | "sponsor" | "field") {
+        if !http::uuid(id) {
+            return Err(http::INVALID);
+        }
+        return accounts::apply(pool, user, id, action, &body, &decision).await;
+    }
     let mut tx = pool.begin().await?;
     if action.starts_with("review_") || action.starts_with("comment_") {
         let review = action.starts_with("review_");

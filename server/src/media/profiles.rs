@@ -61,7 +61,7 @@ async fn handle(
     };
     let query = req.uri().query().unwrap_or_default();
     let result = match (action, params.first().and_then(|p| normalize_handle(p))) {
-        ("search", _) => search(&app.pool, query).await,
+        ("search", _) => search(&app.pool, query, false).await,
         ("profile", Some(name)) => read(&app.pool, &name).await,
         (_, Some(name)) => ratings::page::public(&app, action, &name, query).await,
         _ => Ok(missing()),
@@ -85,7 +85,7 @@ async fn read(pool: &PgPool, name: &str) -> Result<Response, Problem> {
         .into_response())
 }
 
-async fn search(pool: &PgPool, query: &str) -> Result<Response, Problem> {
+pub(super) async fn search(pool: &PgPool, query: &str, admin: bool) -> Result<Response, Problem> {
     let mut terms = vec![];
     for (key, v) in url::form_urlencoded::parse(query.as_bytes()) {
         if key != "q" {
@@ -111,7 +111,18 @@ async fn search(pool: &PgPool, query: &str) -> Result<Response, Problem> {
     {
         return Ok(empty());
     }
-    let rows = sqlx::query_scalar::<_, String>(include_str!("profiles/search.sql"))
+    let sql = if admin {
+        concat!(
+            "select ",
+            include_str!("moderation/summary.sql"),
+            "::text ",
+            include_str!("profiles/search.sql")
+        )
+    } else {
+        concat!("select jsonb_build_object('handle',handle,'displayName',display_name,'isAdmin',role='admin',
+        'avatarUrl','/api/v1/profile-assets/avatar_' || avatar_asset_id || '.webp')::text ",include_str!("profiles/search.sql"))
+    };
+    let rows = sqlx::query_scalar::<_, String>(sql)
         .bind(valid.then_some(prefix))
         .bind((!handle_only).then_some(term))
         .fetch_all(pool)

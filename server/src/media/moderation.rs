@@ -11,6 +11,8 @@ use catalog::http::{error, response};
 use sqlx::PgConnection;
 use std::net::SocketAddr;
 
+mod accounts;
+mod identity;
 mod read;
 mod write;
 
@@ -18,6 +20,12 @@ pub(super) fn router(origin: HeaderValue) -> Router<Arc<App>> {
     let mut router = Router::new();
     for (path, action) in [
         ("reports", "create"),
+        ("moderation/profile-change-requests", "request"),
+        ("admin/users/{id}/profile-identity", "identity"),
+        ("admin/users/{id}/profile-field", "field"),
+        ("admin/users/{id}/posting-restriction", "posting"),
+        ("admin/users/{id}/account-ban", "ban"),
+        ("admin/users/{id}/sponsorship", "sponsor"),
         ("admin/reviews/{id}/hide", "review_hide"),
         ("admin/reviews/{id}/restore", "review_restore"),
         ("admin/comments/{id}/hide", "comment_hide"),
@@ -32,6 +40,11 @@ pub(super) fn router(origin: HeaderValue) -> Router<Arc<App>> {
         );
     }
     for path in [
+        "admin/users",
+        "admin/users/{id}",
+        "admin/users/{id}/moderation-events",
+        "admin/profile-change-requests",
+        "moderation/profile-change-requests",
         "admin/reports",
         "admin/hidden-publications",
         "admin/moderation-events",
@@ -58,21 +71,31 @@ async fn handle(
 ) -> Result<Response, auth::Denied> {
     let user = Session::required(&app.pool, req.headers()).await?;
     let writing = req.method() == Method::POST;
-    if writing {
+    let workspace = matches!(action, "identity" | "field" | "posting" | "ban" | "sponsor");
+    if writing && !workspace {
         auth::csrf(req.method(), req.headers(), &origin)?;
     }
-    if !user.admin && !matches!(action, "create" | "moderation/inbox") {
+    if !user.admin
+        && !matches!(
+            action,
+            "create" | "moderation/inbox" | "request" | "moderation/profile-change-requests"
+        )
+    {
         return Ok(error(
             S::FORBIDDEN,
             "ACTION_FORBIDDEN",
             "Действие доступно только администратору",
         ));
     }
+    if workspace {
+        auth::csrf(req.method(), req.headers(), &origin)?;
+    }
     if !writing {
         return Ok(read::list(
             &app.pool,
             &user.id,
             action,
+            keys.first().map(String::as_str),
             req.uri().query().unwrap_or_default(),
         )
         .await
@@ -82,7 +105,11 @@ async fn handle(
         peer.ip(),
         req.headers(),
         action,
-        if action == "create" { 5 } else { 30 },
+        if matches!(action, "create" | "request") {
+            5
+        } else {
+            30
+        },
     ) {
         Ok(h) => h,
         Err(seconds) => {

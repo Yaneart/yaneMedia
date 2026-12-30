@@ -6,7 +6,6 @@ import {
   IsInt,
   IsOptional,
   IsString,
-  Length,
   Matches,
   Max,
   MaxLength,
@@ -42,7 +41,7 @@ const COMMENT_ID_PATTERN =
   /^(?:comment|media_comment)_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const REPORT_ID_PATTERN =
   /^report_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const PLAIN_TEXT_PATTERN = /^[^<>]*$/u;
+export const MODERATION_TEXT = /^[^<>]{1,1000}$/u;
 
 export class ReportTargetDto {
   @IsIn(['review', 'comment', 'profile'])
@@ -83,8 +82,7 @@ export class CreateReportDto {
   @Transform(({ value }) => normalizePlainText(value))
   @IsString()
   @NotContains('\0')
-  @Length(1, 1000)
-  @Matches(PLAIN_TEXT_PATTERN, { message: 'Пояснение должно содержать только обычный текст' })
+  @Matches(MODERATION_TEXT, { message: 'Пояснение должно содержать только обычный текст' })
   note?: string;
 }
 
@@ -92,8 +90,7 @@ export class ModerationDecisionDto {
   @Transform(({ value }) => normalizePlainText(value))
   @IsString()
   @NotContains('\0')
-  @Length(1, 1000)
-  @Matches(PLAIN_TEXT_PATTERN, { message: 'Решение должно содержать только обычный текст' })
+  @Matches(MODERATION_TEXT, { message: 'Решение должно содержать только обычный текст' })
   decision!: string;
 }
 
