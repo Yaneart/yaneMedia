@@ -32,7 +32,38 @@ disable(
 );
 const notifications = src + 'release-notifications/';
 const { NotificationDelivery } = require(notifications + 'notification-delivery');
-if (access && process.env.TEST_COMMENTS === '1') {
+if (access && process.env.TEST_NOTIFICATIONS) {
+  const init = NotificationDelivery.prototype.onModuleInit;
+  NotificationDelivery.prototype.onModuleInit = function () {
+    if (!process.env.TEST_AXUM_SOCKET) init.call(this);
+    else
+      this.friends.notices.on(
+        'room',
+        (...args) =>
+          void fetch('http://127.0.0.1:3302', { method: 'POST', body: JSON.stringify(args) }),
+      );
+    process.on('message', ({ room }) => {
+      if (room) this.friends.notices.emit('room', ...room);
+    });
+  };
+  const http = global.fetch;
+  global.fetch = (url, init) =>
+    http(
+      new URL(url).hostname === 'api.telegram.org' ? 'http://127.0.0.1:3303/sendMessage' : url,
+      init,
+    );
+  require('node:https').request = (options, callback) =>
+    require('node:http').request(
+      {
+        hostname: '127.0.0.1',
+        port: 3303,
+        path: '/push' + options.path,
+        method: options.method,
+        headers: options.headers,
+      },
+      callback,
+    );
+} else if (access && process.env.TEST_COMMENTS === '1') {
   NotificationDelivery.prototype.onModuleInit = function () {
     const { notices } = this.comments;
     notices.on('reply', (user, reply) => process.send({ user, reply }));

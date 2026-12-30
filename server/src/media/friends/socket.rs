@@ -18,8 +18,10 @@ use tokio_tungstenite::{
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone)]
-pub(super) struct Hub {
-    pool: PgPool,
+pub(in crate::media) struct Hub {
+    #[cfg(feature = "contract-notifications")]
+    pub(in crate::media) channels: Arc<notifications::Channels>,
+    pub(in crate::media) pool: PgPool,
     users: Arc<Mutex<HashMap<String, IndexMap<Uuid, Peer>>>>,
 }
 
@@ -30,6 +32,8 @@ struct Peer {
     alive: bool,
     stalled: CancellationToken,
     watching: Value,
+    visibility: u8,
+    receipts: HashMap<String, tokio::sync::oneshot::Sender<()>>,
 }
 
 #[derive(Clone, Copy)]
@@ -40,8 +44,13 @@ pub(super) enum Change {
 }
 
 impl Hub {
-    pub(super) fn start(pool: PgPool) -> Self {
+    pub(in crate::media) fn start(
+        pool: PgPool,
+        #[cfg(feature = "contract-notifications")] bot: Option<Arc<bot::Bot>>,
+    ) -> Self {
         let hub = Self {
+            #[cfg(feature = "contract-notifications")]
+            channels: Arc::new(notifications::Channels::load(bot)),
             pool,
             users: Default::default(),
         };
@@ -105,6 +114,65 @@ impl Hub {
                 }
             }
         });
+    }
+
+    #[cfg(feature = "contract-notifications")]
+    pub(in crate::media) fn notify(&self, user: &str, event: &'static str) {
+        if let Some(tabs) = self.users.lock().unwrap().get(user) {
+            for tab in tabs.values() {
+                let _ = tab.out.try_send(Message::Text(event.into()));
+            }
+        }
+    }
+
+    #[cfg(feature = "contract-notifications")]
+    pub(in crate::media) async fn show(
+        &self,
+        user: &str,
+        tag: &str,
+        notice: Option<Value>,
+    ) -> bool {
+        let (key, rx) = {
+            let mut users = self.users.lock().unwrap();
+            let Some(tabs) = users.get_mut(user) else {
+                return false;
+            };
+            // max_by_key keeps the last equal element. Prefer the first tab at equal priority.
+            let Some((&key, tab)) = tabs
+                .iter_mut()
+                .rev()
+                .filter(|(_, p)| {
+                    p.visibility > 0 && !p.out.is_closed() && !p.revoked.is_cancelled()
+                })
+                .max_by_key(|(_, p)| p.visibility)
+            else {
+                return false;
+            };
+            let Some(notice) = notice else { return true };
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            if tab
+                .out
+                .try_send(Message::Text(format!("notice:{notice}").into()))
+                .is_err()
+            {
+                return false;
+            }
+            tab.receipts.insert(tag.to_owned(), tx);
+            (key, rx)
+        };
+        if matches!(timeout(Duration::from_secs(2), rx).await, Ok(Ok(()))) {
+            return true;
+        }
+        if let Some(tab) = self
+            .users
+            .lock()
+            .unwrap()
+            .get_mut(user)
+            .and_then(|tabs| tabs.get_mut(&key))
+        {
+            tab.receipts.remove(tag);
+        }
+        false
     }
 
     fn heartbeat(&self) {
@@ -216,6 +284,8 @@ async fn run(hub: Hub, id: String, hash: String, mut ws: WebSocket) {
         alive: true,
         stalled: stalled.clone(),
         watching: Value::Null,
+        visibility: 0,
+        receipts: Default::default(),
         revoked: revoked.clone(),
     };
     {
@@ -273,7 +343,13 @@ async fn run(hub: Hub, id: String, hash: String, mut ws: WebSocket) {
                         let Some(watching) = hub.watch(&id, key, raw) else { continue };
                         json!({"watching":watching})
                     } else if matches!(text.as_str(), "focused" | "visible" | "hidden") || text.starts_with("received:") {
-                        // Delivery and receipts move in B07-11.
+                        let mut users=hub.users.lock().unwrap();
+                        let peer=&mut users.get_mut(&id).unwrap()[&key];
+                        if let Some(tag)=text.strip_prefix("received:"){
+                            if let Some(tx)=peer.receipts.remove(tag){let _=tx.send(());}
+                        } else {
+                            peer.visibility=match text.as_str(){"focused"=>2,"visible"=>1,_=>0};
+                        }
                         continue;
                     } else { json!({"voice":text.as_str()}) };
                     let write = rooms.send(Signal::Text(signal.to_string().into()));

@@ -25,5 +25,7 @@ FriendsSocket.prototype.onModuleInit = function () {
   clearInterval(this.timer);
   this.auth.loggedOut.on('session', (hash) => process.send({ hash }));
   this.voice.on('disconnect', () => process.send({ disconnect: true }));
-  process.on('message', () => this.heartbeat());
+  process.on('message', (message) => {
+    if (message === 'heartbeat') this.heartbeat();
+  });
 };

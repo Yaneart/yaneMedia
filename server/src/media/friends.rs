@@ -15,9 +15,9 @@ use std::sync::LazyLock;
 
 mod pair;
 mod socket;
-use socket::Hub;
+pub(super) use socket::Hub;
 
-pub(super) fn router(origin: HeaderValue, pool: PgPool) -> Router<Arc<App>> {
+pub(super) fn router(origin: HeaderValue) -> Router<Arc<App>> {
     Router::new()
         .route("/api/v1/friends/live", get(socket::upgrade))
         .route("/api/v1/friends", get(handle).layer(Extension("list")))
@@ -49,11 +49,10 @@ pub(super) fn router(origin: HeaderValue, pool: PgPool) -> Router<Arc<App>> {
             "/api/v1/rooms/watchlist/{peer}",
             get(handle).post(handle).layer(Extension("watchlist")),
         )
-        .layer(Extension(Hub::start(pool)))
         .layer(Extension(origin))
 }
 
-// Contract fixture only. Rooms and social events still belong to Nest.
+// Contract fixture only. Nest owns rooms and forwards refresh signals.
 async fn live(event: Value) -> Result<Value, Problem> {
     static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
     let bytes = CLIENT
@@ -157,7 +156,7 @@ async fn dispatch(
                     return Err(Problem::Bad("Invalid request body"));
                 }
             }
-            return pair::change(pool, id, &peer, &params[1], notice).await;
+            return pair::change(hub, id, &peer, &params[1], notice).await;
         }
         "watchlist" => {
             static PEER: LazyLock<Regex> = LazyLock::new(|| {

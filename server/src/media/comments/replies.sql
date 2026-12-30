@@ -7,7 +7,7 @@ join media_comments target on target.comment_id=n.target_id and target.user_id=n
 join media_comments root on root.comment_id=c.parent_comment_id
 join media_works m on m.media_ref=c.media_ref and m.redirect_media_ref is null
 join users u on u.id=c.user_id
-where n.recipient_id=$1::text::uuid
+where n.recipient_id=$1::text::uuid and ($2::text is null or c.comment_id=$2)
     and c.deleted_at is null and c.publication_state='published'
     and target.deleted_at is null and target.publication_state='published'
     and root.deleted_at is null and root.publication_state='published'

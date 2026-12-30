@@ -85,6 +85,8 @@ pub(super) async fn apply(
     key: &str,
     req: Request,
 ) -> Result<Response, Problem> {
+    #[cfg(feature = "contract-notifications")]
+    let hub = req.extensions().get::<friends::Hub>().unwrap().clone();
     let creating = req.method() == Method::POST;
     let delete = req.method() == Method::DELETE;
     if creating && !thread.valid(key)
@@ -252,7 +254,10 @@ pub(super) async fn apply(
     let Some(row) = row else { return Ok(missing()) };
     tx.commit().await?;
     if let Some(recipient) = notice {
-        replies::emit(recipient, &id).await?
+        #[cfg(feature = "contract-notifications")]
+        hub.social(&recipient, &id, "reply", None, None);
+        #[cfg(not(feature = "contract-notifications"))]
+        replies::emit(recipient, &id).await?;
     }
     Ok(response(
         if creating { S::CREATED } else { S::OK },

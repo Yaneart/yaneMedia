@@ -48,6 +48,8 @@ export async function bootstrap(applicationModule: Type) {
     [
       '/api/v1/auth',
       '/api/v1/friends',
+      '/api/v1/push-notifications',
+      '/api/v1/release-notifications',
       '/api/v1/rooms',
       '/api/v1/favorites',
       '/api/v1/history',

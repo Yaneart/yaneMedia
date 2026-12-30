@@ -25,7 +25,8 @@ RoomsService.prototype.onModuleInit = function () {
     for (const ws of bridge.clients)
       if (ws.readyState === WebSocket.OPEN) ws.send('logout:' + hash);
   });
-  process.on('message', () => {
+  process.on('message', (message) => {
+    if (message !== 'heartbeat') return;
     for (const ws of bridge.clients)
       if (!ws.detached && ws.readyState === WebSocket.OPEN) return ws.send('heartbeat');
   });

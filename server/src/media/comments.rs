@@ -1,4 +1,4 @@
-//! HTTP pilot. Reply delivery still belongs to Nest until B07-11.
+//! HTTP pilot. The combined pilot dispatches replies through FriendsSocket.
 use super::*;
 use crate::auth::{self, Session, limits::Limits};
 use axum::{

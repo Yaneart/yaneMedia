@@ -20,7 +20,8 @@ const registration = process.argv[2] === '--registration';
 const browser = handover || process.argv[2] === '--library-web';
 const avatars = process.argv[2] === '--avatars';
 const profiles = process.argv[2] === '--profiles';
-const friends = process.argv[2] === '--friends';
+const notifications = process.argv[2] === '--notifications' && require('./notifications.cjs');
+const friends = Boolean(notifications) || process.argv[2] === '--friends';
 const accounts = process.argv[2] === '--accounts';
 const moderation = accounts || process.argv[2] === '--moderation';
 const comments = process.argv[2] === '--comments';
@@ -37,6 +38,7 @@ const library =
 let step = 'setup';
 
 function expectedLimit(method, path) {
+  if (notifications && path.endsWith('/comments')) return 10;
   if (accounts && method === 'POST' && path.endsWith('/comments')) return 10;
   if (moderation)
     return method === 'GET'
@@ -89,6 +91,7 @@ async function run(mode, copy, missing = false, production = true) {
       TELEGRAM_REDIRECT_URI: origin + '/api/v1/auth/telegram/callback',
     });
   const key = require('node:crypto').randomBytes(32).toString('hex');
+  if (notifications && production) Object.assign(settings, notifications.settings);
   if (comments) settings.TEST_COMMENTS = '1';
   if (friends) settings.TEST_FRIENDS = '1';
   if (friends && copy === 2)
@@ -155,23 +158,25 @@ async function run(mode, copy, missing = false, production = true) {
           PILOT:
             switching || !pilot
               ? 'nest'
-              : moderation
-                ? 'moderation'
-                : comments
-                  ? 'comments'
-                  : reviews
-                    ? 'reviews'
-                    : friends
-                      ? 'friends'
-                      : avatars
-                        ? 'avatars'
-                        : profiles
-                          ? 'profiles'
-                          : library
-                            ? 'library'
-                            : registration
-                              ? 'registration'
-                              : 'sessions',
+              : notifications
+                ? 'notifications'
+                : moderation
+                  ? 'moderation'
+                  : comments
+                    ? 'comments'
+                    : reviews
+                      ? 'reviews'
+                      : friends
+                        ? 'friends'
+                        : avatars
+                          ? 'avatars'
+                          : profiles
+                            ? 'profiles'
+                            : library
+                              ? 'library'
+                              : registration
+                                ? 'registration'
+                                : 'sessions',
         },
       });
       children.push(caddy);
@@ -384,6 +389,7 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
         cache,
         ((reviews || moderation) && path.endsWith('/content')) ||
           ((path === '/profile/kids-pin' ||
+            (notifications && path.endsWith('/settings')) ||
             ((reviews || moderation) && path.startsWith('/profile/reviews/'))) &&
             method === 'GET' &&
             (status === 200 || ((reviews || moderation) && status !== 401)))
@@ -396,8 +402,17 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
         assert.equal(Number(limit), expected, key);
         if (expected) {
           const reset = Number(h.get('x-ratelimit-reset'));
-          assert(reset > 0 && reset <= (expected === 10 && !accounts && !comments ? 600 : 60));
-          if (expected === 10 && !accounts && !comments && (!reviews || method === 'POST'))
+          assert(
+            reset > 0 &&
+              reset <= (expected === 10 && !notifications && !accounts && !comments ? 600 : 60),
+          );
+          if (
+            expected === 10 &&
+            !notifications &&
+            !accounts &&
+            !comments &&
+            (!reviews || method === 'POST')
+          )
             assert(reset > 540);
         }
       }
@@ -411,7 +426,8 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
         limit,
         changes,
       };
-      if (moderation || profiles || reviews || comments) assert.equal(h.get('etag'), null);
+      if (moderation || profiles || reviews || comments || notifications)
+        assert.equal(h.get('etag'), null);
       if (community || profiles) {
         record.location = h.get('content-location');
         record.secFetchSite = headers.get('sec-fetch-site');
@@ -501,6 +517,17 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
       trace,
       pilot,
       http,
+      base: pilot ? proxy : base,
+    });
+  if (notifications)
+    return notifications.run({
+      db,
+      call,
+      devices,
+      session,
+      trace,
+      child,
+      origin,
       base: pilot ? proxy : base,
     });
   if (friends)
@@ -617,6 +644,11 @@ async function main() {
   const second = await run(mode, 2);
   if (browser) return;
   compare(first, second);
+  if (notifications) {
+    const disabled = await run(mode, 1, false, false);
+    compare(disabled, await run(mode, 2, false, false));
+    first.push(...disabled);
+  }
   if (library || community) {
     const output = JSON.stringify(first, null, 2);
     assert(!/token_hash|yanemedia_session|password_hash/.test(output));
@@ -633,7 +665,9 @@ async function main() {
           : reviews
             ? 'review checks per copy'
             : friends
-              ? 'friend checks per copy'
+              ? notifications
+                ? 'notification checks per copy'
+                : 'friend checks per copy'
               : avatars
                 ? 'avatar checks per copy'
                 : profiles

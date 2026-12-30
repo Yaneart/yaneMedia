@@ -59,11 +59,23 @@ pub(crate) fn router(
         .with_state(app.clone());
     let routes = Router::new();
     #[cfg(feature = "contract-bot")]
-    let routes = routes.merge(bot::router(origin.clone(), &app, workers));
+    let bot = bot::Bot::load().map(Arc::new);
+    #[cfg(feature = "contract-bot")]
+    let routes = routes.merge(bot::router(origin.clone(), &app, workers, bot.clone()));
     #[cfg(feature = "contract-comments")]
     let routes = routes.merge(comments::router(origin.clone()));
     #[cfg(feature = "contract-friends")]
-    let routes = routes.merge(friends::router(origin.clone(), pool.clone()));
+    let routes = routes.merge(friends::router(origin.clone()));
+    #[cfg(feature = "contract-friends")]
+    let hub = friends::Hub::start(
+        pool.clone(),
+        #[cfg(feature = "contract-notifications")]
+        bot,
+    );
+    #[cfg(feature = "contract-notifications")]
+    let routes = routes.merge(notifications::router(origin.clone(), &hub));
+    #[cfg(feature = "contract-friends")]
+    let routes = routes.layer(axum::Extension(hub));
     routes
         .route("/api/v1/media/kids/search", get(feeds::search))
         .route("/api/v1/media/kids/details/{locator}", get(feeds::details))

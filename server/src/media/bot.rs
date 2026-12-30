@@ -20,7 +20,7 @@ mod api;
 mod cards;
 mod commands;
 mod delivery;
-use api::{Bot, Failure};
+pub(super) use api::{Bot, Failure};
 
 #[derive(Default)]
 pub(crate) struct Workers {
@@ -40,8 +40,8 @@ pub(super) fn router(
     origin: HeaderValue,
     app: &Arc<App>,
     workers: &mut Workers,
+    bot: Option<Arc<Bot>>,
 ) -> Router<Arc<App>> {
-    let bot = Bot::load().map(Arc::new);
     let mut routes = Router::new()
         .route(
             "/api/v1/telegram-bot/settings",

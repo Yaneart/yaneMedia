@@ -72,6 +72,17 @@
 	}
 }
 
+(notifications) {
+	@notifications path_regexp notifications ^/api/v1/((push-notifications/(settings|subscription)|release-notifications/(settings|channels))|media/[^/]+/comments)/?$
+	handle @notifications {
+		uri strip_suffix /
+		reverse_proxy 127.0.0.1:3200 {
+			header_down X-Pilot-Owner axum
+		}
+	}
+	import friends
+}
+
 (friends) {
 	handle /api/v1/friends/live {
 		reverse_proxy 127.0.0.1:3200 {

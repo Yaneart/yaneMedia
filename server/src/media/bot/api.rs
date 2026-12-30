@@ -1,7 +1,7 @@
 use super::*;
 use hmac::{Hmac, KeyInit, Mac};
 
-pub(super) struct Bot {
+pub(in crate::media) struct Bot {
     pub username: String,
     pub secret: String,
     pub origin: String,
@@ -10,7 +10,7 @@ pub(super) struct Bot {
     base: String,
     client: reqwest::Client,
 }
-pub(super) enum Failure {
+pub(in crate::media) enum Failure {
     Api(u16, u64),
     App(Problem),
 }

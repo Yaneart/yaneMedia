@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(not(feature = "contract-notifications"))]
 use std::sync::LazyLock;
 
 pub(super) async fn handle(
@@ -40,6 +41,7 @@ async fn run(
     }
     let rows = sqlx::query(include_str!("replies.sql"))
         .bind(user)
+        .bind(None::<&str>)
         .fetch_all(pool)
         .await?;
     let count = rows.first().map_or(0, |r| r.get::<i64, _>("total"));
@@ -65,6 +67,7 @@ async fn run(
 }
 
 // Loopback test recipient installed by the contract suite, after commit only.
+#[cfg(not(feature = "contract-notifications"))]
 pub(super) async fn emit(user: String, reply: &str) -> Result<(), Problem> {
     static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
     CLIENT

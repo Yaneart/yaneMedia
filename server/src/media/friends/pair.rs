@@ -5,12 +5,13 @@ fn conflict(message: &str) -> Response {
 }
 
 pub(super) async fn change(
-    pool: &PgPool,
+    hub: &Hub,
     id: &str,
     peer: &str,
     action: &str,
     notice: Option<String>,
 ) -> Result<Response, Problem> {
+    let pool = &hub.pool;
     if !uuid(peer)
         || notice.as_ref().is_some_and(|n| !uuid(n))
         || !matches!(
@@ -130,7 +131,12 @@ pub(super) async fn change(
         "remove" | "block" => event["revoke"] = json!(action),
         _ => {}
     }
-    live(event).await?;
+    let result = live(event).await;
+    #[cfg(feature = "contract-notifications")]
+    if matches!(action, "request" | "accept") {
+        hub.social(peer, id, action, None, None);
+    }
+    result?;
     Ok(S::NO_CONTENT.into_response())
 }
 

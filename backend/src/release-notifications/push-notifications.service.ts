@@ -40,6 +40,7 @@ type Delivery = Subscription & {
 };
 
 export function isPushEndpoint(value: string) {
+  if (value.includes('\0')) return false;
   const url = URL.parse(value);
   if (!url || url.protocol !== 'https:' || url.port || url.username || url.password || url.hash) {
     return false;
@@ -50,6 +51,13 @@ export function isPushEndpoint(value: string) {
     url.hostname.endsWith('.push.apple.com') ||
     url.hostname.endsWith('.notify.windows.com')
   );
+}
+
+// The session may expire while the statement waits for the row lock.
+function lockedOwner(sessionHash: string) {
+  return sql`with locked as materialized (
+    select user_id, expires_at from sessions where token_hash = ${sessionHash} for update
+  ) select user_id from locked where expires_at > clock_timestamp()`;
 }
 
 @Injectable()
@@ -98,10 +106,7 @@ export class PushNotificationsService implements OnApplicationBootstrap, OnModul
   async setEnabled(sessionHash: string, enabled: boolean) {
     const { rowCount } = await this.database.db.execute(sql`
       update users set push_notifications_enabled = ${enabled}
-      where id = (
-        select user_id from sessions
-        where token_hash = ${sessionHash} and expires_at > now() for update
-      )
+      where id = (${lockedOwner(sessionHash)})
     `);
     if (!rowCount) throw new ConflictException();
     return { enabled };
@@ -114,9 +119,7 @@ export class PushNotificationsService implements OnApplicationBootstrap, OnModul
       throw new BadRequestException('Unsupported push subscription');
     }
     await this.database.db.transaction(async (tx) => {
-      const { rowCount } = await tx.execute(sql`
-        select 1 from sessions where token_hash = ${sessionHash} and expires_at > now() for update
-      `);
+      const { rowCount } = await tx.execute(lockedOwner(sessionHash));
       if (!rowCount) throw new ConflictException();
       await tx.execute(sql`
         delete from push_subscriptions
@@ -259,6 +262,7 @@ export class PushNotificationsService implements OnApplicationBootstrap, OnModul
       if (status === 404 || status === 410) {
         await this.database.db.execute(sql`
           delete from push_subscriptions where session_hash = ${sessionHash} and endpoint = ${endpoint}
+            and auth = ${auth} and p256dh = ${p256dh} and vapid_public_key = ${this.publicKey}
         `);
       } else {
         // A timeout can follow successful delivery, so only a clear rate-limit rejection is retried.

@@ -124,6 +124,11 @@ pub(crate) fn token_hash(headers: &HeaderMap) -> Option<String> {
     Some(digest(&token))
 }
 
+#[cfg(feature = "contract-notifications")]
+pub(crate) fn push_key(headers: &HeaderMap) -> Option<String> {
+    cookie(headers, "yanemedia_session").map(|token| digest(format!("push:{token}")))
+}
+
 fn digest(token: impl AsRef<[u8]>) -> String {
     Sha256::digest(token)
         .iter()
@@ -183,7 +188,7 @@ impl Session {
         self.admin.then_some(()).ok_or(Denied::AdminOnly)
     }
 
-    fn public_user(self) -> Value {
+    pub(crate) fn public_user(self) -> Value {
         let mut user =
             json!({"displayName":self.display_name,"email":self.email,"createdAt":self.created_at});
         if self.telegram_registration {

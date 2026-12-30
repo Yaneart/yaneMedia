@@ -16,6 +16,8 @@ pub(crate) mod history;
 mod http;
 mod moderation;
 mod network;
+#[cfg(feature = "contract-notifications")]
+mod notifications;
 mod policy;
 mod profiles;
 mod publication;
