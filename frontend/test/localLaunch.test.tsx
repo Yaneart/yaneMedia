@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 GlobalRegistrator.register({ url: 'http://localhost:5173' });
-const { render, cleanup, fireEvent, screen, waitFor } = await import('@testing-library/react');
+const { act, render, cleanup, fireEvent, screen, waitFor } = await import('@testing-library/react');
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { AuthContext } = await import('../src/entities/auth/model/authContext');
 const connection = { state: { status: 'saved', hasPairing: true } };
@@ -191,6 +191,8 @@ test('another release and manual input remain available while Companion prepares
   fireEvent.change(screen.getByRole('textbox', { name: 'Magnet-ссылка' }), {
     target: { value: 'magnet:?xt=urn:btih:' + 'a'.repeat(40) },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Запустить', exact: true }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Запустить', exact: true }));
+  });
   expect(start).toHaveBeenCalledTimes(3);
 });

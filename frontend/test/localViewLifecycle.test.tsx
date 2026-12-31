@@ -719,20 +719,24 @@ test('a paused next episode confirms its own history when a different source res
   });
 });
 
-test('confirmed endings advance consecutive episodes whose sources share revision one', async () => {
+test('only file endings advance consecutive episodes whose HLS sources share revision one', async () => {
   const app = fixture({ thirdEpisode: true });
   const player = await startLocal();
-  const endEpisode = () => {
-    player.emit(100, null, 'playing');
+  const endWindow = (position: number) => {
+    player.emit(position, null, 'playing');
     const snapshot = { ...player.runtime.getSnapshot(), playback: 'ended' };
     player.dispatchEvent(
       new CustomEvent('yp-ended', { detail: { source: snapshot.source, snapshot } }),
     );
   };
-  act(endEpisode);
+  expect(player.navigation.autoAdvance).toBe(false);
+  act(() => endWindow(40));
+  expect(player.navigate).not.toHaveBeenCalled();
+  expect(history.session?.positionSeconds).toBe(40);
+  act(() => endWindow(100));
   await waitFor(() => expect(player.navigation.current.episodeId).toBe(app.second));
   await act(async () => {});
-  act(endEpisode);
+  act(() => endWindow(100));
   await waitFor(() => expect(player.navigation.current.episodeId).toBe(app.third));
   expect(player.navigate).toHaveBeenCalledTimes(2);
 });
