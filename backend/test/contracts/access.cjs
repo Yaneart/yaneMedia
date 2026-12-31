@@ -30,6 +30,7 @@ const avatars = process.argv[2] === '--avatars';
 const profiles = process.argv[2] === '--profiles';
 const notifications =
   (social || process.argv[2] === '--notifications') && require('./notifications.cjs');
+const rooms = process.argv[2] === '--rooms';
 const friends = Boolean(notifications) || process.argv[2] === '--friends';
 const accounts = process.argv[2] === '--accounts';
 const moderation = accounts || process.argv[2] === '--moderation';
@@ -39,6 +40,7 @@ const library =
   moderation ||
   comments ||
   reviews ||
+  rooms ||
   friends ||
   avatars ||
   profiles ||
@@ -101,6 +103,15 @@ async function run(mode, copy, missing = false, production = true) {
     });
   const key = require('node:crypto').randomBytes(32).toString('hex');
   if (notifications && production) Object.assign(settings, notifications.settings);
+  if (rooms) {
+    writeFileSync('/fixture/clock', String(Date.now()));
+    writeFileSync('/fixture/turn', 'static-auth-secret=' + 'ab'.repeat(32));
+    Object.assign(settings, {
+      TEST_ROOMS: '1',
+      TURN_HOST: 'relay.test',
+      TURN_CONFIG_FILE: '/fixture/turn',
+    });
+  }
   if (comments) settings.TEST_COMMENTS = '1';
   if (friends) settings.TEST_FRIENDS = '1';
   if (friends && copy === 2)
@@ -568,6 +579,7 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
     if (!options.difference) trace.push(record);
     return result;
   }
+  if (rooms) return require('./rooms.cjs')({ db, call, devices, session, trace, base, origin });
   if (moderation)
     return (accounts ? require('./accounts.cjs') : require('./moderation.cjs'))({
       child,
@@ -703,7 +715,7 @@ async function main() {
   await prepare();
   if (library) await connected('fixture', require('./catalog-fixture.cjs').seed);
   const mode = 'public';
-  if (switching) {
+  if (rooms || switching) {
     await run(mode, 1);
     return;
   }

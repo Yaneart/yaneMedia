@@ -30,7 +30,7 @@ scenario=${1:-}
 discovery=false
 if [[ $scenario == --discovery || $scenario == --playback-switch ]]; then discovery=true; fi
 browser=false
-if [[ $scenario == --community || $scenario == --playback ]]; then set -- --access; fi
+if [[ $scenario == --community || $scenario == --playback || $scenario == --rooms ]]; then set -- --access; fi
 if [[ $scenario == --library-web || $scenario == --library-switch ]]; then browser=true; fi
 if [[ $scenario == --community-switch || $scenario == --notifications || $scenario == --bot || $scenario == --accounts || $scenario == --moderation || $scenario == --comments || $scenario == --reviews || $scenario == --friends || $scenario == --avatars || $scenario == --profiles || $scenario == --library || $browser == true ]]; then set -- --sessions; fi
 if [[ $scenario == --auth-switch || $scenario == --ad-videos || $scenario == --ad-settings || $scenario == --ad-statistics || $discovery == true ]]; then set -- --sessions; fi
@@ -131,6 +131,7 @@ export * from "$PWD/../frontend/src/entities/rating/api/ratingApi";
 export {getProfileRatings} from "$PWD/../frontend/src/entities/profile/api/profileApi";
 EOF
     fi
+    if [[ $scenario == --rooms ]]; then echo "export {postRoom} from '$PWD/../frontend/src/features/rooms/useRooms';" >>"$client/client.ts"; fi
     bun build "$client/client.ts" --target=node --format=cjs \
       --define 'import.meta.env.VITE_API_BASE_URL="http://127.0.0.1:3100/api/v1"' --outfile="$client/web.cjs"
     probe+=(-v "$client/web.cjs:/web.cjs:ro")

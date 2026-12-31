@@ -162,7 +162,7 @@ if (catalog && process.env.TEST_BOT) {
 }
 if (!access) disable(require(src + 'rooms/rooms.service').RoomsService, 'onModuleInit');
 if (external) require('./external-fetch.cjs').install();
-else if (catalog && !process.env.TEST_BOT) {
+else if ((catalog && !process.env.TEST_BOT) || process.env.TEST_ROOMS) {
   Date.now = existsSync('/fixture/clock')
     ? () => Number(require('node:fs').readFileSync('/fixture/clock', 'utf8'))
     : () => Date.parse('2026-01-01T12:30:00Z');
