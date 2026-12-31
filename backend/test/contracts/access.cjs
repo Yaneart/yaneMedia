@@ -32,7 +32,8 @@ const notifications =
   (social || process.argv[2] === '--notifications') && require('./notifications.cjs');
 const rooms = process.argv[2] === '--rooms';
 const roomSync = process.argv[2] === '--room-sync';
-const roomAccess = roomSync || process.argv[2] === '--room-access';
+const roomChat = process.argv[2] === '--room-chat';
+const roomAccess = roomChat || roomSync || process.argv[2] === '--room-access';
 const life = roomAccess
   ? require('./room-access.cjs')
   : process.argv[2] === '--room-life' && require('./room-life.cjs');
@@ -539,7 +540,8 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
           (method === 'PATCH' && ['/profile', '/profile/settings'].includes(path));
         assert(retry > 0 && retry <= (longWindow ? 600 : 60));
         if (longWindow) assert(retry > 540);
-        record.retryAfter = true;
+        if (roomChat) assert.equal(retry, options.retry);
+        record.retryAfter = roomChat ? retry : true;
       }
       if (options.redirect) {
         assert.equal(h.get('referrer-policy'), 'no-referrer');
@@ -577,6 +579,7 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
       assert.equal(error.code, options.code ?? errors[status]);
       assert.deepEqual(error.fields, record.body.error.details?.fields ?? []);
       if (status === 429) assert(error.retryAfterMs > 0);
+      if (options.retry) assert.equal(error.retryAfterMs, options.retry * 1000);
     }
     if (reviewBefore) assert.deepEqual(await reviewState(), reviewBefore);
     if (before) {
@@ -602,6 +605,7 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
       base: pilot ? proxy : base,
       origin,
       roomSync,
+      roomChat,
     });
   if (rooms) return require('./rooms.cjs')({ db, call, devices, session, trace, base, origin });
   if (moderation)
@@ -783,9 +787,11 @@ async function main() {
                 ? 'notification checks per copy'
                 : life
                   ? roomAccess
-                    ? roomSync
-                      ? 'room sync checks per copy'
-                      : 'room access checks per copy'
+                    ? roomChat
+                      ? 'room chat checks per copy'
+                      : roomSync
+                        ? 'room sync checks per copy'
+                        : 'room access checks per copy'
                     : 'room lifecycle checks per copy'
                   : 'friend checks per copy'
               : avatars

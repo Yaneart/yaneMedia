@@ -1,6 +1,6 @@
 import { afterAll, expect, mock, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 
 GlobalRegistrator.register({ url: 'http://localhost:5173' });
@@ -25,6 +25,7 @@ class Socket {
   readyState = 0;
   send = mock();
   onopen?: () => void;
+  onmessage?: (event: { data: string }) => void;
   onclose?: (event: { code: number }) => void;
   constructor() {
     sockets.push(this);
@@ -71,4 +72,34 @@ test('presence and voice share the current connection across a reconnect', async
   expect(getSocket()).toBeUndefined();
   expect(sockets[1].readyState).toBe(3);
   client.clear();
+});
+
+test.each(['chat', 'open'])('%s replaces a pending first read of room chat', async (event) => {
+  Object.assign(globalThis, { WebSocket: Socket });
+  const client = new QueryClient();
+  const first = Promise.withResolvers<string[]>();
+  let reads = 0;
+  const history = new QueryObserver(client, {
+    queryKey: ['account', 'viewer', 'chat', 'room'],
+    queryFn: async () => (++reads === 1 ? first.promise : ['new']),
+  });
+  const unsubscribe = history.subscribe(() => {});
+  const view = renderHook(() => useFriendsLive('viewer'), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  try {
+    const socket = sockets.at(-1)!;
+    socket.onmessage?.({ data: 'chat:other' });
+    expect(reads).toBe(1);
+    if (event === 'open') socket.open();
+    else socket.onmessage?.({ data: 'chat:room' });
+    first.resolve([]);
+    await waitFor(() => expect(history.getCurrentResult().data).toEqual(['new']));
+  } finally {
+    unsubscribe();
+    view.unmount();
+    client.clear();
+  }
 });

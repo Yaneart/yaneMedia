@@ -7,7 +7,7 @@ const { setup, advance } = require('./room-life.cjs');
 const http = global.fetch;
 exports.setup = setup;
 
-exports.run = async ({ db, call, devices, session, trace, base, origin, roomSync }) => {
+exports.run = async ({ db, call, devices, session, trace, base, origin, roomChat, roomSync }) => {
   const ids = await require('./friend-users.cjs')(db, devices, session);
   const labels = new Map();
   const label = (id) => {
@@ -55,7 +55,7 @@ exports.run = async ({ db, call, devices, session, trace, base, origin, roomSync
       }),
     );
   async function frames(a, b, c = 0) {
-    const expected = [a, b, c].map((n) => Array(n).fill('rooms'));
+    const expected = [a, b, c].map((n) => (Array.isArray(n) ? n : Array(n).fill('rooms')));
     for (
       let i = 0;
       i < 60 && Object.values(events).some((v, j) => v.length < expected[j].length);
@@ -86,18 +86,41 @@ exports.run = async ({ db, call, devices, session, trace, base, origin, roomSync
   await connect('a', 'b');
   await db.query('insert into shared_watching(user_id) values($1),($2)', [ids.a, ids.b]);
   const before = await snapshot();
+  async function open(u) {
+    const ws = (sockets[u] = new WebSocket(base.replace('http:', 'ws:') + '/friends/live', {
+      origin,
+      headers: { Cookie: session + '=' + devices[u][session] },
+    }));
+    ws.on('message', (data) => {
+      if (data.toString() !== 'refresh') events[u].push(data.toString());
+    });
+    await next(ws, 'open');
+  }
+  async function disconnect(u) {
+    const ws = sockets[u];
+    delete sockets[u];
+    ws.close();
+    await next(ws, 'close');
+  }
   try {
-    for (const u of Object.keys(ids)) {
-      const ws = (sockets[u] = new WebSocket(base.replace('http:', 'ws:') + '/friends/live', {
-        origin,
-        headers: { Cookie: session + '=' + devices[u][session] },
-      }));
-      ws.on('message', (data) => {
-        if (data.toString() !== 'refresh') events[u].push(data.toString());
+    for (const u of Object.keys(ids)) await open(u);
+    if (roomChat)
+      await require('./room-chat.cjs')({
+        db,
+        ids,
+        get,
+        post,
+        roomPath,
+        ticket,
+        frames,
+        snapshot,
+        before,
+        label,
+        pair,
+        open,
+        disconnect,
       });
-      await next(ws, 'open');
-    }
-    if (roomSync) {
+    else if (roomSync) {
       await require('./room-sync.cjs')({
         db,
         ids,

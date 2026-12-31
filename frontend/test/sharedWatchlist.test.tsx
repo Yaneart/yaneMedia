@@ -6,7 +6,9 @@ import type { PrivateProfile } from '../src/entities/profile';
 
 GlobalRegistrator.register({ url: 'http://localhost:5173' });
 const original = globalThis.WebSocket;
-afterAll(() => {
+afterAll(async () => {
+  // Let React finish scheduled work while window is still available.
+  await new Promise((resolve) => setTimeout(resolve, 0));
   globalThis.WebSocket = original;
   return GlobalRegistrator.unregister();
 });
@@ -28,10 +30,10 @@ const { FriendsPanel } = await import('../src/pages/profile/ui/FriendsPanel');
 const { useFriendsLive } = await import('../src/features/friends/useFriends');
 
 test('a refresh during first load supersedes the old watchlist and revocation closes it', async () => {
-  let socket: Socket;
+  const sockets: Socket[] = [];
   class Socket {
     constructor() {
-      socket = this;
+      sockets.push(this);
     }
     onmessage?: (event: { data: string }) => void;
     close() {}
@@ -71,14 +73,14 @@ test('a refresh during first load supersedes the old watchlist and revocation cl
   );
   try {
     await waitFor(() => expect(reads).toBe(1));
-    socket!.onmessage!({ data: 'refresh' });
+    sockets[0].onmessage!({ data: 'refresh' });
     first.resolve([]);
     await waitFor(() => expect(reads).toBe(2));
     const link = await screen.findByRole('link', { name: 'Пригласить' });
     expect(link.getAttribute('href')).toContain(ref + '?invite=luna');
     expect(screen.getByText('Название недоступно')).toBeTruthy();
     revoked = true;
-    socket!.onmessage!({ data: 'refresh' });
+    sockets[0].onmessage!({ data: 'refresh' });
     await screen.findByText('Left');
     expect(screen.queryByText('Пригласить')).toBeNull();
   } finally {

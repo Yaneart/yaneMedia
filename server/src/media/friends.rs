@@ -42,6 +42,14 @@ pub(super) fn router(origin: HeaderValue) -> Router<Arc<App>> {
             post(handle).layer(Extension("status")),
         )
         .route(
+            "/api/v1/rooms/{id}/chat",
+            get(handle).post(handle).layer(Extension("chat")),
+        )
+        .route(
+            "/api/v1/rooms/{id}/reactions",
+            post(handle).layer(Extension("reactions")),
+        )
+        .route(
             "/api/v1/rooms/{id}/playback",
             post(handle).layer(Extension("playback")),
         )
@@ -218,6 +226,8 @@ async fn dispatch(
             | "waiting"
             | "status"
             | "playback"
+            | "chat"
+            | "reactions"
             | "leave"
             | "end"
     ) {

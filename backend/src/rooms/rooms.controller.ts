@@ -3,11 +3,15 @@ import {
   Controller,
   Get,
   HttpCode,
+  HttpException,
+  HttpStatus,
+  Res,
   Param,
   ParseUUIDPipe,
   Post,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import type { AuthenticatedUser } from '../auth/auth-request';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { CsrfGuard } from '../auth/guards/csrf.guard';
@@ -27,6 +31,12 @@ import {
 } from './rooms.dto';
 import { FriendsService } from '../friends/friends.service';
 import { RoomsService } from './rooms.service';
+
+function checkLimit(response: Response, seconds?: number) {
+  if (!seconds) return;
+  response.setHeader('Retry-After', seconds);
+  throw new HttpException('Rate limit exceeded', HttpStatus.TOO_MANY_REQUESTS);
+}
 
 @Controller('rooms')
 @UseGuards(SessionGuard, CsrfGuard)
@@ -130,15 +140,21 @@ export class RoomsController {
   react(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
+    @Res({ passthrough: true }) response: Response,
     @Body() body: ReactionDto,
   ) {
-    this.rooms.react(id, user.id, body.emoji);
+    checkLimit(response, this.rooms.react(id, user.id, body.emoji));
   }
 
   @Post(':id/chat')
   @HttpCode(204)
-  send(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: ChatDto) {
-    this.rooms.send(id, user.id, body.text);
+  send(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Res({ passthrough: true }) response: Response,
+    @Body() body: ChatDto,
+  ) {
+    checkLimit(response, this.rooms.send(id, user.id, body.text));
   }
 
   @Post(':id/status')

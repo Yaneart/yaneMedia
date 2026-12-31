@@ -204,6 +204,7 @@ module.exports = async function rooms({ db, call, devices, session, trace, base,
       body: JSON.stringify({ text: 'blocked' }),
     });
     assert.equal(response.status, 429);
+    assert.equal(response.headers.get('retry-after'), '10');
     assert.equal((await response.json()).error.code, 'RATE_LIMITED');
     assert.equal(response.headers.get('cache-control'), 'no-store');
     trace.push({

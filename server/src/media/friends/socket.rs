@@ -1,6 +1,6 @@
 use super::*;
 use ::uuid::Uuid;
-use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use futures_util::{SinkExt, StreamExt};
 use indexmap::IndexMap;
 use std::{
@@ -130,10 +130,16 @@ impl Hub {
         });
     }
 
-    pub(in crate::media) fn notify(&self, user: &str, event: &'static str) {
+    pub(in crate::media) fn notify(&self, user: &str, event: impl Into<Utf8Bytes>) {
+        let event = event.into();
         if let Some(tabs) = self.users.lock().unwrap().get(user) {
             for tab in tabs.values() {
-                let _ = tab.out.try_send(Message::Text(event.into()));
+                // Reconnect and refetch state instead of silently losing an invalidation.
+                if let Err(mpsc::error::TrySendError::Full(_)) =
+                    tab.out.try_send(Message::Text(event.clone()))
+                {
+                    tab.stalled.cancel();
+                }
             }
         }
     }
@@ -429,4 +435,50 @@ async fn run(hub: Hub, id: String, hash: String, mut ws: WebSocket) {
 
 fn json_ended(raw: &str) -> bool {
     serde_json::from_str::<Value>(raw).is_ok_and(|v| v["type"] == "ended")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn full_queue_forces_only_the_slow_tab_to_reread_chat() {
+        let hub = Hub::start(
+            sqlx::postgres::PgPoolOptions::new()
+                .connect_lazy("postgres://localhost/test")
+                .unwrap(),
+            #[cfg(feature = "contract-notifications")]
+            None,
+        );
+        let attach = || {
+            let (out, rx) = mpsc::channel(1);
+            let stalled = CancellationToken::new();
+            let peer = Peer {
+                hash: "session".into(),
+                out,
+                alive: true,
+                stalled: stalled.clone(),
+                revoked: CancellationToken::new(),
+                watching: Value::Null,
+                visibility: 0,
+                receipts: Default::default(),
+            };
+            hub.users
+                .lock()
+                .unwrap()
+                .entry("a".into())
+                .or_default()
+                .insert(Uuid::new_v4(), peer);
+            (rx, stalled)
+        };
+        let (_slow, reconnect) = attach();
+        let (mut fast, healthy) = attach();
+        hub.notify("a", "rooms");
+        assert_eq!(fast.try_recv().unwrap(), Message::Text("rooms".into()));
+        assert!(!reconnect.is_cancelled());
+        hub.notify("a", "chat:room");
+        assert_eq!(fast.try_recv().unwrap(), Message::Text("chat:room".into()));
+        assert!(!healthy.is_cancelled());
+        assert!(reconnect.is_cancelled());
+    }
 }

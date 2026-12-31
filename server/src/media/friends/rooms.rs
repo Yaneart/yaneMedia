@@ -7,6 +7,7 @@ use std::time::Duration;
 const OWNER_TIMEOUT: i64 = 180_000;
 type Members = IndexMap<String, Viewer>;
 mod access;
+mod chat;
 mod playback;
 pub(super) use access::revoke;
 use access::{Ticket, WatchRequest};
@@ -26,6 +27,7 @@ pub(super) struct Room {
     owner: String,
     expires: i64,
     members: Members,
+    chat: chat::Chat,
     clock: Clock,
     generation: u64,
     wait: bool,
@@ -297,6 +299,7 @@ fn insert<'a>(
         invites: Default::default(),
         link: None,
         outcomes: Default::default(),
+        chat: Default::default(),
         members: IndexMap::from([(user.to_owned(), Viewer::new(at))]),
     };
     room.notify(hub);
@@ -346,6 +349,9 @@ pub(super) async fn handle(
             Ok((_, body)) => create(hub, user, validate(body)?),
             Err(r) => Ok(r),
         };
+    }
+    if matches!(op, "chat" | "reactions") {
+        return chat::handle(hub, user, op, id.ok_or(Problem::Missing)?, req).await;
     }
     if matches!(op, "control" | "waiting" | "status" | "playback") {
         let (_, body) = match auth::json_body(req).await {

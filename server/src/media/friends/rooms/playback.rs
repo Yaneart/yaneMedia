@@ -57,6 +57,7 @@ impl Viewer {
 impl Room {
     pub(super) fn remove_viewer(&mut self, hub: &Hub, user: &str, at: i64) {
         self.members.shift_remove(user);
+        self.chat.inbox.remove(user);
         if self.evaluate(at, false) {
             self.notify(hub);
         }

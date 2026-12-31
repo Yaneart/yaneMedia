@@ -100,6 +100,9 @@ localStorage/history/account API; live controller остаётся только 
 а `playback.ts` связывает
 [часы комнаты](./watch-party.md) с yanePlayer. Голос, чат и реакции вынесены
 в `RoomVoice`, `RoomChat` и `RoomReactions`.
+При открытии сокета `useFriendsLive` обновляет чаты текущего аккаунта,
+при `chat:id` — только указанный чат. Как и для друзей, перед обновлением
+отменяется первое чтение, если оно ещё выполняется.
 
 Виджет `widgets/people` объединяет действия друзей с приглашениями и запросами
 на вход для профиля и карточек. На странице медиа `pages/media/ui/RoomToolbar`
