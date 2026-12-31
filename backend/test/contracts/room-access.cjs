@@ -7,7 +7,7 @@ const { setup, advance } = require('./room-life.cjs');
 const http = global.fetch;
 exports.setup = setup;
 
-exports.run = async ({ db, call, devices, session, trace, base, origin }) => {
+exports.run = async ({ db, call, devices, session, trace, base, origin, roomSync }) => {
   const ids = await require('./friend-users.cjs')(db, devices, session);
   const labels = new Map();
   const label = (id) => {
@@ -97,6 +97,34 @@ exports.run = async ({ db, call, devices, session, trace, base, origin }) => {
       });
       await next(ws, 'open');
     }
+    if (roomSync) {
+      await require('./room-sync.cjs')({
+        db,
+        ids,
+        get,
+        post,
+        roomPath,
+        ticket,
+        watch,
+        pending,
+        frames,
+        snapshot,
+        before,
+        base,
+        devices,
+        session,
+        origin,
+        http,
+      });
+    } else await access();
+    return JSON.parse(
+      [...labels].reduce((s, [key, value]) => s.replaceAll(key, value), JSON.stringify(trace)),
+    );
+  } finally {
+    for (const ws of Object.values(sockets)) ws.terminate();
+  }
+
+  async function access() {
     await post('guest', '/requests', {}, 401);
     await post('b', '/requests', { userId: ids.a, watchId: 'bad' }, 400);
     await post('b', '/requests', { userId: ids.a, watchId: ids.b }, 404);
@@ -292,10 +320,5 @@ exports.run = async ({ db, call, devices, session, trace, base, origin }) => {
     await frames(1, 1);
     await get('b', '/rooms' + path, 404);
     await post('a', path + '/end');
-    return JSON.parse(
-      [...labels].reduce((s, [key, value]) => s.replaceAll(key, value), JSON.stringify(trace)),
-    );
-  } finally {
-    for (const ws of Object.values(sockets)) ws.terminate();
   }
 };

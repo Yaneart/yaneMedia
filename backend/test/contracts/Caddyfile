@@ -99,7 +99,7 @@
 }
 
 (life) {
-	@life path_regexp life ^/api/v1/rooms(/requests/[^/]+/(approve|reject)|/[^/]+(/(reconnect|leave|end|invite|link|revoke|join|decline))?)?/?$
+	@life path_regexp life ^/api/v1/rooms(/requests/[^/]+/(approve|reject)|/[^/]+(/(reconnect|leave|end|invite|link|revoke|join|decline|control|waiting|status|playback))?)?/?$
 	handle @life {
 		uri strip_suffix /
 		reverse_proxy 127.0.0.1:3200 {

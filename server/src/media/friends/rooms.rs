@@ -7,8 +7,10 @@ use std::time::Duration;
 const OWNER_TIMEOUT: i64 = 180_000;
 type Members = IndexMap<String, Viewer>;
 mod access;
+mod playback;
 pub(super) use access::revoke;
 use access::{Ticket, WatchRequest};
+use playback::{Clock, Viewer};
 
 #[derive(Default)]
 pub(super) struct State {
@@ -19,16 +21,16 @@ pub(super) struct State {
 
 type Rooms = IndexMap<String, Room>;
 
-struct Viewer {
-    seen: i64,
-    status: &'static str,
-}
-
 pub(super) struct Room {
     content: Value,
     owner: String,
     expires: i64,
     members: Members,
+    clock: Clock,
+    generation: u64,
+    wait: bool,
+    held_at: Option<i64>,
+    waiting_for: Vec<String>,
     invites: IndexMap<String, Ticket>,
     link: Option<Ticket>,
     outcomes: serde_json::Map<String, Value>,
@@ -47,6 +49,7 @@ impl Room {
 
     fn snapshot(&self, at: i64) -> Value {
         let mut value = self.content.clone();
+        value["playback"] = json!(self.clock);
         value["ownerId"] = json!(self.owner);
         value["expiresAt"] = json!(self.expires);
         value["members"] = json!(self.members.keys().collect::<Vec<_>>());
@@ -56,6 +59,7 @@ impl Room {
 
     fn summary(&self, user: &str, profiles: Vec<Value>, at: i64) -> Value {
         let mut value = self.content.clone();
+        value["playback"] = json!(self.clock);
         if value["title"].is_null() {
             value["title"] = value["mediaRef"].clone();
         }
@@ -68,9 +72,9 @@ impl Room {
                 value["linkExpiresAt"] = json!(link.expires);
             }
         }
-        value["generation"] = json!(0);
-        value["wait"] = json!(false);
-        value["waitingFor"] = json!([]);
+        value["generation"] = json!(self.generation);
+        value["wait"] = json!(self.wait);
+        value["waitingFor"] = json!(self.waiting_for);
         value["statuses"] = self
             .members
             .iter()
@@ -95,17 +99,10 @@ fn cleanup(hub: &Hub, state: &mut State, at: i64) {
             room.closed(hub);
             return false;
         }
-        room.expire(hub, at);
-        let mut changed = false;
-        for viewer in room.members.values_mut() {
-            if viewer.status != "offline" && at - viewer.seen >= 10_000 {
-                viewer.status = "offline";
-                changed = true;
-            }
-        }
-        if changed {
+        if room.evaluate(at, false) {
             room.notify(hub);
         }
+        room.expire(hub, at);
         true
     });
 }
@@ -161,20 +158,13 @@ async fn list(hub: &Hub, user: &str) -> Result<Response, Problem> {
 }
 
 fn validate(mut body: Value) -> Result<Value, Problem> {
-    static BINDING: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
-        r"(?-u)^(?:torrent:[a-f0-9]{40}:[1-9]\d{0,8}:[1-9]\d{0,11}|ani:[1-9]\d{0,9}:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$"
-    ).unwrap()
-    });
+    validate_binding(&body)?;
     if !matches!(body["control"].as_str(), Some("all" | "owner"))
         || !body["mediaRef"].as_str().is_some_and(http::valid_ref)
         || body.get("title").is_some_and(|v| {
             !v.as_str()
                 .is_some_and(|s| (1..=300).contains(&auth::dto_length(s)))
         })
-        || body
-            .get("binding")
-            .is_some_and(|v| !v.as_str().is_some_and(|s| BINDING.is_match(s)))
         || body.get("replaceRoomId").is_some_and(|v| {
             !v.as_str()
                 .is_some_and(|s| uuid(s) && s.as_bytes()[14] == b'4')
@@ -184,22 +174,7 @@ fn validate(mut body: Value) -> Result<Value, Problem> {
     }
     let episode = body.get_mut("episode").ok_or(http::INVALID)?;
     if !episode.is_null() {
-        let fields = episode.as_object_mut().ok_or(http::INVALID)?;
-        fields.retain(|k, _| {
-            matches!(
-                k.as_str(),
-                "episodeNumber" | "seasonNumber" | "absoluteEpisodeNumber"
-            )
-        });
-        if episode["episodeNumber"].is_null()
-            || episode
-                .as_object()
-                .unwrap()
-                .values()
-                .any(|n| !n.is_null() && !n.as_f64().is_some_and(|x| x >= 0. && x.fract() == 0.))
-        {
-            return Err(http::INVALID);
-        }
+        validate_episode(episode)?;
     }
     body.as_object_mut().unwrap().retain(|k, _| {
         matches!(
@@ -210,6 +185,41 @@ fn validate(mut body: Value) -> Result<Value, Problem> {
     Ok(body)
 }
 
+fn validate_binding(body: &Value) -> Result<(), Problem> {
+    static BINDING: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+        r"(?-u)^(?:torrent:[a-f0-9]{40}:[1-9]\d{0,8}:[1-9]\d{0,11}|ani:[1-9]\d{0,9}:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$"
+    ).unwrap()
+    });
+    if body
+        .get("binding")
+        .is_some_and(|v| !v.as_str().is_some_and(|s| BINDING.is_match(s)))
+    {
+        return Err(http::INVALID);
+    }
+    Ok(())
+}
+
+fn validate_episode(episode: &mut Value) -> Result<(), Problem> {
+    let fields = episode.as_object_mut().ok_or(http::INVALID)?;
+    fields.retain(|k, _| {
+        matches!(
+            k.as_str(),
+            "episodeNumber" | "seasonNumber" | "absoluteEpisodeNumber"
+        )
+    });
+    if episode["episodeNumber"].is_null()
+        || episode
+            .as_object()
+            .unwrap()
+            .values()
+            .any(|n| !n.is_null() && !n.as_f64().is_some_and(|x| x >= 0. && x.fract() == 0.))
+    {
+        return Err(http::INVALID);
+    }
+    Ok(())
+}
+
 fn leave(hub: &Hub, rooms: &mut Rooms, id: &str, user: &str) {
     let room = &mut rooms[id];
     if user == room.owner {
@@ -217,7 +227,7 @@ fn leave(hub: &Hub, rooms: &mut Rooms, id: &str, user: &str) {
         rooms.shift_remove(id);
     } else {
         room.notify(hub);
-        room.members.shift_remove(user);
+        room.remove_viewer(hub, user, now());
     }
 }
 
@@ -272,21 +282,22 @@ fn insert<'a>(
     let id = Uuid::new_v4().to_string();
     content["id"] = json!(id);
     content["code"] = json!(code);
-    content["playback"] = json!({"version":0,"playing":false,"positionSeconds":0,"updatedAt":at});
     let room = Room {
+        clock: Clock {
+            updated_at: at,
+            ..Default::default()
+        },
+        generation: 0,
+        held_at: None,
+        waiting_for: vec![],
+        wait: false,
         content,
         owner: user.to_owned(),
         expires: at + OWNER_TIMEOUT,
         invites: Default::default(),
         link: None,
         outcomes: Default::default(),
-        members: IndexMap::from([(
-            user.to_owned(),
-            Viewer {
-                seen: at,
-                status: "selecting",
-            },
-        )]),
+        members: IndexMap::from([(user.to_owned(), Viewer::new(at))]),
     };
     room.notify(hub);
     rooms.entry(id).or_insert(room)
@@ -335,6 +346,13 @@ pub(super) async fn handle(
             Ok((_, body)) => create(hub, user, validate(body)?),
             Err(r) => Ok(r),
         };
+    }
+    if matches!(op, "control" | "waiting" | "status" | "playback") {
+        let (_, body) = match auth::json_body(req).await {
+            Ok(pair) => pair,
+            Err(r) => return Ok(r),
+        };
+        return playback::handle(hub, user, op, id.ok_or(Problem::Missing)?, body);
     }
     if !matches!(op, "state" | "reconnect" | "leave" | "end") {
         return access::handle(hub, user, op, id.unwrap_or_default(), req).await;
@@ -396,13 +414,7 @@ mod tests {
         let id = {
             let rooms = &mut hub.rooms.lock().unwrap().rooms;
             let (id, room) = rooms.first_mut().unwrap();
-            room.members.insert(
-                "guest".into(),
-                Viewer {
-                    seen: now(),
-                    status: "selecting",
-                },
-            );
+            room.members.insert("guest".into(), Viewer::new(now()));
             room.expires = now() + 5000;
             let list = room.summary("guest", vec![], now());
             assert_eq!(list["owner"], false);

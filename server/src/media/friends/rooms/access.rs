@@ -32,6 +32,7 @@ pub(super) struct WatchRequest {
     sender: String,
     watch: String,
     room: Option<String>,
+    generation: u64,
     title: String,
     expires: i64,
 }
@@ -45,6 +46,7 @@ impl WatchRequest {
             && self.room.as_ref().is_none_or(|id| {
                 rooms.get(id).is_some_and(|r| {
                     r.expires > at
+                        && r.generation == self.generation
                         && r.members.contains_key(&self.target)
                         && !r.members.contains_key(&self.sender)
                         && !r.invites.contains_key(&self.sender)
@@ -243,8 +245,11 @@ pub(in crate::media::friends) fn revoke(hub: &Hub, actor: &str, target: &str, ac
         }
         room.notify(hub);
         if a && b {
-            room.members
-                .shift_remove(if room.owner == target { actor } else { target });
+            room.remove_viewer(
+                hub,
+                if room.owner == target { actor } else { target },
+                now(),
+            );
         }
     }
 }
@@ -320,6 +325,7 @@ fn request(hub: &Hub, sender: &str, target: String, watch: &str) -> Result<Watch
         .filter(|w| w["watchId"] == watch)
         .ok_or(Problem::Missing)?;
     let room = w["roomId"].as_str().filter(|s| !s.is_empty());
+    let mut generation = 0;
     let mut owner = target.clone();
     let mut title = w["title"].as_str().unwrap();
     if let Some(id) = room {
@@ -328,6 +334,7 @@ fn request(hub: &Hub, sender: &str, target: String, watch: &str) -> Result<Watch
             .get(id)
             .filter(|r| r.members.contains_key(&target))
             .ok_or(Problem::Missing)?;
+        generation = r.generation;
         owner = r.owner.clone();
         if let Some(t) = r.content["title"].as_str() {
             title = t;
@@ -339,6 +346,7 @@ fn request(hub: &Hub, sender: &str, target: String, watch: &str) -> Result<Watch
         sender: sender.to_owned(),
         watch: watch.to_owned(),
         room: room.map(str::to_owned),
+        generation,
         title: title.to_owned(),
         expires: at + 120_000,
     })
@@ -556,13 +564,7 @@ pub(super) async fn handle(
         let room = &mut state.rooms[id];
         room.invites.shift_remove(user);
         room.outcomes.remove(user);
-        room.members.insert(
-            user.to_owned(),
-            Viewer {
-                seen: at,
-                status: "selecting",
-            },
-        );
+        room.members.insert(user.to_owned(), Viewer::new(at));
         room.notify(hub);
         return Ok(data(room.snapshot(at)));
     }

@@ -30,6 +30,22 @@ pub(super) fn router(origin: HeaderValue) -> Router<Arc<App>> {
             post(handle).layer(Extension("reconnect")),
         )
         .route(
+            "/api/v1/rooms/{id}/control",
+            post(handle).layer(Extension("control")),
+        )
+        .route(
+            "/api/v1/rooms/{id}/waiting",
+            post(handle).layer(Extension("waiting")),
+        )
+        .route(
+            "/api/v1/rooms/{id}/status",
+            post(handle).layer(Extension("status")),
+        )
+        .route(
+            "/api/v1/rooms/{id}/playback",
+            post(handle).layer(Extension("playback")),
+        )
+        .route(
             "/api/v1/rooms/{id}/leave",
             post(handle).layer(Extension("leave")),
         )
@@ -198,6 +214,10 @@ async fn dispatch(
             | "rooms"
             | "state"
             | "reconnect"
+            | "control"
+            | "waiting"
+            | "status"
+            | "playback"
             | "leave"
             | "end"
     ) {

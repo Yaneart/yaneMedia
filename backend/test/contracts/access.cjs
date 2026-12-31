@@ -31,7 +31,8 @@ const profiles = process.argv[2] === '--profiles';
 const notifications =
   (social || process.argv[2] === '--notifications') && require('./notifications.cjs');
 const rooms = process.argv[2] === '--rooms';
-const roomAccess = process.argv[2] === '--room-access';
+const roomSync = process.argv[2] === '--room-sync';
+const roomAccess = roomSync || process.argv[2] === '--room-access';
 const life = roomAccess
   ? require('./room-access.cjs')
   : process.argv[2] === '--room-life' && require('./room-life.cjs');
@@ -592,7 +593,16 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
     return result;
   }
   if (life)
-    return life.run({ db, call, devices, session, trace, base: pilot ? proxy : base, origin });
+    return life.run({
+      db,
+      call,
+      devices,
+      session,
+      trace,
+      base: pilot ? proxy : base,
+      origin,
+      roomSync,
+    });
   if (rooms) return require('./rooms.cjs')({ db, call, devices, session, trace, base, origin });
   if (moderation)
     return (accounts ? require('./accounts.cjs') : require('./moderation.cjs'))({
@@ -773,7 +783,9 @@ async function main() {
                 ? 'notification checks per copy'
                 : life
                   ? roomAccess
-                    ? 'room access checks per copy'
+                    ? roomSync
+                      ? 'room sync checks per copy'
+                      : 'room access checks per copy'
                     : 'room lifecycle checks per copy'
                   : 'friend checks per copy'
               : avatars

@@ -32,7 +32,7 @@ if [[ $scenario == --discovery || $scenario == --playback-switch ]]; then discov
 browser=false
 if [[ $scenario == --community || $scenario == --playback || $scenario == --rooms ]]; then set -- --access; fi
 if [[ $scenario == --library-web || $scenario == --library-switch ]]; then browser=true; fi
-if [[ $scenario == --community-switch || $scenario == --notifications || $scenario == --bot || $scenario == --accounts || $scenario == --moderation || $scenario == --comments || $scenario == --reviews || $scenario == --friends || $scenario == --room-life || $scenario == --room-access || $scenario == --avatars || $scenario == --profiles || $scenario == --library || $browser == true ]]; then set -- --sessions; fi
+if [[ $scenario == --community-switch || $scenario == --notifications || $scenario == --bot || $scenario == --accounts || $scenario == --moderation || $scenario == --comments || $scenario == --reviews || $scenario == --friends || $scenario == --room-life || $scenario == --room-access || $scenario == --room-sync || $scenario == --avatars || $scenario == --profiles || $scenario == --library || $browser == true ]]; then set -- --sessions; fi
 if [[ $scenario == --auth-switch || $scenario == --ad-videos || $scenario == --ad-settings || $scenario == --ad-statistics || $discovery == true ]]; then set -- --sessions; fi
 if [[ $scenario == --playback-switch || $scenario == --community-switch || $scenario == --auth-switch || $scenario == --library-switch || $scenario == --media-switch ]]; then pg_args=(-c shared_preload_libraries=pg_stat_statements); fi
 if [[ ${1:-} == --registration ]]; then auth+=(--add-host oauth.telegram.org:127.0.0.1); fi
@@ -62,7 +62,7 @@ if [[ ${1:-} == --readiness || ${1:-} == --registration || ${1:-} == --sessions 
   if [[ $scenario == --avatars ]]; then build+=(--bin avatar-cleanup); fi
   if [[ $scenario == --accounts || $scenario == --moderation || $scenario == --comments ]]; then build+=(--features contract-comments); fi
   if [[ $scenario == --community-switch || $scenario == --notifications ]]; then build+=(--features contract-notifications,contract-metadata); fi
-  if [[ $scenario == --room-life || $scenario == --room-access ]]; then build+=(--features contract-friends,contract-clock); fi
+  if [[ $scenario == --room-life || $scenario == --room-access || $scenario == --room-sync ]]; then build+=(--features contract-friends,contract-clock); fi
   if [[ $scenario == --friends ]]; then build+=(--features contract-friends); fi
   if [[ $scenario == --bot ]]; then build+=(--features contract-bot,contract-metadata); fi
   (cd .. && cargo build --locked -p yanemedia-server "${build[@]}")
@@ -132,7 +132,8 @@ export * from "$PWD/../frontend/src/entities/rating/api/ratingApi";
 export {getProfileRatings} from "$PWD/../frontend/src/entities/profile/api/profileApi";
 EOF
     fi
-    if [[ $scenario == --rooms || $scenario == --room-life || $scenario == --room-access ]]; then echo "export {postRoom} from '$PWD/../frontend/src/features/rooms/useRooms';" >>"$client/client.ts"; fi
+    if [[ $scenario == --rooms || $scenario == --room-life || $scenario == --room-access || $scenario == --room-sync ]]; then echo "export {postRoom} from '$PWD/../frontend/src/features/rooms/useRooms';" >>"$client/client.ts"; fi
+    if [[ $scenario == --room-sync ]]; then echo "export {roomPosition} from '$PWD/../frontend/src/features/rooms/playback';" >>"$client/client.ts"; fi
     bun build "$client/client.ts" --target=node --format=cjs \
       --define 'import.meta.env.VITE_API_BASE_URL="http://127.0.0.1:3100/api/v1"' --outfile="$client/web.cjs"
     probe+=(-v "$client/web.cjs:/web.cjs:ro")
