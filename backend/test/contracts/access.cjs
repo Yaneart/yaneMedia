@@ -6,7 +6,9 @@ const { setTimeout: wait } = require('node:timers/promises');
 const { prepare, connected, url } = require('./postgres.cjs');
 const { isToken } = require('../../src/auth/token');
 const { Agent } = require('undici');
-const discovery = process.argv[2] === '--discovery' && require('./discovery.cjs');
+const playbackSwitch = process.argv[2] === '--playback-switch';
+const discovery =
+  (playbackSwitch || process.argv[2] === '--discovery') && require('./discovery.cjs');
 const origin = discovery ? 'https://127.0.0.1:18443' : 'http://localhost:5173';
 const base = 'http://127.0.0.1:3100/api/v1';
 const session = 'yanemedia_session';
@@ -15,7 +17,7 @@ const http = discovery ? discovery.http : global.fetch;
 const proxy = base.replace(':3100/', ':18180/');
 const handover = process.argv[2] === '--library-switch';
 const social = process.argv[2] === '--community-switch';
-const switching = social || handover || process.argv[2] === '--auth-switch';
+const switching = playbackSwitch || social || handover || process.argv[2] === '--auth-switch';
 const community = process.argv[2] === '--community';
 const adStatistics = process.argv[2] === '--ad-statistics';
 const adSettings = adStatistics || process.argv[2] === '--ad-settings';
@@ -179,10 +181,10 @@ async function run(mode, copy, missing = false, production = true) {
             http,
           }),
         );
-      children.push(startOwner());
+      if (!playbackSwitch) children.push(startOwner());
     }
     if (discovery) {
-      children.push(discovery.proxy(pilot, key));
+      children.push(discovery.proxy(pilot && !playbackSwitch, key));
       await discovery.ready(origin);
     } else if (pilot || registration) {
       const caddy = spawn('caddy', ['run', '--config', 'test/contracts/Caddyfile'], {
@@ -248,7 +250,8 @@ async function run(mode, copy, missing = false, production = true) {
           adSettings,
           adStatistics,
           discovery: discovery && {
-            pilot,
+            pilot: pilot && !playbackSwitch,
+            handover: playbackSwitch && { children, startNest, startOwner, key },
             restart: async () => {
               const index = Number(pilot);
               children[index].kill('SIGKILL');

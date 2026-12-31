@@ -27,12 +27,14 @@ if [[ ${1:-} == --rust-db ]]; then
   auth=(-e POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256)
 fi
 scenario=${1:-}
+discovery=false
+if [[ $scenario == --discovery || $scenario == --playback-switch ]]; then discovery=true; fi
 browser=false
 if [[ $scenario == --community || $scenario == --playback ]]; then set -- --access; fi
 if [[ $scenario == --library-web || $scenario == --library-switch ]]; then browser=true; fi
 if [[ $scenario == --community-switch || $scenario == --notifications || $scenario == --bot || $scenario == --accounts || $scenario == --moderation || $scenario == --comments || $scenario == --reviews || $scenario == --friends || $scenario == --avatars || $scenario == --profiles || $scenario == --library || $browser == true ]]; then set -- --sessions; fi
-if [[ $scenario == --auth-switch || $scenario == --ad-videos || $scenario == --ad-settings || $scenario == --ad-statistics || $scenario == --discovery ]]; then set -- --sessions; fi
-if [[ $scenario == --community-switch || $scenario == --auth-switch || $scenario == --library-switch || $scenario == --media-switch ]]; then pg_args=(-c shared_preload_libraries=pg_stat_statements); fi
+if [[ $scenario == --auth-switch || $scenario == --ad-videos || $scenario == --ad-settings || $scenario == --ad-statistics || $discovery == true ]]; then set -- --sessions; fi
+if [[ $scenario == --playback-switch || $scenario == --community-switch || $scenario == --auth-switch || $scenario == --library-switch || $scenario == --media-switch ]]; then pg_args=(-c shared_preload_libraries=pg_stat_statements); fi
 if [[ ${1:-} == --registration ]]; then auth+=(--add-host oauth.telegram.org:127.0.0.1); fi
 db=$(docker run --rm -d --network none --tmpfs /var/lib/postgresql \
   "${auth[@]}" \
@@ -55,6 +57,7 @@ if [[ ${1:-} == --readiness || ${1:-} == --registration || ${1:-} == --sessions 
   if [[ $1 == --stream || $1 == --availability || $1 == --metadata ]]; then feature=contract-metadata; fi
   build=(--bins --features "$feature")
   if [[ $1 == --readiness || $1 == --registration || $1 == --sessions ]]; then build=(--bin yanemedia-public); fi
+  if [[ $scenario == --playback-switch ]]; then build+=(--features contract-metadata); fi
   if [[ $scenario == --discovery ]]; then build+=(--bin probe-torrent-discovery --features contract-metadata); fi
   if [[ $scenario == --avatars ]]; then build+=(--bin avatar-cleanup); fi
   if [[ $scenario == --accounts || $scenario == --moderation || $scenario == --comments ]]; then build+=(--features contract-comments); fi
@@ -72,7 +75,7 @@ if [[ ${1:-} == --readiness || ${1:-} == --registration || ${1:-} == --sessions 
   suite=registry
   if [[ $1 == --registration || $1 == --sessions || $1 == --access ]]; then
     suite=access
-    if [[ $1 == --registration || $scenario == --discovery ]]; then
+    if [[ $1 == --registration || $discovery == true ]]; then
       smtp=$(mktemp -d "${TMPDIR:?}/smtp.XXXXXXXX")
       openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
         -addext subjectAltName=IP:127.0.0.1,DNS:localhost,DNS:oauth.telegram.org -addext basicConstraints=CA:FALSE \
@@ -113,7 +116,7 @@ export * from "$PWD/../frontend/src/features/release-notifications/api";
 export * from "$PWD/../frontend/src/entities/media-comment/api/mediaCommentApi";
 EOF
     fi
-    if [[ $scenario == --playback || $scenario == --ad-videos || $scenario == --ad-settings || $scenario == --ad-statistics || $scenario == --discovery ]]; then
+    if [[ $scenario == --playback || $scenario == --ad-videos || $scenario == --ad-settings || $scenario == --ad-statistics || $discovery == true ]]; then
       cat >>"$client/client.ts" <<EOF
 export * from "$PWD/../frontend/src/entities/playback-ads";
 export * from "$PWD/../frontend/src/entities/torrent-session/api/torrentDiscovery";

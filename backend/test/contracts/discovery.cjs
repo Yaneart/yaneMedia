@@ -39,19 +39,9 @@ exports.ready = async (origin) => {
   }
   assert.fail('discovery not ready');
 };
-exports.check = async ({
-  call,
-  owner,
-  origin,
-  http,
-  trace,
-  mediaRef,
-  cookies,
-  web,
-  signal,
-  pilot,
-  restart,
-}) => {
+exports.check = async (context) => {
+  const { call, owner, origin, http, trace, mediaRef, cookies, web, signal, pilot, restart } =
+    context;
   const calls = [];
   const hash = 'ab'.repeat(20);
   const magnet = 'magnet:?xt=urn:btih:' + hash;
@@ -144,6 +134,14 @@ exports.check = async ({
     const search = () => web.getTorrentCandidates(mediaRef, undefined, undefined, signal);
     const resolve = (ref) => () => web.resolveTorrentCandidate(ref, signal);
     const candidate = async (actor) => (await call(actor, 200, search)).candidates[0].candidateRef;
+    if (context.handover)
+      return await require('./playback-switch.cjs')({
+        ...context,
+        candidate,
+        search,
+        resolve,
+        calls,
+      });
     if (pilot) {
       const { stdout } = await promisify(execFile)('/probe', ['--query', 'North'], {
         env: exports.settings,

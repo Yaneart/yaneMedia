@@ -11,13 +11,14 @@ module.exports = async function measure({
   name,
   pid,
   verifyReplies = false,
+  http = fetch,
 }) {
   const samples = [],
     replies = [];
   for (let i = -8; i < 40; i++) {
     if (i === 0) await rows('select pg_stat_statements_reset()');
     const start = performance.now();
-    const res = await fetch(target + paths[(i + 8) % paths.length], {
+    const res = await http(target + paths[(i + 8) % paths.length], {
       headers: { cookie, origin },
       signal: AbortSignal.timeout(3000),
     });

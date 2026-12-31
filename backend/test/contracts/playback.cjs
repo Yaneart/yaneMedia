@@ -91,6 +91,7 @@ module.exports = async ({
       adsRoot,
       web,
     });
+  const videosByUrl = new Map();
   let impression;
   async function call(actor, status, action, noCsrf = false, loseResponse = false) {
     const before = status >= 400 ? await state() : null;
@@ -101,7 +102,16 @@ module.exports = async ({
       const method = init.method ?? 'GET';
       const headers = new Headers(init.headers);
       headers.set('origin', origin);
-      if (init.credentials === 'include' && cookies[actor]) headers.set('cookie', cookies[actor]);
+      if (init.credentials === 'include' && cookies[actor]) {
+        const cookie = cookies[actor]
+          .split('; ')
+          .filter(
+            (part) =>
+              path.startsWith('/torrent-discovery/') || !part.startsWith('yanemedia_discovery='),
+          )
+          .join('; ');
+        if (cookie) headers.set('cookie', cookie);
+      }
       if (method !== 'GET') assert.equal(headers.get('x-yanemedia-csrf'), '1');
       if (noCsrf) headers.delete('x-yanemedia-csrf');
       const entry = { actor, method, path, csrf: headers.has('x-yanemedia-csrf') };
@@ -116,6 +126,11 @@ module.exports = async ({
       pending = http(owner + path, { ...init, headers }).then(async (res) => {
         const h = res.headers;
         if (discovery) assert.equal(h.get('x-pilot-owner'), discovery.pilot ? 'axum' : 'nest');
+        if (discovery?.handover && !path.startsWith('/torrent-discovery/')) {
+          assert.equal(h.get('set-cookie'), null);
+          if (!path.startsWith('/playback/ads/videos/'))
+            assert.equal(h.get('cache-control'), 'no-store');
+        }
         if (adSettings) {
           if (owner !== base) assert.equal(h.get('x-pilot-owner'), 'axum');
           assert.equal(h.get('cache-control'), 'no-store');
@@ -153,7 +168,8 @@ module.exports = async ({
         }
         if (h.get('content-type') === 'video/mp4') {
           const content = Buffer.from(await res.clone().arrayBuffer());
-          assert.deepEqual(content, status === 206 ? bytes.subarray(4, 8) : bytes);
+          const expected = videosByUrl.get(path) ?? bytes;
+          assert.deepEqual(content, status === 206 ? expected.subarray(4, 8) : expected);
           entry.range = h.get('content-range');
           assert.equal(entry.cache, 'public, max-age=31536000, immutable');
           if (status === 206) assert.equal(entry.range, 'bytes 4-7/' + bytes.length);
@@ -209,6 +225,7 @@ module.exports = async ({
       global.fetch = http;
     }
   }
+  const query = (options) => () => options.queryFn({ signal });
   if (discovery)
     return require('./discovery.cjs').check({
       call,
@@ -220,9 +237,16 @@ module.exports = async ({
       cookies,
       web,
       signal,
+      discovery,
+      rows,
+      state,
+      base,
+      bytes,
+      digest,
+      query,
+      videosByUrl,
       ...discovery,
     });
-  const query = (options) => () => options.queryFn({ signal });
   const admin = query(web.adminPlaybackAdsQueryOptions('admin'));
   const active = (actor) => call(actor, 200, query(web.playbackAdsQueryOptions(actor, 'launch')));
   if (adStatistics)
