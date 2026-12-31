@@ -10,9 +10,11 @@ type ComposeConfig = {
       environment: Record<string, string>;
       depends_on: Record<string, { condition: string }>;
       networks: Record<string, unknown>;
+      healthcheck: { test: string[] };
+      build: { target?: string };
       secrets?: unknown[];
       ports?: unknown[];
-      volumes: Array<{ type: string; source: string; read_only: boolean }>;
+      volumes: Array<{ target: string; type: string; source: string; read_only: boolean }>;
     }
   >;
   volumes: Record<string, { name: string }>;
@@ -31,6 +33,13 @@ describeCompose('Deployment configuration (Docker Compose CLI required)', () => 
     ) as ComposeConfig;
     expect(Object.keys(config.services).sort()).toEqual(['backend', 'frontend', 'postgres']);
     const { backend, frontend } = config.services;
+    expect(backend.depends_on.postgres.condition).toBe('service_healthy');
+    expect(backend.build.target).toBe('runtime');
+    expect(backend.volumes.map(({ target }) => target).sort()).toEqual([
+      '/app/storage/media-assets',
+      '/app/storage/playback-ad-videos',
+      '/app/storage/profile-assets',
+    ]);
     expect(backend.secrets ?? []).toEqual([]);
     expect(Object.keys(backend.depends_on)).toEqual(['postgres']);
     expect(Object.keys(backend.networks).sort()).toEqual(['app', 'database']);
@@ -98,6 +107,8 @@ describeCompose('Local development stack', () => {
     expect(dev.name).toBe('yanemedia-dev');
     expect(Object.keys(dev.services).sort()).toEqual(['backend', 'frontend', 'postgres']);
     const { backend, frontend, postgres } = dev.services;
+    expect(backend.build.target).toBe('source');
+    expect(backend.healthcheck.test.join(' ')).toMatch(/\/api\/v1\/health['"]/);
     expect(postgres.ports).toBeUndefined();
     expect(frontend.depends_on.backend.condition).toBe('service_healthy');
     expect(frontend.environment.VITE_SERVER_TORRENT_ENABLED).toBeUndefined();

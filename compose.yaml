@@ -22,6 +22,7 @@ services:
     image: yanemedia-backend:public
     build:
       context: ./backend
+      target: runtime
     cpus: 2
     mem_limit: 4g
     memswap_limit: 4g

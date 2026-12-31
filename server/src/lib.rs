@@ -48,6 +48,8 @@ async fn serve(
     let seo = pool.is_some() && config.template.is_some();
     let app = Router::new()
         .route("/api/v1/health", get(health))
+        .route("/api/v1/health/ready", get(ready))
+        .route("/api/v1/health/ready/torrent", get(torrent_ready))
         .route("/api/v1/media/assets/{kind}/{key}", get(assets::serve))
         .route(
             "/api/v1/media/assets/{kind}/{key}/{profile}",
@@ -135,6 +137,21 @@ const JSON: &str = "application/json; charset=utf-8";
 
 async fn health() -> impl IntoResponse {
     ([(CONTENT_TYPE, JSON)], r#"{"data":{"status":"ok"}}"#)
+}
+
+// Public advertises local-only playback, independently of discovery and storage.
+const READINESS_HEADERS: [(HeaderName, &str); 2] =
+    [(CONTENT_TYPE, JSON), (CACHE_CONTROL, "no-store")];
+
+async fn ready() -> impl IntoResponse {
+    (
+        READINESS_HEADERS,
+        r#"{"data":{"status":"ready","features":{"torrent":{"status":"disabled"}}}}"#,
+    )
+}
+
+async fn torrent_ready() -> impl IntoResponse {
+    (READINESS_HEADERS, r#"{"data":{"status":"disabled"}}"#)
 }
 
 async fn not_found() -> Response {

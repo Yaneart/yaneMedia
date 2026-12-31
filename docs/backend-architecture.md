@@ -15,7 +15,7 @@ backend/src/
 ├── database/             # Drizzle schema и подключение PostgreSQL
 ├── favorites/            # избранное пользователя
 ├── friends/              # дружба, блокировки, приватность и WebSocket
-├── health/               # liveness
+├── health/               # liveness и readiness
 ├── history/              # история открытий
 ├── mail/                 # доставка писем
 ├── media/                # поиск, каталоги, details, availability и home
@@ -71,11 +71,21 @@ HttpOnly cookie. Для аккаунта используется собстве
 ## Границы ответственности
 
 - `main.ts` запускает приложение NestJS с корневым модулем `AppModule`.
-- Сборка backend включает API и команды обслуживания каталога.
-- Для совместимости [HealthController](../backend/src/health/health.controller.ts)
-  возвращает `disabled` в `features.torrent.status` и в ответе на
-  `GET /api/v1/health/ready/torrent`. Доступность поиска раздач и состояние
-  локального помощника проверяются отдельно.
+- [Public Compose](../compose.yaml) собирает backend из стадии
+  `runtime` [Dockerfile](../backend/Dockerfile) с API и командами обслуживания
+  каталога. [DEV](../compose.dev.yaml) использует `source` и ждёт GET `/api/v1/health`.
+- [NestJS](../backend/src/health/health.controller.ts) и [Axum](../server/src/lib.rs)
+  обслуживают три GET проверки состояния под `/api/v1` без авторизации. `/health` возвращает
+  `data.status = ok`. У `/health/ready` статус `ready` и
+  `data.features.torrent.status = disabled`, у `/health/ready/torrent`
+  значение `data.status = disabled`. Оба ответа readiness имеют `Cache-Control: no-store`.
+  Они описывают конфигурацию Public. Доступность БД, каталогов раздач и
+  локального помощника проверяйте отдельно.
+- При запуске NestJS требует PostgreSQL. Пилот Axum проверяет подключение
+  при заданном DATABASE_URL и допускает запуск без него для статических маршрутов.
+  При потере свободного соединения [пул NestJS](../backend/src/database/database.service.ts)
+  удаляет его и пишет предупреждение. После восстановления БД следующий
+  запрос может подключиться заново. См. [проверку отказа](../backend/test/contracts/README.md#readiness-и-поставка-public-b08-06).
 - Controller отвечает за HTTP-границу, DTO и guards.
 - Service реализует сценарии и бизнес-правила.
 - Repository изолирует PostgreSQL от предметной логики.

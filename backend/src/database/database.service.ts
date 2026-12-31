@@ -1,4 +1,4 @@
-import { Injectable, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
@@ -11,6 +11,11 @@ export class DatabaseService implements OnModuleInit, OnApplicationShutdown {
   constructor(configService: ConfigService) {
     this.pool = new Pool({
       connectionString: configService.getOrThrow<string>('DATABASE_URL'),
+    });
+
+    // pg removes failed idle connections before emitting this event.
+    this.pool.on('error', () => {
+      Logger.warn('Idle PostgreSQL connection lost', DatabaseService.name);
     });
 
     this.db = drizzle({ client: this.pool });

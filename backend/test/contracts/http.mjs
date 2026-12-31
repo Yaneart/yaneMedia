@@ -42,7 +42,7 @@ if (target === 'seed') {
 
 const base = new URL(target);
 assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(base.hostname) && base.origin === target);
-assert.ok([undefined, '--nest-public', '--health', '--errors'].includes(option));
+assert.ok([undefined, '--nest-public', '--health', '--errors', '--readiness'].includes(option));
 if (option?.startsWith('--nest-')) {
   for (let i = 0; i < 60; i++) {
     try {
@@ -132,7 +132,19 @@ const notFound = (path) =>
 await route('health', 200, Buffer.from('{"data":{"status":"ok"}}'), json);
 await notFound('pilot-missing');
 
-if (option !== '--health') {
+if (option === '--readiness') {
+  const headers = { ...json, 'cache-control': 'no-store' };
+  const torrent = { status: 'disabled' };
+  for (const [path, data] of [
+    ['health/ready', { status: 'ready', features: { torrent } }],
+    ['health/ready/torrent', torrent],
+  ]) {
+    await route(path, 200, Buffer.from(JSON.stringify({ data })), headers);
+  }
+  for (const path of ['torrent-sessions', 'torrent-hls/anything', 'health/torrent-metrics']) {
+    await notFound(path);
+  }
+} else if (option !== '--health') {
   const assets = 'media/assets/';
   const files = option === '--errors' ? [] : await fixtures();
   for (const { kind, key, bytes, type, etag } of files) {

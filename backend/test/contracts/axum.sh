@@ -43,9 +43,7 @@ done
 grep "Axum ${mode^} listening" "$work/log" || { cat "$work/log"; exit 1; }
 node backend/test/contracts/http.mjs http://127.0.0.1:3100 --axum
 node backend/test/contracts/axum-files.mjs "$work" "$pid"
-for path in ready ready/torrent; do
-  [[ $(curl -sS --noproxy "*" --max-time 3 -o /dev/null -w "%{http_code}" "http://127.0.0.1:3100/api/v1/health/$path") == 404 ]]
-done
+node backend/test/contracts/http.mjs http://127.0.0.1:3100 --readiness --axum
 kill -TERM "$pid"
 wait "$pid"
 pid=

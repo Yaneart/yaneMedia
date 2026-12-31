@@ -97,7 +97,7 @@ node backend/test/contracts/http.mjs http://127.0.0.1:3100 --errors --axum
 Обязательны PORT от 1 до 65535, канонический
 HTTP(S) origin без пути и доступный для чтения каталог MEDIA_ASSETS_ROOT.
 Приложение слушает только 127.0.0.1. Health показывает работоспособность процесса Axum.
-Оба адреса readiness возвращают 404.
+Оба адреса [readiness](#readiness-и-поставка-public-b08-06) доступны и без DATABASE_URL.
 
 Поднабор `--errors` проверяет health и все ответы 404 без sharp и реальных
 файлов на пустом каталоге. Флаг `--axum` в конце команды
@@ -1957,3 +1957,28 @@ NODE_ENV=production у владельца и фикстуры метаданны
 отмене, резервные адреса, паузу после отказа и вывод Rust probe.
 Срок кандидата и устаревание кеша проверяют тесты Rust с остановленными
 часами Tokio. Внешние API, браузер и помощник не нужны.
+
+## Readiness и поставка Public B08-06
+
+Из корня на Linux с приватным TMPDIR, Rust, Node, Docker Compose и образом
+[source](#http-контракт-пилота-b01) выполните
+
+```bash
+./backend/test/contracts/run.sh --readiness
+./backend/test/contracts/axum.sh
+(cd backend && npm test -- --runInBand --runTestsByPath test/deployment/public-boundary.spec.ts test/deployment/compose-boundary.spec.ts)
+```
+
+Для двух последних команд нужны зависимости backend по bun.lock, для проверки
+Compose также локальная конфигурация Public и Laptop. Рабочие службы не запускаются.
+
+[Стенд](readiness.cjs) запускает NestJS и Axum на loopback изолированного
+PostgreSQL с миграциями. Устаревший TORRENT_STREAMING_ENABLED=true не включает
+движок. [HTTP](http.mjs) в режиме `--readiness` сверяет GET, HEAD и OPTIONS
+для health, двух readiness, неизвестного пути и трёх удалённых маршрутов
+сессий, HLS и метрик. Проверяем байты, no-store на readiness, CORS и отсутствие
+cookie до и после запрета подключений и разрыва текущих соединений.
+Новые процессы с заданным DATABASE_URL при этом не стартуют. У действующих
+процессов GET /api/v1/playback/ads возвращает 200, затем 500 INTERNAL_ERROR
+без деталей PostgreSQL и снова 200 после восстановления доступа к БД.
+[Отдельный запуск Axum](axum.sh) проверяет конфигурацию, режим без БД и SIGTERM.

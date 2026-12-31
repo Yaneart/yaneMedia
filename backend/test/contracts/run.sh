@@ -49,12 +49,12 @@ if [[ ${1:-} == --rust-db ]]; then
   exit
 fi
 
-if [[ ${1:-} == --registration || ${1:-} == --sessions || ${1:-} == --media-switch || ${1:-} == --sync || ${1:-} == --stream || ${1:-} == --availability || ${1:-} == --pages || ${1:-} == --feeds || ${1:-} == --metadata || ${1:-} == --variants || ${1:-} == --catalog-http ]]; then
+if [[ ${1:-} == --readiness || ${1:-} == --registration || ${1:-} == --sessions || ${1:-} == --media-switch || ${1:-} == --sync || ${1:-} == --stream || ${1:-} == --availability || ${1:-} == --pages || ${1:-} == --feeds || ${1:-} == --metadata || ${1:-} == --variants || ${1:-} == --catalog-http ]]; then
   feature=contract-clock
   if [[ $1 == --media-switch || $1 == --sync || $1 == --pages || $1 == --feeds ]]; then feature=contract-clock,contract-metadata; fi
   if [[ $1 == --stream || $1 == --availability || $1 == --metadata ]]; then feature=contract-metadata; fi
   build=(--bins --features "$feature")
-  if [[ $1 == --registration || $1 == --sessions ]]; then build=(--bin yanemedia-public); fi
+  if [[ $1 == --readiness || $1 == --registration || $1 == --sessions ]]; then build=(--bin yanemedia-public); fi
   if [[ $scenario == --discovery ]]; then build+=(--bin probe-torrent-discovery --features contract-metadata); fi
   if [[ $scenario == --avatars ]]; then build+=(--bin avatar-cleanup); fi
   if [[ $scenario == --accounts || $scenario == --moderation || $scenario == --comments ]]; then build+=(--features contract-comments); fi
@@ -68,7 +68,7 @@ if [[ ${1:-} == --registration || ${1:-} == --sessions || ${1:-} == --media-swit
   probe+=(-v "$bins/yanemedia-public:/public-server:ro")
 fi
 
-if [[ ${1:-} == --registration || ${1:-} == --sessions || ${1:-} == --access || ${1:-} == --media-switch || ${1:-} == --sync || ${1:-} == --stream || ${1:-} == --availability || ${1:-} == --pages || ${1:-} == --feeds || ${1:-} == --metadata || ${1:-} == --variants || ${1:-} == --catalog-http || ${1:-} == --registry || ${1:-} == --rust-registry || ${1:-} == --rust-catalog || ${1:-} == --catalog || ${1:-} == --external ]]; then
+if [[ ${1:-} == --readiness || ${1:-} == --registration || ${1:-} == --sessions || ${1:-} == --access || ${1:-} == --media-switch || ${1:-} == --sync || ${1:-} == --stream || ${1:-} == --availability || ${1:-} == --pages || ${1:-} == --feeds || ${1:-} == --metadata || ${1:-} == --variants || ${1:-} == --catalog-http || ${1:-} == --registry || ${1:-} == --rust-registry || ${1:-} == --rust-catalog || ${1:-} == --catalog || ${1:-} == --external ]]; then
   suite=registry
   if [[ $1 == --registration || $1 == --sessions || $1 == --access ]]; then
     suite=access
@@ -155,6 +155,7 @@ EOF
     fi
     probe+=(-v "$CADDY_BIN:/usr/local/bin/caddy:ro" --tmpfs /bridge)
   fi
+  if [[ $scenario == --readiness ]]; then suite=readiness; fi
   if [[ $scenario == --bot ]]; then suite=bot; fi
   if [[ $1 == --metadata ]]; then suite=metadata; fi
   if [[ $1 == --feeds ]]; then suite=feeds; fi
