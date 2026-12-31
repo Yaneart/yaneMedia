@@ -17,6 +17,7 @@ use std::{
 };
 
 mod read;
+mod settings;
 
 const MAX: usize = 50 * 1024 * 1024;
 
@@ -25,6 +26,11 @@ pub(super) fn router(origin: HeaderValue) -> Router<Arc<App>> {
         .route("/api/v1/playback/ads/videos/{key}/{name}", get(read::serve))
         .route("/api/v1/admin/playback-ads/videos", post(upload))
         .layer(DefaultBodyLimit::max(MAX + 64 * 1024))
+        .route("/api/v1/playback/ads", get(settings::active))
+        .route(
+            "/api/v1/admin/playback-ads",
+            get(settings::read).put(settings::save),
+        )
         .layer(Extension(Arc::new(Limits::new())))
         .layer(Extension(origin))
 }
@@ -177,10 +183,7 @@ fn save(name: &str, bytes: &[u8]) -> io::Result<Response> {
     let stem = stem.replace(|c: char| c.is_control() || matches!(c, '/' | '\\'), "_");
     let stem: String = http::trim(&stem).chars().take(120).collect();
     let name = http::component(if stem.is_empty() { "video" } else { &stem });
-    let key: String = Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    let key = digest(bytes);
     let root = root()?;
     fs::create_dir_all(&root)?;
     let path = root.join(format!("{key}.mp4"));
@@ -199,4 +202,11 @@ fn save(name: &str, bytes: &[u8]) -> io::Result<Response> {
         S::CREATED,
         json!({"data":{"videoUrl":format!("/playback/ads/videos/{key}/{name}.mp4")}}),
     ))
+}
+
+fn digest(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }

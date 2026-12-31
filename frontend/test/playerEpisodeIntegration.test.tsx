@@ -5,7 +5,7 @@ GlobalRegistrator.register({
   settings: { enableIframePageLoading: true },
 });
 const { act } = await import('react');
-const { render, cleanup, screen, fireEvent, waitFor, within } =
+const { renderHook, render, cleanup, screen, fireEvent, waitFor, within } =
   await import('@testing-library/react');
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { MemoryRouter } = await import('react-router');
@@ -279,6 +279,48 @@ test.each(['mp4', 'embed'] as const)(
     }
   },
 );
+
+test('changing accounts starts a fresh ad queue and clears both placements for a sponsor', async () => {
+  const { usePlaybackAds } = await import('../src/pages/media/model/usePlaybackAds');
+  const client = new QueryClient();
+  clients.push(client);
+  const adBreak = {
+    videoUrls: ['https://fixture.test/a.mp4', 'https://fixture.test/b.mp4'],
+    clickUrls: [null, 'https://fixture.test/go'],
+    skipAfterSeconds: 8,
+  };
+  const config = {
+    ...adBreak,
+    prerollEnabled: true,
+    midrollEnabled: true,
+    midrollIntervalMinutes: 2,
+  };
+  const replies = [config, null, config];
+  globalThis.fetch = mock(async () =>
+    Response.json({ data: replies.shift() }),
+  ) as unknown as typeof fetch;
+  const { result, rerender } = renderHook(
+    (account) => usePlaybackAds(account, { episode: null }).playbackAds,
+    {
+      initialProps: 'user',
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  await waitFor(() => expect(result.current?.midroll?.intervalSeconds).toBe(120));
+  expect(result.current?.takePreroll()).toEqual(adBreak);
+  expect(result.current?.takePreroll()).toBeNull();
+  const launch = result.current?.launch;
+  rerender('sponsor');
+  expect(result.current?.midroll).toBeUndefined();
+  await waitFor(() => expect(result.current?.takePreroll()).toBeNull());
+  rerender('user');
+  await waitFor(() => expect(result.current?.midroll?.adBreak).toEqual(adBreak));
+  expect(result.current?.launch).not.toBe(launch);
+  expect(result.current?.takePreroll()).toEqual(adBreak);
+  expect(replies).toHaveLength(0);
+});
 
 test('loads one preroll per episode launch and checks again after reopening the page', async () => {
   const adBreak = { videoUrls: ['https://fixture.test/ad.mp4'], skipAfterSeconds: 0 };

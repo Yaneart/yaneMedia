@@ -189,7 +189,7 @@
 }
 
 (videos) {
-	@videos path_regexp videos (?i)^/api/v1/(admin/playback-ads/videos|playback/ads/videos/[^/]+/[^/]+)/?$
+	@videos path_regexp videos (?i)^/api/v1/(admin/playback-ads(/videos)?|playback/ads(/videos/[^/]+/[^/]+)?)/?$
 	handle @videos {
 		uri strip_suffix /
 		reverse_proxy 127.0.0.1:3200 {

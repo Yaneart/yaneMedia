@@ -131,7 +131,7 @@ pub(super) fn valid_email(raw: &str) -> Option<Address> {
 }
 
 // validator.js counts a presentation selector with its preceding character.
-pub(super) fn dto_length(value: &str) -> usize {
+pub(crate) fn dto_length(value: &str) -> usize {
     let mut previous_selector = true;
     value
         .chars()

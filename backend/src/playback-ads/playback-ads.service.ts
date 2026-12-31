@@ -32,6 +32,7 @@ function normalizeHttpsUrl(input: string, message: string): string {
   const url = URL.parse(value);
   if (
     !/^https:\/\/[^/?#]/i.test(value) ||
+    value.includes('\0') ||
     /[\s\\]/.test(value) ||
     !url ||
     url.username ||

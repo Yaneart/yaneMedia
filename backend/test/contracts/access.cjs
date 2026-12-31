@@ -16,7 +16,8 @@ const handover = process.argv[2] === '--library-switch';
 const social = process.argv[2] === '--community-switch';
 const switching = social || handover || process.argv[2] === '--auth-switch';
 const community = process.argv[2] === '--community';
-const videos = process.argv[2] === '--ad-videos';
+const adSettings = process.argv[2] === '--ad-settings';
+const videos = adSettings || process.argv[2] === '--ad-videos';
 const playback = videos || process.argv[2] === '--playback';
 const sessions = process.argv[2] === '--sessions';
 const registration = process.argv[2] === '--registration';
@@ -237,6 +238,7 @@ async function run(mode, copy, missing = false, production = true) {
           session,
           adsRoot,
           videos,
+          adSettings,
           owner: pilot ? proxy : base,
         }),
       );

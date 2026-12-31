@@ -18,7 +18,7 @@ mod mail;
 mod profile;
 pub(crate) use profile::{handle_format, handle_taken, normalize_handle};
 mod registration;
-pub(crate) use registration::{json_body, valid_name};
+pub(crate) use registration::{dto_length, json_body, valid_name};
 
 static PASSWORD_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
 

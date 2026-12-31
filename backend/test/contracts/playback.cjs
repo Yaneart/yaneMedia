@@ -17,7 +17,17 @@ const bytes = Buffer.from(
 );
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 
-module.exports = async ({ db, base, http, origin, session, adsRoot, videos, owner }) => {
+module.exports = async ({
+  db,
+  base,
+  http,
+  origin,
+  session,
+  adsRoot,
+  videos,
+  adSettings,
+  owner,
+}) => {
   const trace = [];
   const cookies = {};
   const signal = new AbortController().signal;
@@ -61,7 +71,7 @@ module.exports = async ({ db, base, http, origin, session, adsRoot, videos, owne
       'select clip_id,placement,started,outcome from playback_ad_impressions order by clip_id,placement',
     ),
   });
-  if (videos)
+  if (videos && !adSettings)
     return require('./ad-videos.cjs')({
       base,
       owner,
@@ -75,7 +85,7 @@ module.exports = async ({ db, base, http, origin, session, adsRoot, videos, owne
       web,
     });
   let impression;
-  async function call(actor, status, action, noCsrf = false) {
+  async function call(actor, status, action, noCsrf = false, loseResponse = false) {
     const before = status >= 400 ? await state() : null;
     let pending;
     global.fetch = (url, init = {}) => {
@@ -96,8 +106,13 @@ module.exports = async ({ db, base, http, origin, session, adsRoot, videos, owne
         assert.equal(impressionId, impression);
         entry.event = event;
       }
-      pending = http(url, { ...init, headers }).then(async (res) => {
+      pending = http(owner + path, { ...init, headers }).then(async (res) => {
         const h = res.headers;
+        if (adSettings) {
+          if (owner !== base) assert.equal(h.get('x-pilot-owner'), 'axum');
+          assert.equal(h.get('cache-control'), 'no-store');
+          assert.equal(h.get('set-cookie'), null);
+        }
         assert.equal(res.status, status, path);
         entry.status = res.status;
         entry.cache = h.get('cache-control');
@@ -135,6 +150,15 @@ module.exports = async ({ db, base, http, origin, session, adsRoot, videos, owne
         } else if (status !== 204) {
           const body = await res.clone().json();
           if (status >= 400) assert(body.error?.code && !body.data);
+          if (adSettings && init.body === '{') {
+            assert.equal(
+              body.error.message,
+              owner === base
+                ? "Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+                : 'Invalid request body',
+            );
+            body.error.message = 'invalid JSON';
+          }
           if (path.startsWith('/torrent-discovery/') && (method === 'GET' || status >= 400))
             assert(!JSON.stringify(body).toLowerCase().includes(infoHash));
           if (body.data?.candidates) {
@@ -157,6 +181,10 @@ module.exports = async ({ db, base, http, origin, session, adsRoot, videos, owne
         trace.push(entry);
         return res;
       });
+      if (loseResponse)
+        return pending.then(() => {
+          throw new Error('response lost');
+        });
       return pending;
     };
     try {
@@ -173,6 +201,21 @@ module.exports = async ({ db, base, http, origin, session, adsRoot, videos, owne
   const query = (options) => () => options.queryFn({ signal });
   const admin = query(web.adminPlaybackAdsQueryOptions('admin'));
   const active = (actor) => call(actor, 200, query(web.playbackAdsQueryOptions(actor, 'launch')));
+  if (adSettings)
+    return require('./ad-settings.cjs')({
+      call,
+      admin,
+      active,
+      web,
+      bytes,
+      digest,
+      state,
+      trace,
+      rows,
+      base,
+      http,
+      cookies,
+    });
   const statistics = () =>
     call('admin', 200, query(web.adminPlaybackAdStatisticsQueryOptions('admin')));
   for (const path of ['/health/ready', '/health/ready/torrent']) {
