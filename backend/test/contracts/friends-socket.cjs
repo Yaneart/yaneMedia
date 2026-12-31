@@ -205,6 +205,9 @@ module.exports = async function sockets({
     trace.push({
       socket: events.map((e) => (typeof e === 'string' ? e.replaceAll(room.id, 'room') : e)),
     });
+    // Keep the peer online for the watchlist checks without a new presence event.
+    all.splice(all.indexOf(friend), 1);
+    return friend;
   } finally {
     for (const ws of all) ws.terminate();
   }

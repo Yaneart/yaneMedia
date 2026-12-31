@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const { WebSocket } = require('ws');
 const web = require('/web.cjs');
+const { generateToken, hashToken } = require('../../src/auth/token');
 
 module.exports = async function friends({
   child,
@@ -20,7 +21,11 @@ module.exports = async function friends({
   const ids = await require('./friend-users.cjs')(db, devices, session);
   const list = (name) => '/rooms/watchlist/' + ids[name];
   const friend = (name, action) => '/friends/' + ids[name] + '/' + action;
-  const ref = (n) => 'work_bbbbbbbb-0000-4000-8000-' + String(n).padStart(12, '0');
+  // Only the first work is published in catalog-fixture.cjs.
+  const ref = (n) =>
+    n === 1
+      ? 'work_00000000-0000-4000-8000-000000000001'
+      : 'work_bbbbbbbb-0000-4000-8000-' + String(n).padStart(12, '0');
   const add = (n) => ({ action: 'add', mediaRef: ref(n) });
   const state = async () =>
     (
@@ -168,7 +173,7 @@ module.exports = async function friends({
   assert.deepEqual((await inbox('a')).items, []);
   await act('b', 'c', 'decline');
   assert.equal((await directory('b'))[0].online, false);
-  await require('./friends-socket.cjs')({
+  const peer = await require('./friends-socket.cjs')({
     db,
     devices,
     ids,
@@ -187,12 +192,16 @@ module.exports = async function friends({
   const next = (event) => once(ws, event, { signal: AbortSignal.timeout(3000) });
   try {
     await next('open');
-    const frames = [];
-    ws.on('message', (frame) => frames.push(frame.toString()));
-    const drain = async () => {
-      ws.ping();
-      await next('pong');
-      return frames.splice(0);
+    ws.frames = [];
+    ws.on('message', (frame) => ws.frames.push(frame.toString()));
+    const drain = async (socket = ws) => {
+      socket.ping();
+      await once(socket, 'pong', { signal: AbortSignal.timeout(3000) });
+      return socket.frames.splice(0);
+    };
+    const expectBoth = async (events) => {
+      assert.deepEqual(await drain(), events);
+      assert.deepEqual(await drain(peer), events);
     };
     const publish = async () => {
       ws.send('watching:Film\nprivate-room');
@@ -218,16 +227,71 @@ module.exports = async function friends({
     assert.equal((await directory('b'))[0].watching, undefined);
     await visible(true);
     assert.deepEqual(await drain(), Array(5).fill('refresh'));
+    await drain(peer);
     await send('c', list('b'), undefined, 404);
     await send('c', list('b'), add(1), 404);
     await send('b', list('a'), add(1), 403, { noCsrf: true });
-    assert.deepEqual(await drain(), []);
+    await expectBoth([]);
     assert.deepEqual(await send('a', list('b'), add(1)), [ref(1)]);
-    await send('b', list('a'), add(2));
+    await expectBoth(['refresh']);
+    // SessionGuard deletes an expired session, so isolate it from the active device.
+    const saved = await state();
+    for (const body of [undefined, add(2)]) {
+      const token = generateToken();
+      devices.expired = { [session]: token };
+      await db.query(
+        "insert into sessions(token_hash,user_id,expires_at) values($1,$2,now()-interval '1 day')",
+        [hashToken(token), ids.b],
+      );
+      await raw(pilot ? proxy : base, 'expired', list('a'), body, 401);
+      assert.equal(
+        (await db.query('select from sessions where token_hash=$1', [hashToken(token)])).rowCount,
+        0,
+      );
+      assert.deepEqual(await state(), saved);
+    }
+    await db.query('update users set banned_at=now() where id=$1', [ids.b]);
+    await send('b', list('a'), undefined, 401);
+    await send('b', list('a'), add(2), 401);
+    await expectBoth([]);
+    await db.query('update users set banned_at=null where id=$1', [ids.b]);
+    assert.deepEqual(await send('b', list('a')), [ref(1)]);
+    assert.deepEqual(await send('b', list('a'), add(2)), [ref(2), ref(1)]);
+    await expectBoth(['refresh']);
     assert.deepEqual(await send('a', list('b'), add(1)), [ref(2), ref(1)]);
-    assert.deepEqual(await raw(base, 'b', list('a')), [ref(2), ref(1)]);
-    assert.deepEqual(await send('b', list('a'), { ...add(2), action: 'remove' }), [ref(1)]);
-    assert.deepEqual(await drain(), Array(4).fill('refresh'));
+    await expectBoth(['refresh']);
+    const mediaRefs = await raw(base, 'b', list('a'));
+    assert.deepEqual(mediaRefs, [ref(2), ref(1)]);
+    const direct = pilot ? base.replace(':3100', ':3200') : base;
+    const cards = await raw(direct, 'b', '/media/summaries/resolve', { mediaRefs }, 201);
+    assert.equal(cards.partial, true);
+    assert.equal(cards.degraded, true);
+    assert.deepEqual(
+      cards.items.map((item) => item.mediaRef),
+      [ref(1)],
+    );
+    assert.deepEqual(
+      cards.matches.map(({ requestIndex, item }) => [requestIndex, item.mediaRef, item.title]),
+      [[1, ref(1), 'North']],
+    );
+    const missing = await raw(
+      direct,
+      'b',
+      '/media/summaries/resolve',
+      { mediaRefs: [ref(2).toUpperCase()] },
+      201,
+    );
+    assert.deepEqual(missing.matches, []);
+    assert.equal(missing.partial, true);
+    await raw(direct, 'b', '/media/catalog/' + ref(2), undefined, 404);
+    // Discard the first response, then retry from the same device.
+    const remove = { action: 'remove', mediaRef: ref(1) };
+    await send('b', list('a'), remove);
+    await expectBoth(['refresh']);
+    assert.deepEqual(await send('b', list('a'), remove), [ref(2)]);
+    await expectBoth(['refresh']);
+    assert.deepEqual(await send('a', list('b')), [ref(2)]);
+    await expectBoth([]);
     const before = await state();
     for (const [payload, status] of [
       ['{', 400],
@@ -259,7 +323,9 @@ module.exports = async function friends({
       } else {
         assert.equal((await raw(base, 'b', '/rooms')).invitations[0].invitationId, invitationId);
       }
+      assert.deepEqual(await send('a', list('b'), add(2)), [ref(2)]);
       await act('b', 'a', action);
+      assert.equal((await state()).pairs, null);
       assert.deepEqual((await raw(base, 'b', '/rooms')).invitations, []);
       await raw(base, 'b', path, undefined, 404);
       await raw(base, 'b', path + '/join', { invitationId }, 404);
@@ -309,6 +375,7 @@ module.exports = async function friends({
       [...labels].reduce((s, [key, label]) => s.replaceAll(key, label), JSON.stringify(trace)),
     );
   } finally {
+    peer.terminate();
     ws.terminate();
   }
 };

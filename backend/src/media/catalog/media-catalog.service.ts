@@ -182,7 +182,7 @@ export class MediaCatalogService {
   }
 
   async resolveMediaRefs(mediaRefs: readonly string[]): Promise<MediaSummaryResolutionResponseDto> {
-    const resolutions = await this.resolveRequestedRefs(mediaRefs);
+    const resolutions = await this.resolveRequestedRefs(mediaRefs, 'read');
     const matches = resolutions.flatMap(({ summary }, requestIndex) =>
       summary ? [{ requestIndex, item: summary }] : [],
     );
@@ -203,7 +203,7 @@ export class MediaCatalogService {
   }
 
   async assertMediaRefsExist(mediaRefs: readonly string[]): Promise<void> {
-    const resolutions = await this.resolveRequestedRefs(mediaRefs);
+    const resolutions = await this.resolveRequestedRefs(mediaRefs, 'write');
 
     if (resolutions.some(({ summary, unavailable }) => !summary && !unavailable)) {
       throw new NotFoundException('Media not found');
@@ -213,7 +213,10 @@ export class MediaCatalogService {
     }
   }
 
-  private async resolveRequestedRefs(mediaRefs: readonly string[]): Promise<SummaryResolution[]> {
+  private async resolveRequestedRefs(
+    mediaRefs: readonly string[],
+    mode: 'read' | 'write',
+  ): Promise<SummaryResolution[]> {
     const requestedIdentities = await Promise.all(
       mediaRefs.map((mediaRef) => this.mediaRegistry.resolve(mediaRef)),
     );
@@ -248,7 +251,18 @@ export class MediaCatalogService {
         return [[mediaRef, this.toMediaSummary(item, route)] as const];
       }),
     );
-    const missingRefs = [...new Set(mediaRefs.filter((mediaRef) => !publishedByRef.has(mediaRef)))];
+    // Unknown work keys have no external ID. Keep their positions in a partial read.
+    const missingRefs = [
+      ...new Set(
+        mediaRefs.filter(
+          (mediaRef, index) =>
+            !publishedByRef.has(mediaRef) &&
+            (mode === 'write' ||
+              requestedIdentities[index]?.aliases.length ||
+              !/^work_/i.test(mediaRef)),
+        ),
+      ),
+    ];
     const fallbackResolutions = await this.resolveFallbacks(missingRefs);
     const fallbackByRef = new Map(
       missingRefs.map((mediaRef, index) => [mediaRef, fallbackResolutions[index]]),

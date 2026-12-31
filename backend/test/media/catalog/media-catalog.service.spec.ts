@@ -367,6 +367,20 @@ describe('MediaCatalogService', () => {
     });
   });
 
+  it('skips an unregistered work without losing the next card or calling providers', async () => {
+    const getDetailsByRef = jest.fn();
+    const row = createRow('imdb:tt0000001', 'movie');
+    const { service } = createService({ publishedItems: [row], getDetailsByRef });
+    await expect(
+      service.resolveMediaRefs([unknownCanonicalRef, row.mediaRef]),
+    ).resolves.toMatchObject({
+      partial: true,
+      degraded: true,
+      matches: [{ requestIndex: 1, item: { mediaRef: canonicalMediaRef(row.mediaRef) } }],
+    });
+    expect(getDetailsByRef).not.toHaveBeenCalled();
+  });
+
   it('resolves a stored alias to the canonical catalog item', async () => {
     const canonical = createRow('anilist:154587', 'anime');
     const getDetailsByRef = jest.fn();

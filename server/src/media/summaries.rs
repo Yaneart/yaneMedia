@@ -93,14 +93,7 @@ async fn cached(
 }
 
 impl App {
-    async fn published(&self, refs: &[String]) -> Result<Vec<Option<Value>>, Problem> {
-        let identities =
-            try_join_all(refs.iter().map(|s| registry::resolve(&self.pool, s))).await?;
-        let aliases: Vec<_> = identities
-            .into_iter()
-            .zip(refs)
-            .map(|(i, s)| i.map_or_else(|| vec![s.clone()], |v| v.aliases))
-            .collect();
+    async fn published(&self, aliases: &[Vec<String>]) -> Result<Vec<Option<Value>>, Problem> {
         let keys: Vec<_> = aliases
             .iter()
             .flatten()
@@ -124,42 +117,61 @@ impl App {
             .collect())
     }
 
-    async fn resolutions(&self, refs: &[String]) -> Result<Vec<Resolution>, Problem> {
-        let published = self.published(refs).await?;
-        stream::iter(
-            published
-                .into_iter()
-                .enumerate()
-                .map(|(i, card)| async move {
-                    if card.is_some() {
-                        Ok(Resolution {
-                            card,
-                            ..Default::default()
-                        })
-                    } else {
-                        cached(
-                            &self.summaries,
-                            &refs[i],
-                            self.details(&refs[i], DetailView::Summary),
-                        )
-                        .await
-                    }
-                }),
-        )
+    async fn resolutions(
+        &self,
+        refs: &[String],
+        allow_missing_works: bool,
+    ) -> Result<Vec<Resolution>, Problem> {
+        let identities =
+            try_join_all(refs.iter().map(|s| registry::resolve(&self.pool, s))).await?;
+        // A missing work key has no external ID to look up. Keep its slot in the batch.
+        let aliases: Vec<_> = identities
+            .into_iter()
+            .zip(refs)
+            .map(|(identity, key)| match identity {
+                Some(work) => work.aliases,
+                None if allow_missing_works
+                    && key
+                        .get(..5)
+                        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("work_")) =>
+                {
+                    vec![]
+                }
+                None => vec![key.clone()],
+            })
+            .collect();
+        let published = self.published(&aliases).await?;
+        stream::iter(published.into_iter().zip(aliases).enumerate().map(
+            |(i, (card, keys))| async move {
+                if card.is_some() || (allow_missing_works && keys.is_empty()) {
+                    Ok(Resolution {
+                        card,
+                        ..Default::default()
+                    })
+                } else {
+                    cached(
+                        &self.summaries,
+                        &refs[i],
+                        self.details(&refs[i], DetailView::Summary),
+                    )
+                    .await
+                }
+            },
+        ))
         .buffered(3)
         .try_collect()
         .await
     }
 
     pub(super) async fn require_cards(&self, refs: &[String]) -> Result<(), Problem> {
-        check_cards(&self.resolutions(refs).await?)
+        check_cards(&self.resolutions(refs, false).await?)
     }
 
     pub(super) async fn cards(&self, refs: &[String]) -> Result<Vec<Option<Value>>, Problem> {
         if refs.is_empty() {
             return Ok(vec![]);
         }
-        let results = self.resolutions(refs).await?;
+        let results = self.resolutions(refs, true).await?;
         if results.iter().all(|r| r.card.is_none()) && results.iter().any(|r| r.unavailable) {
             return Err(Problem::Unavailable(
                 "Media catalog is temporarily unavailable",
@@ -169,7 +181,7 @@ impl App {
     }
 
     pub(super) async fn resolve(&self, refs: &[String]) -> Result<Value, Problem> {
-        let results = self.resolutions(refs).await?;
+        let results = self.resolutions(refs, true).await?;
         let mut items = IndexMap::new();
         let mut matches = vec![];
         let mut degraded = false;

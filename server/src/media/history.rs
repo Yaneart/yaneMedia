@@ -59,12 +59,7 @@ async fn history(
         }
         let mut resolved = registry::resolve_refs(pool, &[key]).await?;
         if opening && resolved.is_empty() {
-            let result = app.resolve(&[key.to_owned()]).await;
-            match result {
-                Err(Problem::Unavailable(_)) => return Err(PROVIDERS),
-                Err(e) => return Err(e),
-                Ok(_) => (),
-            }
+            app.require_cards(&[key.to_owned()]).await?;
             resolved = registry::resolve_refs(pool, &[key]).await?;
             if resolved.is_empty() {
                 return Err(Problem::Missing);

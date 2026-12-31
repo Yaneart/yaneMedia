@@ -120,6 +120,12 @@ export function useFriendsLive(accountKey: string, title?: string, target?: stri
       void client.invalidateQueries({ queryKey: ['account', accountKey, 'rooms'] });
     };
     const sync = () => {
+      // React Query reuses an in-flight first read even after invalidation.
+      void client.cancelQueries({
+        queryKey,
+        fetchStatus: 'fetching',
+        predicate: (q) => q.state.status === 'pending',
+      });
       void client.invalidateQueries({ queryKey });
     };
     function reportVisibility() {
