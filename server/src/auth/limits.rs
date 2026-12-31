@@ -9,8 +9,14 @@ use std::{
 const MINUTE: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
+struct Window {
+    hits: Vec<Instant>,
+    blocked_since: Option<Instant>,
+}
+
+#[derive(Default)]
 struct Windows {
-    hits: HashMap<(String, &'static str, Duration), Vec<Instant>>,
+    entries: HashMap<(String, &'static str, Duration), Window>,
     swept: Option<Instant>,
 }
 
@@ -65,6 +71,27 @@ impl Limits {
         limit: usize,
         seconds: u64,
     ) -> Result<HeaderMap, u64> {
+        self.apply(owner, path, limit, seconds, false)
+    }
+
+    pub fn check_with_block(
+        &self,
+        peer: IpAddr,
+        h: &HeaderMap,
+        path: &'static str,
+        limit: usize,
+    ) -> Result<HeaderMap, u64> {
+        self.apply(self.client(peer, h).to_string(), path, limit, 60, true)
+    }
+
+    fn apply(
+        &self,
+        owner: String,
+        path: &'static str,
+        limit: usize,
+        seconds: u64,
+        block_on_excess: bool,
+    ) -> Result<HeaderMap, u64> {
         let ttl = Duration::from_secs(seconds);
         let key = (owner, path, ttl);
         let mut windows = self.windows.lock().unwrap();
@@ -73,15 +100,30 @@ impl Limits {
             .swept
             .is_none_or(|last| now.duration_since(last) >= MINUTE)
         {
-            windows.hits.retain(|(_, _, ttl), hits| {
-                hits.last()
-                    .is_some_and(|last| now.duration_since(*last) < *ttl)
+            windows.entries.retain(|(_, _, ttl), window| {
+                window
+                    .blocked_since
+                    .or_else(|| window.hits.last().copied())
+                    .is_some_and(|last| now.duration_since(last) < *ttl)
             });
             windows.swept = Some(now);
         }
-        let hits = windows.hits.entry(key).or_default();
+        let window = windows.entries.entry(key).or_default();
+        if let Some(start) = window.blocked_since {
+            let elapsed = now.duration_since(start);
+            if elapsed < ttl {
+                return Err(seconds - elapsed.as_secs());
+            }
+            window.blocked_since = None;
+        }
+        let hits = &mut window.hits;
         hits.retain(|t| now.duration_since(*t) < ttl);
         if hits.len() >= limit {
+            if block_on_excess {
+                window.blocked_since = Some(now);
+                hits.clear();
+                return Err(seconds);
+            }
             return Err(seconds - now.duration_since(hits[0]).as_secs());
         }
         hits.push(now);
@@ -99,6 +141,33 @@ impl Limits {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_opted_in_routes_block_for_a_full_window_without_extending_on_retries() {
+        let limits = Limits::new();
+        let ip = "192.0.2.1".parse().unwrap();
+        let h = HeaderMap::new();
+        let event = || limits.check_with_block(ip, &h, "ad_event", 1);
+        let upload = || limits.check(ip, &h, "ad_video", 1);
+        event().unwrap();
+        upload().unwrap();
+        for window in limits.windows.lock().unwrap().entries.values_mut() {
+            window.hits[0] -= Duration::from_secs(50);
+        }
+        assert_eq!(event().unwrap_err(), 60);
+        assert!(upload().unwrap_err() <= 10);
+        let key = (ip.to_string(), "ad_event", MINUTE);
+        let age_block = |age| {
+            let mut windows = limits.windows.lock().unwrap();
+            windows.entries.get_mut(&key).unwrap().blocked_since = Some(Instant::now() - age);
+            windows.swept = None;
+        };
+        age_block(Duration::from_secs(30));
+        assert!(event().unwrap_err() <= 30);
+        assert!(event().unwrap_err() <= 30);
+        age_block(MINUTE);
+        assert_eq!(event().unwrap()["x-ratelimit-remaining"], "0");
+    }
+
     #[test]
     fn forwarded_ip_requires_local_authenticated_proxy_and_one_address() {
         let key = HeaderValue::from_static("test-key");

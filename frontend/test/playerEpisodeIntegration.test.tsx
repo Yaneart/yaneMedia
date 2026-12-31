@@ -420,7 +420,7 @@ test('preroll reports each clip event with its stable clip and impression identi
   expect(new Set(sent.map(({ impressionId }) => impressionId)).size).toBe(3);
 });
 
-test('midroll works independently, excludes ad time and starts a new interval in the next episode', async () => {
+test('midroll excludes ad time and restarts next episode even when reporting fails', async () => {
   const adBreak = {
     videoUrls: ['https://fixture.test/ad.mp4'],
     clickUrls: ['https://advertiser.test/campaign'],
@@ -433,7 +433,10 @@ test('midroll works independently, excludes ad time and starts a new interval in
     midrollEnabled: true,
     midrollIntervalMinutes: 1,
   };
-  const events = mock((_body: RecordedAdEvent) => new Response(null, { status: 204 }));
+  const events = mock((body: RecordedAdEvent) => {
+    if (body.event === 'start') throw new TypeError('offline');
+    return new Response(null, { status: 429, headers: { 'Retry-After': '60' } });
+  });
   globalThis.fetch = mock(async (url: string, init?: RequestInit) => {
     if (url.endsWith('/playback/ads/events')) return events(JSON.parse(String(init?.body)));
     return url.endsWith('/playback/ads')

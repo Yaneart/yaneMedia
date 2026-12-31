@@ -26,6 +26,7 @@ module.exports = async ({
   adsRoot,
   videos,
   adSettings,
+  adStatistics,
   owner,
 }) => {
   const trace = [];
@@ -201,6 +202,21 @@ module.exports = async ({
   const query = (options) => () => options.queryFn({ signal });
   const admin = query(web.adminPlaybackAdsQueryOptions('admin'));
   const active = (actor) => call(actor, 200, query(web.playbackAdsQueryOptions(actor, 'launch')));
+  if (adStatistics)
+    return require('./ad-statistics.cjs')({
+      call,
+      query,
+      digest,
+      web,
+      rows,
+      trace,
+      base,
+      owner,
+      http,
+      origin,
+      cookies,
+      state,
+    });
   if (adSettings)
     return require('./ad-settings.cjs')({
       call,

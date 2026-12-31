@@ -127,14 +127,7 @@ async fn validate(mut body: Value) -> Result<Settings, Problem> {
         "skipAfterSeconds",
         "midrollIntervalMinutes",
     ];
-    if !body
-        .as_object()
-        .is_some_and(|o| !o.is_empty() && o.keys().all(|k| fields.contains(&k.as_str())))
-    {
-        return Err(Problem::Bad(
-            "Укажите только разрешённые поля для изменения",
-        ));
-    }
+    strict_fields(&body, &fields)?;
     for (key, min, max) in [
         ("skipAfterSeconds", 0, 3600),
         ("midrollIntervalMinutes", 1, 1440),

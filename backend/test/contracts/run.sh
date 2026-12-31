@@ -31,7 +31,7 @@ browser=false
 if [[ $scenario == --community || $scenario == --playback ]]; then set -- --access; fi
 if [[ $scenario == --library-web || $scenario == --library-switch ]]; then browser=true; fi
 if [[ $scenario == --community-switch || $scenario == --notifications || $scenario == --bot || $scenario == --accounts || $scenario == --moderation || $scenario == --comments || $scenario == --reviews || $scenario == --friends || $scenario == --avatars || $scenario == --profiles || $scenario == --library || $browser == true ]]; then set -- --sessions; fi
-if [[ $scenario == --auth-switch || $scenario == --ad-videos || $scenario == --ad-settings ]]; then set -- --sessions; fi
+if [[ $scenario == --auth-switch || $scenario == --ad-videos || $scenario == --ad-settings || $scenario == --ad-statistics ]]; then set -- --sessions; fi
 if [[ $scenario == --community-switch || $scenario == --auth-switch || $scenario == --library-switch || $scenario == --media-switch ]]; then pg_args=(-c shared_preload_libraries=pg_stat_statements); fi
 if [[ ${1:-} == --registration ]]; then auth+=(--add-host oauth.telegram.org:127.0.0.1); fi
 db=$(docker run --rm -d --network none --tmpfs /var/lib/postgresql \
@@ -111,7 +111,7 @@ export * from "$PWD/../frontend/src/features/release-notifications/api";
 export * from "$PWD/../frontend/src/entities/media-comment/api/mediaCommentApi";
 EOF
     fi
-    if [[ $scenario == --playback || $scenario == --ad-videos || $scenario == --ad-settings ]]; then
+    if [[ $scenario == --playback || $scenario == --ad-videos || $scenario == --ad-settings || $scenario == --ad-statistics ]]; then
       cat >>"$client/client.ts" <<EOF
 export * from "$PWD/../frontend/src/entities/playback-ads";
 export * from "$PWD/../frontend/src/entities/torrent-session/api/torrentDiscovery";

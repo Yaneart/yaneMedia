@@ -18,6 +18,7 @@ use std::{
 
 mod read;
 mod settings;
+mod statistics;
 
 const MAX: usize = 50 * 1024 * 1024;
 
@@ -30,6 +31,15 @@ pub(super) fn router(origin: HeaderValue) -> Router<Arc<App>> {
         .route(
             "/api/v1/admin/playback-ads",
             get(settings::read).put(settings::save),
+        )
+        .route("/api/v1/playback/ads/events", post(statistics::record))
+        .route(
+            "/api/v1/admin/playback-ads/statistics",
+            get(statistics::read),
+        )
+        .route(
+            "/api/v1/admin/playback-ads/statistics/{clip}/{placement}",
+            axum::routing::delete(statistics::reset),
         )
         .layer(Extension(Arc::new(Limits::new())))
         .layer(Extension(origin))
@@ -55,17 +65,7 @@ async fn upload(
     auth::csrf(req.method(), req.headers(), &origin)?;
     let headers = match limits.check(peer.ip(), req.headers(), "ad_video", 12) {
         Ok(h) => h,
-        Err(seconds) => {
-            return Ok((
-                [(RETRY_AFTER, seconds.to_string())],
-                error(
-                    S::TOO_MANY_REQUESTS,
-                    "RATE_LIMITED",
-                    "ThrottlerException: Too Many Requests",
-                ),
-            )
-                .into_response());
-        }
+        Err(seconds) => return Ok(rate_limited(seconds)),
     };
     let result = match parse(req).await {
         Ok((name, bytes)) => tokio::task::spawn_blocking(move || save(&name, &bytes))
@@ -209,4 +209,28 @@ fn digest(bytes: &[u8]) -> String {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
+}
+
+fn rate_limited(seconds: u64) -> Response {
+    (
+        [(RETRY_AFTER, seconds.to_string())],
+        error(
+            S::TOO_MANY_REQUESTS,
+            "RATE_LIMITED",
+            "ThrottlerException: Too Many Requests",
+        ),
+    )
+        .into_response()
+}
+
+fn strict_fields(body: &Value, fields: &[&str]) -> Result<(), Problem> {
+    if !body
+        .as_object()
+        .is_some_and(|o| !o.is_empty() && o.keys().all(|k| fields.contains(&k.as_str())))
+    {
+        return Err(Problem::Bad(
+            "Укажите только разрешённые поля для изменения",
+        ));
+    }
+    Ok(())
 }
