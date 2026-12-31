@@ -22,6 +22,7 @@ pub(in crate::media) struct Hub {
     #[cfg(feature = "contract-notifications")]
     pub(in crate::media) channels: Arc<notifications::Channels>,
     pub(in crate::media) pool: PgPool,
+    pub(super) rooms: Arc<Mutex<rooms::Rooms>>,
     users: Arc<Mutex<HashMap<String, IndexMap<Uuid, Peer>>>>,
 }
 
@@ -52,8 +53,10 @@ impl Hub {
             #[cfg(feature = "contract-notifications")]
             channels: Arc::new(notifications::Channels::load(bot)),
             pool,
+            rooms: Default::default(),
             users: Default::default(),
         };
+        rooms::start(&hub);
         if std::env::var_os("TEST_MANUAL_HEARTBEAT").is_none() {
             let timer = hub.clone();
             tokio::spawn(async move {
@@ -116,7 +119,6 @@ impl Hub {
         });
     }
 
-    #[cfg(feature = "contract-notifications")]
     pub(in crate::media) fn notify(&self, user: &str, event: &'static str) {
         if let Some(tabs) = self.users.lock().unwrap().get(user) {
             for tab in tabs.values() {

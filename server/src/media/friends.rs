@@ -14,11 +14,29 @@ use regex::Regex;
 use std::sync::LazyLock;
 
 mod pair;
+mod rooms;
 mod socket;
 pub(super) use socket::Hub;
 
 pub(super) fn router(origin: HeaderValue) -> Router<Arc<App>> {
     Router::new()
+        .route(
+            "/api/v1/rooms",
+            get(handle).post(handle).layer(Extension("rooms")),
+        )
+        .route("/api/v1/rooms/{id}", get(handle).layer(Extension("state")))
+        .route(
+            "/api/v1/rooms/{id}/reconnect",
+            post(handle).layer(Extension("reconnect")),
+        )
+        .route(
+            "/api/v1/rooms/{id}/leave",
+            post(handle).layer(Extension("leave")),
+        )
+        .route(
+            "/api/v1/rooms/{id}/end",
+            post(handle).layer(Extension("end")),
+        )
         .route("/api/v1/friends/live", get(socket::upgrade))
         .route("/api/v1/friends", get(handle).layer(Extension("list")))
         .route(
@@ -52,7 +70,7 @@ pub(super) fn router(origin: HeaderValue) -> Router<Arc<App>> {
         .layer(Extension(origin))
 }
 
-// Contract fixture only. Nest owns rooms and forwards refresh signals.
+// Contract fixture only. Nest still handles friendship side effects and forwards refresh signals.
 async fn live(event: Value) -> Result<Value, Problem> {
     static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
     let bytes = CLIENT
@@ -99,6 +117,34 @@ async fn handle(
         .unwrap_or_else(IntoResponse::into_response))
 }
 
+async fn check_empty_command(req: Request) -> Result<(), Response> {
+    // Web sends an empty POST. Nest still parses any supplied JSON before a mutation.
+    let json = req
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/json"));
+    if json {
+        let Ok(bytes) = axum::body::to_bytes(req.into_body(), 102400).await else {
+            return Err(error(
+                S::PAYLOAD_TOO_LARGE,
+                "PAYLOAD_TOO_LARGE",
+                "Payload too large",
+            ));
+        };
+        if !bytes.is_empty()
+            && !matches!(
+                serde_json::from_slice::<Value>(&bytes),
+                Ok(Value::Array(_) | Value::Object(_))
+            )
+        {
+            return Err(Problem::Bad("Invalid request body").into_response());
+        }
+    }
+    Ok(())
+}
+
 async fn dispatch(
     hub: &Hub,
     pool: &PgPool,
@@ -107,6 +153,9 @@ async fn dispatch(
     params: Vec<String>,
     req: Request,
 ) -> Result<Response, Problem> {
+    if matches!(op, "rooms" | "state" | "reconnect" | "leave" | "end") {
+        return rooms::handle(hub, id, op, params.first().map(String::as_str), req).await;
+    }
     let peer = params
         .first()
         .map(|s| s.to_ascii_lowercase())
@@ -132,29 +181,8 @@ async fn dispatch(
         "inbox" => return inbox(pool, id).await,
         "change" => {
             let notice = param(&req, "notificationId")?;
-            // Web sends an empty POST. Nest still parses any supplied JSON before a mutation.
-            let json = req
-                .headers()
-                .get(CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.split(';').next())
-                .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/json"));
-            if json {
-                let Ok(bytes) = axum::body::to_bytes(req.into_body(), 102400).await else {
-                    return Ok(error(
-                        S::PAYLOAD_TOO_LARGE,
-                        "PAYLOAD_TOO_LARGE",
-                        "Payload too large",
-                    ));
-                };
-                if !bytes.is_empty()
-                    && !matches!(
-                        serde_json::from_slice::<Value>(&bytes),
-                        Ok(Value::Array(_) | Value::Object(_))
-                    )
-                {
-                    return Err(Problem::Bad("Invalid request body"));
-                }
+            if let Err(response) = check_empty_command(req).await {
+                return Ok(response);
             }
             return pair::change(hub, id, &peer, &params[1], notice).await;
         }

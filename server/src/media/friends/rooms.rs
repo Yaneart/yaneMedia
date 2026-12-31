@@ -1,0 +1,418 @@
+use super::*;
+use ::uuid::Uuid;
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use indexmap::IndexMap;
+use std::time::Duration;
+
+const OWNER_TIMEOUT: i64 = 180_000;
+type Members = IndexMap<String, Viewer>;
+pub(super) type Rooms = IndexMap<String, Room>;
+
+struct Viewer {
+    seen: i64,
+    status: &'static str,
+}
+
+pub(super) struct Room {
+    content: Value,
+    owner: String,
+    expires: i64,
+    members: Members,
+}
+
+fn now() -> i64 {
+    (catalog::http::now().unix_timestamp_nanos() / 1_000_000) as i64
+}
+
+impl Room {
+    fn notify(&self, hub: &Hub) {
+        for user in self.members.keys() {
+            hub.notify(user, "rooms");
+        }
+    }
+
+    fn snapshot(&self, at: i64) -> Value {
+        let mut value = self.content.clone();
+        value["ownerId"] = json!(self.owner);
+        value["expiresAt"] = json!(self.expires);
+        value["members"] = json!(self.members.keys().collect::<Vec<_>>());
+        value["serverTime"] = json!(at);
+        value
+    }
+
+    fn summary(&self, user: &str, profiles: Vec<Value>, at: i64) -> Value {
+        let mut value = self.content.clone();
+        if value["title"].is_null() {
+            value["title"] = value["mediaRef"].clone();
+        }
+        value["members"] = Value::Array(profiles);
+        value["owner"] = json!(user == self.owner);
+        if user == self.owner {
+            value["sent"] = json!([]);
+            value["outcomes"] = json!({});
+        }
+        value["generation"] = json!(0);
+        value["wait"] = json!(false);
+        value["waitingFor"] = json!([]);
+        value["statuses"] = self
+            .members
+            .iter()
+            .map(|(id, v)| (id.clone(), json!(v.status)))
+            .collect();
+        value["serverTime"] = json!(at);
+        value
+    }
+}
+
+fn cleanup(hub: &Hub, rooms: &mut Rooms, at: i64) {
+    rooms.retain(|_, room| {
+        if room.expires <= at {
+            room.notify(hub);
+            return false;
+        }
+        let mut changed = false;
+        for viewer in room.members.values_mut() {
+            if viewer.status != "offline" && at - viewer.seen >= 10_000 {
+                viewer.status = "offline";
+                changed = true;
+            }
+        }
+        if changed {
+            room.notify(hub);
+        }
+        true
+    });
+}
+
+pub(super) fn start(hub: &Hub) {
+    let hub = hub.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            cleanup(&hub, &mut hub.rooms.lock().unwrap(), now());
+        }
+    });
+}
+
+fn current<'a>(rooms: &'a Rooms, user: &str) -> Option<&'a Room> {
+    rooms.values().find(|room| room.members.contains_key(user))
+}
+
+async fn list(hub: &Hub, user: &str) -> Result<Response, Problem> {
+    // Never hold the room lock across SQL. Recheck membership before returning profiles.
+    let empty = || data(json!({"rooms":[],"invitations":[]}));
+    loop {
+        let ids = {
+            let mut rooms = hub.rooms.lock().unwrap();
+            cleanup(hub, &mut rooms, now());
+            let Some(room) = current(&rooms, user) else {
+                return Ok(empty());
+            };
+            room.members.keys().cloned().collect::<Vec<_>>()
+        };
+        let profiles = sqlx::query_scalar::<_, String>(
+            "select json_build_object(
+            'userId',id,'displayName',display_name,'handle',handle,
+            'avatarUrl','/api/v1/profile-assets/avatar_'||avatar_asset_id||'.webp')::text
+            from users where id=any($1::text[]::uuid[])",
+        )
+        .bind(&ids)
+        .fetch_all(&hub.pool)
+        .await?;
+        let profiles = profiles
+            .iter()
+            .map(|row| serde_json::from_str(row))
+            .collect::<Result<Vec<Value>, _>>()
+            .map_err(|_| Problem::Internal)?;
+        let rooms = hub.rooms.lock().unwrap();
+        let at = now();
+        let Some(room) = current(&rooms, user).filter(|r| r.expires > at) else {
+            return Ok(empty());
+        };
+        if room.members.keys().eq(ids.iter()) {
+            return Ok(data(
+                json!({"rooms":[room.summary(user,profiles,at)],"invitations":[]}),
+            ));
+        }
+    }
+}
+
+fn validate(mut body: Value) -> Result<Value, Problem> {
+    static BINDING: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+        r"(?-u)^(?:torrent:[a-f0-9]{40}:[1-9]\d{0,8}:[1-9]\d{0,11}|ani:[1-9]\d{0,9}:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$"
+    ).unwrap()
+    });
+    if !matches!(body["control"].as_str(), Some("all" | "owner"))
+        || !body["mediaRef"].as_str().is_some_and(http::valid_ref)
+        || body.get("title").is_some_and(|v| {
+            !v.as_str()
+                .is_some_and(|s| (1..=300).contains(&auth::dto_length(s)))
+        })
+        || body
+            .get("binding")
+            .is_some_and(|v| !v.as_str().is_some_and(|s| BINDING.is_match(s)))
+        || body.get("replaceRoomId").is_some_and(|v| {
+            !v.as_str()
+                .is_some_and(|s| uuid(s) && s.as_bytes()[14] == b'4')
+        })
+    {
+        return Err(http::INVALID);
+    }
+    let episode = body.get_mut("episode").ok_or(http::INVALID)?;
+    if !episode.is_null() {
+        let fields = episode.as_object_mut().ok_or(http::INVALID)?;
+        fields.retain(|k, _| {
+            matches!(
+                k.as_str(),
+                "episodeNumber" | "seasonNumber" | "absoluteEpisodeNumber"
+            )
+        });
+        if episode["episodeNumber"].is_null()
+            || episode
+                .as_object()
+                .unwrap()
+                .values()
+                .any(|n| !n.is_null() && !n.as_f64().is_some_and(|x| x >= 0. && x.fract() == 0.))
+        {
+            return Err(http::INVALID);
+        }
+    }
+    body.as_object_mut().unwrap().retain(|k, _| {
+        matches!(
+            k.as_str(),
+            "control" | "mediaRef" | "title" | "binding" | "episode" | "replaceRoomId"
+        )
+    });
+    Ok(body)
+}
+
+fn leave(hub: &Hub, rooms: &mut Rooms, id: &str, user: &str) {
+    let room = &mut rooms[id];
+    room.notify(hub);
+    if user == room.owner {
+        rooms.shift_remove(id);
+    } else {
+        room.members.shift_remove(user);
+    }
+}
+
+fn create(hub: &Hub, user: &str, mut content: Value) -> Result<Response, Problem> {
+    let mut rooms = hub.rooms.lock().unwrap();
+    let at = now();
+    let replace = content.as_object_mut().unwrap().remove("replaceRoomId");
+    if let Some((id, _)) = rooms
+        .iter()
+        .find(|(_, r)| r.expires > at && r.members.contains_key(user))
+    {
+        if replace.as_ref().and_then(Value::as_str) != Some(id) {
+            return Err(Problem::Conflict("Вы уже в другой комнате"));
+        }
+        let id = id.clone();
+        leave(hub, &mut rooms, &id, user);
+    }
+    let code = loop {
+        let code = URL_SAFE_NO_PAD.encode(&Uuid::new_v4().as_bytes()[..6]);
+        if rooms.values().all(|r| r.content["code"] != code) {
+            break code;
+        }
+    };
+    let id = Uuid::new_v4().to_string();
+    content["id"] = json!(id);
+    content["code"] = json!(code);
+    content["playback"] = json!({"version":0,"playing":false,"positionSeconds":0,"updatedAt":at});
+    let room = Room {
+        content,
+        owner: user.to_owned(),
+        expires: at + OWNER_TIMEOUT,
+        members: IndexMap::from([(
+            user.to_owned(),
+            Viewer {
+                seen: at,
+                status: "selecting",
+            },
+        )]),
+    };
+    room.notify(hub);
+    let snapshot = room.snapshot(at);
+    rooms.insert(id, room);
+    Ok(response(S::CREATED, json!({"data":snapshot})))
+}
+
+fn command(hub: &Hub, user: &str, op: &str, id: &str) -> Result<Response, Problem> {
+    let mut rooms = hub.rooms.lock().unwrap();
+    let at = now();
+    let room = rooms.get_mut(id).ok_or(Problem::Missing)?;
+    if room.expires <= at {
+        room.notify(hub);
+        rooms.shift_remove(id);
+        return Err(Problem::Missing);
+    }
+    if !room.members.contains_key(user) {
+        return Err(Problem::Missing);
+    }
+    if op == "end" && user != room.owner {
+        return Ok(error(S::FORBIDDEN, "ACTION_FORBIDDEN", "Forbidden"));
+    }
+    if matches!(op, "leave" | "end") {
+        leave(hub, &mut rooms, id, user);
+        return Ok(S::NO_CONTENT.into_response());
+    }
+    if op == "reconnect" && user == room.owner {
+        room.expires = at + OWNER_TIMEOUT;
+    }
+    Ok(data(room.snapshot(at)))
+}
+
+pub(super) async fn handle(
+    hub: &Hub,
+    user: &str,
+    op: &str,
+    id: Option<&str>,
+    req: Request,
+) -> Result<Response, Problem> {
+    if op == "rooms" {
+        if req.method() != Method::POST {
+            return list(hub, user).await;
+        }
+        return match auth::json_body(req).await {
+            Ok((_, body)) => create(hub, user, validate(body)?),
+            Err(r) => Ok(r),
+        };
+    }
+    if req.method() == Method::POST
+        && let Err(r) = check_empty_command(req).await
+    {
+        return Ok(r);
+    }
+    command(hub, user, op, id.ok_or(Problem::Missing)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hub() -> Hub {
+        Hub::start(
+            sqlx::postgres::PgPoolOptions::new()
+                .connect_lazy("postgres://localhost/test")
+                .unwrap(),
+            #[cfg(feature = "contract-notifications")]
+            None,
+        )
+    }
+
+    fn movie() -> Value {
+        json!({"mediaRef":"tmdb:1","episode":null,"control":"all"})
+    }
+
+    #[tokio::test]
+    async fn viewer_cannot_extend_or_end_and_can_leave() {
+        let hub = hub();
+        assert_eq!(
+            create(&hub, "owner", movie())
+                .unwrap_or_else(IntoResponse::into_response)
+                .status(),
+            S::CREATED
+        );
+        let id = {
+            let mut rooms = hub.rooms.lock().unwrap();
+            let (id, room) = rooms.first_mut().unwrap();
+            room.members.insert(
+                "guest".into(),
+                Viewer {
+                    seen: now(),
+                    status: "selecting",
+                },
+            );
+            room.expires = now() + 5000;
+            let list = room.summary("guest", vec![], now());
+            assert_eq!(list["owner"], false);
+            assert!(list.get("sent").is_none() && list.get("outcomes").is_none());
+            id.clone()
+        };
+        let expires = hub.rooms.lock().unwrap()[&id].expires;
+        assert_eq!(
+            command(&hub, "guest", "reconnect", &id)
+                .unwrap_or_else(IntoResponse::into_response)
+                .status(),
+            S::OK
+        );
+        assert_eq!(hub.rooms.lock().unwrap()[&id].expires, expires);
+        assert_eq!(
+            command(&hub, "guest", "end", &id)
+                .unwrap_or_else(IntoResponse::into_response)
+                .status(),
+            S::FORBIDDEN
+        );
+        assert_eq!(
+            command(&hub, "guest", "leave", &id)
+                .unwrap_or_else(IntoResponse::into_response)
+                .status(),
+            S::NO_CONTENT
+        );
+        assert!(matches!(
+            command(&hub, "guest", "state", &id),
+            Err(Problem::Missing)
+        ));
+        assert_eq!(
+            hub.rooms.lock().unwrap()[&id].snapshot(now())["members"],
+            json!(["owner"])
+        );
+    }
+
+    #[tokio::test]
+    async fn reads_remove_expired_rooms_before_timer() {
+        let hub = hub();
+        for op in ["list", "state"] {
+            assert!(create(&hub, "owner", movie()).is_ok());
+            let id = {
+                let mut rooms = hub.rooms.lock().unwrap();
+                let (id, room) = rooms.first_mut().unwrap();
+                room.expires = now();
+                id.clone()
+            };
+            if op == "list" {
+                assert!(list(&hub, "owner").await.is_ok());
+            } else {
+                assert!(matches!(
+                    command(&hub, "owner", op, &id),
+                    Err(Problem::Missing)
+                ));
+            }
+            assert!(hub.rooms.lock().unwrap().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn head_only_lists_rooms() {
+        let hub = hub();
+        let req = Request::builder()
+            .method(Method::HEAD)
+            .header(CONTENT_TYPE, "application/json")
+            .body(axum::body::Body::from(movie().to_string()))
+            .unwrap();
+        let result = handle(&hub, "owner", "rooms", None, req)
+            .await
+            .unwrap_or_else(IntoResponse::into_response);
+        assert_eq!(result.status(), S::OK);
+        assert!(hub.rooms.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn concurrent_tabs_create_only_once() {
+        let hub = hub();
+        let result = std::thread::scope(|scope| {
+            let first = scope.spawn(|| create(&hub, "owner", movie()));
+            let second = create(&hub, "owner", movie());
+            [first.join().unwrap(), second]
+        });
+        assert_eq!(result.iter().filter(|r| r.is_ok()).count(), 1);
+        assert!(
+            result
+                .iter()
+                .any(|r| matches!(r, Err(Problem::Conflict(_))))
+        );
+        assert_eq!(hub.rooms.lock().unwrap().len(), 1);
+    }
+}

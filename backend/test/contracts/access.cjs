@@ -31,7 +31,8 @@ const profiles = process.argv[2] === '--profiles';
 const notifications =
   (social || process.argv[2] === '--notifications') && require('./notifications.cjs');
 const rooms = process.argv[2] === '--rooms';
-const friends = Boolean(notifications) || process.argv[2] === '--friends';
+const life = process.argv[2] === '--room-life' && require('./room-life.cjs');
+const friends = life || Boolean(notifications) || process.argv[2] === '--friends';
 const accounts = process.argv[2] === '--accounts';
 const moderation = accounts || process.argv[2] === '--moderation';
 const comments = process.argv[2] === '--comments';
@@ -103,6 +104,7 @@ async function run(mode, copy, missing = false, production = true) {
     });
   const key = require('node:crypto').randomBytes(32).toString('hex');
   if (notifications && production) Object.assign(settings, notifications.settings);
+  if (life) life.setup(settings);
   if (rooms) {
     writeFileSync('/fixture/clock', String(Date.now()));
     writeFileSync('/fixture/turn', 'static-auth-secret=' + 'ab'.repeat(32));
@@ -216,7 +218,9 @@ async function run(mode, copy, missing = false, production = true) {
                     : reviews
                       ? 'reviews'
                       : friends
-                        ? 'friends'
+                        ? life
+                          ? 'life'
+                          : 'friends'
                         : avatars
                           ? 'avatars'
                           : profiles
@@ -572,6 +576,11 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
     }
     if (reviewBefore) assert.deepEqual(await reviewState(), reviewBefore);
     if (before) {
+      if (options.expiredUser) {
+        const sessions = before[0].sessions;
+        before[0].sessions = sessions.filter((s) => s.user_id !== options.expiredUser);
+        assert.equal(before[0].sessions.length, sessions.length - 1);
+      }
       assert.deepEqual(await raw(), before);
       assert.equal(messages.filter((x) => x.to || x.hash).length, count);
     }
@@ -579,6 +588,8 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
     if (!options.difference) trace.push(record);
     return result;
   }
+  if (life)
+    return life.run({ db, call, devices, session, trace, base: pilot ? proxy : base, origin });
   if (rooms) return require('./rooms.cjs')({ db, call, devices, session, trace, base, origin });
   if (moderation)
     return (accounts ? require('./accounts.cjs') : require('./moderation.cjs'))({
@@ -757,7 +768,9 @@ async function main() {
             : friends
               ? notifications
                 ? 'notification checks per copy'
-                : 'friend checks per copy'
+                : life
+                  ? 'room lifecycle checks per copy'
+                  : 'friend checks per copy'
               : avatars
                 ? 'avatar checks per copy'
                 : profiles

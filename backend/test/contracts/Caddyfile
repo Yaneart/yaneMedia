@@ -98,6 +98,17 @@
 	import friends
 }
 
+(life) {
+	@life path_regexp life ^/api/v1/rooms(/[^/]+(/(reconnect|leave|end))?)?/?$
+	handle @life {
+		uri strip_suffix /
+		reverse_proxy 127.0.0.1:3200 {
+			header_down X-Pilot-Owner axum
+		}
+	}
+	import friends
+}
+
 (friends) {
 	handle /api/v1/friends/live {
 		reverse_proxy 127.0.0.1:3200 {
