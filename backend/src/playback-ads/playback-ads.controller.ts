@@ -43,6 +43,7 @@ export class PlaybackAdsController {
 
   @Get('playback/ads/videos/:key/:name')
   async getVideo(@Param('key') key: string, @Res() response: Response): Promise<void> {
+    response.set('Cache-Control', 'no-store');
     const path = await this.videos.find(key);
     if (!path) throw new NotFoundException();
 
@@ -50,10 +51,10 @@ export class PlaybackAdsController {
       response.sendFile(
         path,
         {
-          maxAge: '1y',
-          immutable: true,
+          cacheControl: false,
           headers: {
             'Content-Type': 'video/mp4',
+            'Cache-Control': 'public, max-age=31536000, immutable',
             'X-Content-Type-Options': 'nosniff',
             'Content-Security-Policy': "default-src 'none'; sandbox",
           },
@@ -64,7 +65,18 @@ export class PlaybackAdsController {
             resolve();
           } else {
             const status = (error as { status?: number }).status ?? 500;
-            reject(new HttpException('Не удалось открыть видеоролик.', status));
+            response.set('Cache-Control', 'no-store').type('json');
+            response.removeHeader('Last-Modified');
+            response.removeHeader('Content-Length');
+            if (status !== 416) response.removeHeader('Content-Range');
+            const message = 'Не удалось открыть видеоролик.';
+            const code =
+              status === 416
+                ? 'RANGE_NOT_SATISFIABLE'
+                : status === 412
+                  ? 'PRECONDITION_FAILED'
+                  : undefined;
+            reject(new HttpException(code ? { code, message } : message, status));
           }
         },
       );

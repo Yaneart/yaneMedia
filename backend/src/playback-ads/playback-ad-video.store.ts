@@ -10,7 +10,7 @@ const storedVideo =
   /^\/playback\/ads\/videos\/([0-9a-f]{64})\/(?:[\w.!~*'()-]|%[0-9A-F]{2})+\.mp4$/;
 
 function isMp4(bytes: Buffer): boolean {
-  if (bytes.length < 24 || bytes.toString('ascii', 4, 8) !== 'ftyp') return false;
+  if (bytes.length < 24 || bytes.toString('latin1', 4, 8) !== 'ftyp') return false;
   const headerSize = bytes.readUInt32BE(0);
   if (headerSize < 16 || headerSize > bytes.length) return false;
 
@@ -24,7 +24,7 @@ function isMp4(bytes: Buffer): boolean {
     if (remaining < header) return false;
     const size = length === 1 ? Number(bytes.readBigUInt64BE(offset + 8)) : length || remaining;
     if (size < header || size > remaining) return false;
-    const type = bytes.toString('ascii', offset + 4, offset + 8);
+    const type = bytes.toString('latin1', offset + 4, offset + 8);
     if (size > header && type === 'moov') movie = true;
     if (size > header && type === 'mdat') media = true;
     offset += size;

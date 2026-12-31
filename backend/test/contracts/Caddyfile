@@ -188,6 +188,18 @@
 	}
 }
 
+(videos) {
+	@videos path_regexp videos (?i)^/api/v1/(admin/playback-ads/videos|playback/ads/videos/[^/]+/[^/]+)/?$
+	handle @videos {
+		uri strip_suffix /
+		reverse_proxy 127.0.0.1:3200 {
+			header_up X-YaneMedia-Proxy {$AUTH_PROXY_KEY}
+			header_down X-Pilot-Owner axum
+		}
+	}
+	import sessions
+}
+
 (sessions) {
 	@profile path_regexp profile (?i)^/api/v1/profile(/(settings|handle-availability|kids-pin(/verify)?))?/?$
 	handle @profile {

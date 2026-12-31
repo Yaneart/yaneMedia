@@ -16,7 +16,8 @@ const handover = process.argv[2] === '--library-switch';
 const social = process.argv[2] === '--community-switch';
 const switching = social || handover || process.argv[2] === '--auth-switch';
 const community = process.argv[2] === '--community';
-const playback = process.argv[2] === '--playback';
+const videos = process.argv[2] === '--ad-videos';
+const playback = videos || process.argv[2] === '--playback';
 const sessions = process.argv[2] === '--sessions';
 const registration = process.argv[2] === '--registration';
 const browser = handover || process.argv[2] === '--library-web';
@@ -126,7 +127,7 @@ async function run(mode, copy, missing = false, production = true) {
       },
     });
   const child = startNest();
-  const pilot = switching || ((library || sessions || registration) && copy === 2);
+  const pilot = switching || ((videos || library || sessions || registration) && copy === 2);
   const children = [child];
   let startOwner = startNest;
   const messages = [];
@@ -145,6 +146,7 @@ async function run(mode, copy, missing = false, production = true) {
             ...process.env,
             ...settings,
             AUTH_PROXY_KEY: key,
+            PLAYBACK_AD_VIDEOS_ROOT: adsRoot,
             NODE_ENV: registration && production ? 'production' : 'test',
             PORT: '3200',
             DATABASE_URL: url + name,
@@ -180,8 +182,9 @@ async function run(mode, copy, missing = false, production = true) {
         env: {
           ...process.env,
           AUTH_PROXY_KEY: key,
-          PILOT:
-            switching || !pilot
+          PILOT: videos
+            ? 'videos'
+            : switching || !pilot
               ? 'nest'
               : notifications
                 ? 'notifications'
@@ -226,7 +229,16 @@ async function run(mode, copy, missing = false, production = true) {
       );
     if (playback)
       return await connected(name, (db) =>
-        require('./playback.cjs')({ db, base, http, origin, session, adsRoot }),
+        require('./playback.cjs')({
+          db,
+          base,
+          http,
+          origin,
+          session,
+          adsRoot,
+          videos,
+          owner: pilot ? proxy : base,
+        }),
       );
     if (avatars)
       return await connected(name, (db) =>

@@ -1,4 +1,5 @@
 //! One immutable engine per server or catalog sync process.
+mod ad_videos;
 mod artwork;
 mod availability;
 #[cfg(feature = "contract-bot")]

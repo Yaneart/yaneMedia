@@ -17,7 +17,7 @@ const bytes = Buffer.from(
 );
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 
-module.exports = async ({ db, base, http, origin, session, adsRoot }) => {
+module.exports = async ({ db, base, http, origin, session, adsRoot, videos, owner }) => {
   const trace = [];
   const cookies = {};
   const signal = new AbortController().signal;
@@ -49,13 +49,31 @@ module.exports = async ({ db, base, http, origin, session, adsRoot }) => {
     files: fs
       .readdirSync(adsRoot)
       .sort()
-      .map((name) => [name, digest(fs.readFileSync(adsRoot + '/' + name))]),
+      .map((name) => [
+        name,
+        fs.statSync(adsRoot + '/' + name).isDirectory()
+          ? 'directory'
+          : digest(fs.readFileSync(adsRoot + '/' + name)),
+      ]),
     settings: await rows('select * from playback_ad_settings'),
     clips: await rows('select * from playback_ad_clips order by id'),
     impressions: await rows(
       'select clip_id,placement,started,outcome from playback_ad_impressions order by clip_id,placement',
     ),
   });
+  if (videos)
+    return require('./ad-videos.cjs')({
+      base,
+      owner,
+      http,
+      origin,
+      cookies,
+      bytes,
+      digest,
+      state,
+      adsRoot,
+      web,
+    });
   let impression;
   async function call(actor, status, action, noCsrf = false) {
     const before = status >= 400 ? await state() : null;

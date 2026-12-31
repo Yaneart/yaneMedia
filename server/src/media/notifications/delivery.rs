@@ -1,4 +1,5 @@
 use super::*;
+pub(super) use crate::media::http::component;
 use ::uuid::Uuid;
 
 // Test bridge for the room events still owned by Nest. No public event ingestion.
@@ -197,18 +198,4 @@ impl Hub {
         let (tg, web) = tokio::join!(telegram, browser);
         tg.and(web)
     }
-}
-
-pub(super) fn component(s: &str) -> String {
-    const COMPONENT: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
-        .remove(b'-')
-        .remove(b'_')
-        .remove(b'.')
-        .remove(b'~')
-        .remove(b'!')
-        .remove(b'(')
-        .remove(b')')
-        .remove(b'*')
-        .remove(b'\'');
-    percent_encoding::utf8_percent_encode(s, COMPONENT).to_string()
 }

@@ -91,6 +91,7 @@ pub(crate) fn router(
         )
         .route("/api/v1/media/summaries/resolve", post(resolve))
         .merge(profiles::router())
+        .merge(ad_videos::router(origin.clone()))
         .merge(moderation::router(origin.clone()))
         .merge(reviews::router(origin.clone()))
         .merge(ratings::router(origin.clone()))
@@ -283,4 +284,18 @@ pub(super) fn batch_refs(body: &Value) -> Result<Vec<String>, Problem> {
         return Err(INVALID);
     }
     Ok(refs)
+}
+
+pub(super) fn component(s: &str) -> String {
+    const COMPONENT: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'_')
+        .remove(b'.')
+        .remove(b'~')
+        .remove(b'!')
+        .remove(b'(')
+        .remove(b')')
+        .remove(b'*')
+        .remove(b'\'');
+    percent_encoding::utf8_percent_encode(s, COMPONENT).to_string()
 }

@@ -47,6 +47,7 @@ export async function bootstrap(applicationModule: Type) {
   app.use(
     [
       '/api/v1/auth',
+      '/api/v1/admin/playback-ads',
       '/api/v1/friends',
       '/api/v1/push-notifications',
       '/api/v1/release-notifications',
