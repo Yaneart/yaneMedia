@@ -91,6 +91,7 @@ pub(crate) fn router(
         )
         .route("/api/v1/media/summaries/resolve", post(resolve))
         .merge(profiles::router())
+        .merge(discovery::router(origin.clone()))
         .merge(ad_videos::router(origin.clone()))
         .merge(moderation::router(origin.clone()))
         .merge(reviews::router(origin.clone()))

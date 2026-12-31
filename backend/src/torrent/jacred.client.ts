@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { validateMagnet } from './torrent-input.validation';
-import { catalogSearchTitle, fetchCatalogJson } from './torrent-catalog-http';
+import { catalogSearchTitle, containsLocator, fetchCatalogJson } from './torrent-catalog-http';
 import { jacredTrackerName } from './torrent-tracker-sources';
 import type {
   DiscoveryRelease,
@@ -77,6 +77,7 @@ export class JacredClient implements TorrentDiscoveryPort {
         typeof x.title !== 'string' ||
         !x.title.trim() ||
         x.title.length > 1024 ||
+        containsLocator(x.title) ||
         !Number.isSafeInteger(x.size) ||
         (x.size as number) <= 0 ||
         (x.sid != null && (!Number.isSafeInteger(x.sid) || (x.sid as number) < 0)) ||

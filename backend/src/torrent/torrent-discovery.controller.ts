@@ -18,7 +18,7 @@ import {
   TorrentAdmissionInterceptor,
   TorrentLimit,
 } from './torrent-security';
-import { TorrentDiscoveryService } from './torrent-discovery.service';
+import { SearchRateLimit, TorrentDiscoveryService } from './torrent-discovery.service';
 import { TorrentDiscoveryOwnerGuard, type DiscoveryRequest } from './torrent-discovery-owner.guard';
 
 @Controller('torrent-discovery')
@@ -30,18 +30,31 @@ export class TorrentDiscoveryController {
   @TorrentLimit('discovery')
   @Get('candidates')
   @NoStore()
-  search(@Req() request: DiscoveryRequest, @Query() query: Record<string, unknown>) {
+  async search(@Req() request: DiscoveryRequest, @Query() query: Record<string, unknown>) {
     if (
       Object.keys(query).some((key) => !['mediaRef', 'season', 'episode'].includes(key)) ||
       typeof query.mediaRef !== 'string'
     )
       throw new HttpException({ code: 'VALIDATION_FAILED', message: 'VALIDATION_FAILED' }, 400);
-    return this.discovery.search(
-      request.discoveryOwner,
-      query.mediaRef,
-      parseNumber(query.season),
-      parseNumber(query.episode),
-    );
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    request.res?.once('close', abort);
+    if (request.res?.destroyed) abort();
+    try {
+      return await this.discovery.search(
+        request.discoveryOwner,
+        query.mediaRef,
+        parseNumber(query.season),
+        parseNumber(query.episode),
+        controller.signal,
+      );
+    } catch (cause) {
+      if (cause instanceof SearchRateLimit)
+        request.res?.setHeader('Retry-After', String(cause.seconds));
+      throw cause;
+    } finally {
+      request.res?.off('close', abort);
+    }
   }
 
   @TorrentLimit('resolve')

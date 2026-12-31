@@ -90,7 +90,7 @@ pub fn csrf(method: &Method, headers: &HeaderMap, origin: &HeaderValue) -> Resul
     }
 }
 
-fn cookie(headers: &HeaderMap, key: &str) -> Option<String> {
+pub(crate) fn cookie(headers: &HeaderMap, key: &str) -> Option<String> {
     let raw = headers
         .get_all(COOKIE)
         .iter()
@@ -129,7 +129,7 @@ pub(crate) fn push_key(headers: &HeaderMap) -> Option<String> {
     cookie(headers, "yanemedia_session").map(|token| digest(format!("push:{token}")))
 }
 
-fn digest(token: impl AsRef<[u8]>) -> String {
+pub(crate) fn digest(token: impl AsRef<[u8]>) -> String {
     Sha256::digest(token)
         .iter()
         .map(|b| format!("{b:02x}"))

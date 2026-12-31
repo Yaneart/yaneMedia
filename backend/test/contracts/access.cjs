@@ -6,11 +6,12 @@ const { setTimeout: wait } = require('node:timers/promises');
 const { prepare, connected, url } = require('./postgres.cjs');
 const { isToken } = require('../../src/auth/token');
 const { Agent } = require('undici');
-const origin = 'http://localhost:5173';
+const discovery = process.argv[2] === '--discovery' && require('./discovery.cjs');
+const origin = discovery ? 'https://127.0.0.1:18443' : 'http://localhost:5173';
 const base = 'http://127.0.0.1:3100/api/v1';
 const session = 'yanemedia_session';
 const flow = 'yanemedia_telegram';
-const http = global.fetch;
+const http = discovery ? discovery.http : global.fetch;
 const proxy = base.replace(':3100/', ':18180/');
 const handover = process.argv[2] === '--library-switch';
 const social = process.argv[2] === '--community-switch';
@@ -19,7 +20,7 @@ const community = process.argv[2] === '--community';
 const adStatistics = process.argv[2] === '--ad-statistics';
 const adSettings = adStatistics || process.argv[2] === '--ad-settings';
 const videos = adSettings || process.argv[2] === '--ad-videos';
-const playback = videos || process.argv[2] === '--playback';
+const playback = discovery || videos || process.argv[2] === '--playback';
 const sessions = process.argv[2] === '--sessions';
 const registration = process.argv[2] === '--registration';
 const browser = handover || process.argv[2] === '--library-web';
@@ -103,7 +104,8 @@ async function run(mode, copy, missing = false, production = true) {
   if (friends && copy === 2)
     Object.assign(settings, { TEST_AXUM_SOCKET: '1', TEST_MANUAL_HEARTBEAT: '1' });
   const adsRoot = playback ? '/fixture/ads-' + copy : '/fixture/ads';
-  if (playback) settings.TEST_PLAYBACK = '1';
+  if (discovery) Object.assign(settings, discovery.settings);
+  else if (playback) settings.TEST_PLAYBACK = '1';
   if (community) settings.TEST_COMMUNITY = '1';
   if (library) settings.CURSOR_SECRET = require('node:crypto').randomBytes(32).toString('hex');
   const name = (production ? mode : 'test') + '_' + copy;
@@ -129,7 +131,8 @@ async function run(mode, copy, missing = false, production = true) {
       },
     });
   const child = startNest();
-  const pilot = switching || ((videos || library || sessions || registration) && copy === 2);
+  const pilot =
+    switching || ((discovery || videos || library || sessions || registration) && copy === 2);
   const children = [child];
   let startOwner = startNest;
   const messages = [];
@@ -149,7 +152,7 @@ async function run(mode, copy, missing = false, production = true) {
             ...settings,
             AUTH_PROXY_KEY: key,
             PLAYBACK_AD_VIDEOS_ROOT: adsRoot,
-            NODE_ENV: registration && production ? 'production' : 'test',
+            NODE_ENV: discovery || (registration && production) ? 'production' : 'test',
             PORT: '3200',
             DATABASE_URL: url + name,
             FRONTEND_ORIGIN: origin,
@@ -178,7 +181,10 @@ async function run(mode, copy, missing = false, production = true) {
         );
       children.push(startOwner());
     }
-    if (pilot || registration) {
+    if (discovery) {
+      children.push(discovery.proxy(pilot, key));
+      await discovery.ready(origin);
+    } else if (pilot || registration) {
       const caddy = spawn('caddy', ['run', '--config', 'test/contracts/Caddyfile'], {
         stdio: 'ignore',
         env: {
@@ -241,7 +247,17 @@ async function run(mode, copy, missing = false, production = true) {
           videos,
           adSettings,
           adStatistics,
-          owner: pilot ? proxy : base,
+          discovery: discovery && {
+            pilot,
+            restart: async () => {
+              const index = Number(pilot);
+              children[index].kill('SIGKILL');
+              await once(children[index], 'exit');
+              children[index] = startOwner();
+              await discovery.ready(origin);
+            },
+          },
+          owner: discovery ? origin + '/api/v1' : pilot ? proxy : base,
         }),
       );
     if (avatars)

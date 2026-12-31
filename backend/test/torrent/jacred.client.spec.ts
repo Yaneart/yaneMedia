@@ -48,6 +48,7 @@ describe('JacRed discovery boundary', () => {
         { ...row, url: 'https://evil.example/details.php?id=12345' },
         { ...row, url: 'https://user:pass@kinozal.me/details.php?id=12345' },
         { ...row, url: 'https://kinozal.me/login.php?id=12345' },
+        { ...row, title: row.magnet },
         { ...row, magnet: row.magnet + '&xs=http://127.0.0.1/private' },
         { ...row, magnet: row.magnet + '&tr=http://localhost/announce' },
         { ...row, size: '1024' },
@@ -176,7 +177,7 @@ describe('JacRed discovery boundary', () => {
     const fetchSpy = jest
       .spyOn(global, 'fetch')
       .mockRejectedValueOnce(new Error('timeout'))
-      .mockImplementation(async () => response([row]));
+      .mockImplementation(() => Promise.resolve(response([row])));
     await expect(discovery.search(input, AbortSignal.timeout(1000))).resolves.toMatchObject({
       degraded: true,
       releases: [expect.objectContaining({ tracker: 'Kinozal' })],

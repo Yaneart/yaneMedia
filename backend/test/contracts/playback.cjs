@@ -27,6 +27,7 @@ module.exports = async ({
   videos,
   adSettings,
   adStatistics,
+  discovery,
   owner,
 }) => {
   const trace = [];
@@ -55,6 +56,11 @@ module.exports = async ({
     );
     cookies[role] = session + '=' + token;
   }
+  if (discovery)
+    await rows(
+      "insert into media_work_aliases(namespace,value,media_ref) values('tmdb','1',$1),('imdb','tt0000001',$1)",
+      [mediaRef],
+    );
   fs.mkdirSync(adsRoot);
   const state = async () => ({
     files: fs
@@ -109,6 +115,7 @@ module.exports = async ({
       }
       pending = http(owner + path, { ...init, headers }).then(async (res) => {
         const h = res.headers;
+        if (discovery) assert.equal(h.get('x-pilot-owner'), discovery.pilot ? 'axum' : 'nest');
         if (adSettings) {
           if (owner !== base) assert.equal(h.get('x-pilot-owner'), 'axum');
           assert.equal(h.get('cache-control'), 'no-store');
@@ -116,6 +123,8 @@ module.exports = async ({
         }
         assert.equal(res.status, status, path);
         entry.status = res.status;
+        if (discovery && status === 429)
+          assert(Number(h.get('retry-after')) > 0 && Number(h.get('retry-after')) <= 60);
         entry.cache = h.get('cache-control');
         entry.limit = h.get('x-ratelimit-limit');
         if (status < 400 && !path.startsWith('/playback/ads/videos/'))
@@ -138,6 +147,7 @@ module.exports = async ({
             'Max-Age=2592000',
             'Path=/api/v1/torrent-discovery',
             'HttpOnly',
+            ...(discovery ? ['Secure'] : []),
             'SameSite=Lax',
           ]);
         }
@@ -199,6 +209,19 @@ module.exports = async ({
       global.fetch = http;
     }
   }
+  if (discovery)
+    return require('./discovery.cjs').check({
+      call,
+      owner,
+      origin,
+      http,
+      trace,
+      mediaRef,
+      cookies,
+      web,
+      signal,
+      ...discovery,
+    });
   const query = (options) => () => options.queryFn({ signal });
   const admin = query(web.adminPlaybackAdsQueryOptions('admin'));
   const active = (actor) => call(actor, 200, query(web.playbackAdsQueryOptions(actor, 'launch')));

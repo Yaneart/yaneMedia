@@ -36,7 +36,9 @@ describe('Knaben API boundary', () => {
     });
     expect(result.releases[0].downloadUrl).not.toContain('Display');
     const [url, options] = fetchSpy.mock.calls[0];
-    expect(String(url)).toBe('https://api.knaben.org/v2/search?q=Oppenheimer&o=seeders&s=150&f=0');
+    expect((url as URL).href).toBe(
+      'https://api.knaben.org/v2/search?q=Oppenheimer&o=seeders&s=150&f=0',
+    );
     expect(options).toMatchObject({ redirect: 'manual', headers: { Accept: 'application/json' } });
     expect(JSON.stringify(result)).not.toContain('description');
   });
@@ -57,6 +59,7 @@ describe('Knaben API boundary', () => {
       response({
         hits: [
           { ...row, magnetUrl: 'http://127.0.0.1/private' },
+          { ...row, trackerId: 'other', tracker: row.hash },
           { ...row, magnetUrl: row.magnetUrl + '&xs=http://127.0.0.1/private' },
           { ...row, hash: 'b'.repeat(40) },
           { ...row, bytes: '1024' },

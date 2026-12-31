@@ -2,6 +2,9 @@ import type { DiscoverySearch } from './torrent-discovery.port';
 
 const MAX_BYTES = 2 * 1024 * 1024;
 
+// Provider labels are public in search results and probe output.
+export const containsLocator = (label: string) => /magnet:|urn:btih:|[a-f0-9]{40}/i.test(label);
+
 export function catalogSearchTitle(input: DiscoverySearch): string {
   const title = input.title ?? input.query;
   if (

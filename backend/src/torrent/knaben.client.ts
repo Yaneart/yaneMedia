@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { catalogSearchTitle, fetchCatalogJson } from './torrent-catalog-http';
+import { catalogSearchTitle, containsLocator, fetchCatalogJson } from './torrent-catalog-http';
 import { validateMagnet } from './torrent-input.validation';
 import { trackerName } from './torrent-tracker-sources';
 import type {
@@ -40,9 +40,11 @@ export class KnabenClient implements TorrentDiscoveryPort {
         typeof x.title !== 'string' ||
         !x.title.trim() ||
         x.title.length > 1024 ||
+        containsLocator(x.title) ||
         typeof x.tracker !== 'string' ||
         !x.tracker.trim() ||
         x.tracker.length > 80 ||
+        containsLocator(x.tracker) ||
         [...x.tracker].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127) ||
         typeof x.trackerId !== 'string' ||
         !/^[a-z0-9_-]{1,64}$/.test(x.trackerId) ||

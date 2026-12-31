@@ -3,6 +3,15 @@ const assert = require('node:assert/strict');
 const { existsSync } = require('node:fs');
 assert.equal(existsSync('.env'), false);
 assert.equal(process.env.NODE_ENV, 'test');
+if (process.env.TEST_DISCOVERY) {
+  process.env.NODE_ENV = 'production';
+  const original = global.fetch;
+  global.fetch = (input, init) => {
+    const u = new URL(input);
+    if (u.hostname === '127.0.0.1') return original(input, init);
+    return Promise.resolve(require('./external-fetch.cjs').answer(u));
+  };
+}
 const registry = process.argv[3] === '--registry';
 const catalog = process.argv[3] === '--catalog';
 const external = catalog && process.env.EXTERNAL_FIXTURE === '1';

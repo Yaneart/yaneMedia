@@ -185,4 +185,5 @@ async fn http(req: Request, next: Next, origin: HeaderValue) -> Response {
 }
 pub use assets::avatar_cleanup::cleanup_avatars;
 pub use assets::cleanup::cleanup_catalog;
+pub use media::probe_torrent_discovery;
 pub use media::sync::sync_catalog;

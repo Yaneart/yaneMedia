@@ -30,6 +30,12 @@ type Candidate = {
   expiresAt: number;
 };
 
+export class SearchRateLimit extends HttpException {
+  constructor(readonly seconds: number) {
+    super({ code: 'RATE_LIMITED', message: 'RATE_LIMITED' }, 429);
+  }
+}
+
 @Injectable()
 export class TorrentDiscoveryService {
   private readonly candidates = new Map<string, Candidate>();
@@ -41,7 +47,13 @@ export class TorrentDiscoveryService {
     private readonly media: MediaService,
   ) {}
 
-  async search(ownerId: string, mediaRef: string, season?: number, episode?: number) {
+  async search(
+    ownerId: string,
+    mediaRef: string,
+    season?: number,
+    episode?: number,
+    client?: AbortSignal,
+  ) {
     if (!/^work_[0-9a-f-]{36}$/.test(mediaRef)) throw error(400, 'MEDIA_REF_INVALID');
     if (!validNumber(season, 0, 99) || !validNumber(episode, 1, 999))
       throw error(400, 'VALIDATION_FAILED');
@@ -69,6 +81,7 @@ export class TorrentDiscoveryService {
     };
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 25_000);
+    const signal = client ? AbortSignal.any([controller.signal, client]) : controller.signal;
     const queries = [
       ...new Set(titles.map((title) => safeText(title).replace(/\s+/g, ' ').trim().slice(0, 120))),
     ].filter((title) => title.length >= 2);
@@ -76,7 +89,10 @@ export class TorrentDiscoveryService {
       const results: DiscoveryRelease[][] = [];
       let failed = 0;
       for (const title of queries) {
-        if (controller.signal.aborted) break;
+        if (signal.aborted) {
+          failed++;
+          break;
+        }
         try {
           const result = await this.discovery.search(
             {
@@ -86,7 +102,7 @@ export class TorrentDiscoveryService {
               limit: 2000,
               offset: 0,
             },
-            controller.signal,
+            signal,
           );
           results.push(result.releases);
           if (result.degraded) failed++;
@@ -94,6 +110,7 @@ export class TorrentDiscoveryService {
           failed++;
         }
       }
+      if (client?.aborted) throw error(408, 'REQUEST_TIMEOUT');
       if (!results.length && failed) throw error(503, 'TORRENT_DISCOVERY_UNAVAILABLE');
       const releases = dedupeReleases(results.flat()).filter((release) =>
         this.usable(release.downloadUrl),
@@ -150,7 +167,7 @@ export class TorrentDiscoveryService {
   private admit(ownerId: string) {
     const now = Date.now();
     const recent = (this.searches.get(ownerId) ?? []).filter((time) => time > now - 60_000);
-    if (recent.length >= 6) throw error(429, 'RATE_LIMITED');
+    if (recent.length >= 6) throw new SearchRateLimit(Math.ceil((recent[0] + 60000 - now) / 1000));
     recent.push(now);
     this.searches.set(ownerId, recent);
     if (this.searches.size > 1000)

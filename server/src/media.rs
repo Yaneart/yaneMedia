@@ -8,6 +8,8 @@ pub(crate) mod bot;
 mod comments;
 mod country;
 mod cursor;
+mod discovery;
+pub use discovery::probe as probe_torrent_discovery;
 mod dto;
 mod favorites;
 mod feeds;
@@ -50,6 +52,7 @@ use std::sync::Arc;
 use url::Url;
 
 pub(super) struct Service {
+    discovery: discovery::Discovery,
     engine: Engine,
     transport: Arc<Transport>,
 }
@@ -58,6 +61,7 @@ pub(super) fn load() -> Result<Service, &'static str> {
         configure(|name| std::env::var(name).unwrap_or_default().trim().into())?;
     let transport = Arc::new(transport);
     Ok(Service {
+        discovery: discovery::Discovery::load()?,
         engine: engine(config, transport.clone()),
         transport,
     })
