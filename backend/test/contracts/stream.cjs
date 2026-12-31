@@ -93,7 +93,6 @@ async function record(name) {
     );
     const raw = await wire;
     if (error?.name === 'AbortError') return { frames, error };
-    if (error && !error.status && !/invalid JSON/.test(error.message)) throw error;
     if (!raw) throw error ?? Error('empty body');
     assert.doesNotMatch(raw, /fixture-only-key/);
     if (!error?.status) {
@@ -102,7 +101,10 @@ async function record(name) {
         ids,
         Array.from({ length: frames.length + Number(!!error) }, (_, i) => i + 1),
       );
-      if (error) assert.match(raw, /event: error/);
+      if (error) {
+        assert.deepEqual(frames, []);
+        assert.equal(raw.trim(), `event: error\nid: 1\ndata: ${error.message}`);
+      }
     }
     if (!error) {
       assert.deepEqual(
@@ -126,11 +128,13 @@ async function record(name) {
   };
   phase('normal');
   assert.equal((await call('invalid', { seasonNumber: 1 })).error.status, 400);
-  assert.match((await call('invalid-ref', {}, 'unknown-work')).error.message, /invalid JSON/);
-  assert.match((await call('missing', {}, 'imdb:tt0000008')).error.message, /invalid JSON/);
-  assert.deepEqual(trace.at(-1), [200, 'event: error\nid: 1\ndata: Media not found']);
+  assert.equal(
+    (await call('invalid-ref', {}, 'unknown-work')).error.message,
+    'Invalid media reference',
+  );
+  assert.equal((await call('missing', {}, 'imdb:tt0000008')).error.message, 'Media not found');
   phase('down');
-  assert.match((await call('outage')).error.message, /invalid JSON/);
+  assert.equal((await call('outage')).error.message, 'Media providers are temporarily unavailable');
   phase('normal');
   lock();
   const first = await call('first', {}, 'north', (frame) => {
