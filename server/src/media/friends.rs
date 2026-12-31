@@ -37,6 +37,38 @@ pub(super) fn router(origin: HeaderValue) -> Router<Arc<App>> {
             "/api/v1/rooms/{id}/end",
             post(handle).layer(Extension("end")),
         )
+        .route(
+            "/api/v1/rooms/requests",
+            post(handle).layer(Extension("requests")),
+        )
+        .route(
+            "/api/v1/rooms/requests/{id}/approve",
+            post(handle).layer(Extension("approve")),
+        )
+        .route(
+            "/api/v1/rooms/requests/{id}/reject",
+            post(handle).layer(Extension("reject")),
+        )
+        .route(
+            "/api/v1/rooms/{id}/invite",
+            post(handle).layer(Extension("invite")),
+        )
+        .route(
+            "/api/v1/rooms/{id}/link",
+            post(handle).layer(Extension("link")),
+        )
+        .route(
+            "/api/v1/rooms/{id}/revoke",
+            post(handle).layer(Extension("revoke")),
+        )
+        .route(
+            "/api/v1/rooms/{id}/decline",
+            post(handle).layer(Extension("decline")),
+        )
+        .route(
+            "/api/v1/rooms/{id}/join",
+            post(handle).layer(Extension("join")),
+        )
         .route("/api/v1/friends/live", get(socket::upgrade))
         .route("/api/v1/friends", get(handle).layer(Extension("list")))
         .route(
@@ -153,7 +185,22 @@ async fn dispatch(
     params: Vec<String>,
     req: Request,
 ) -> Result<Response, Problem> {
-    if matches!(op, "rooms" | "state" | "reconnect" | "leave" | "end") {
+    if matches!(
+        op,
+        "requests"
+            | "approve"
+            | "reject"
+            | "invite"
+            | "link"
+            | "revoke"
+            | "decline"
+            | "join"
+            | "rooms"
+            | "state"
+            | "reconnect"
+            | "leave"
+            | "end"
+    ) {
         return rooms::handle(hub, id, op, params.first().map(String::as_str), req).await;
     }
     let peer = params

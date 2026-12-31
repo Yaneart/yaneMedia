@@ -22,7 +22,7 @@ pub(in crate::media) struct Hub {
     #[cfg(feature = "contract-notifications")]
     pub(in crate::media) channels: Arc<notifications::Channels>,
     pub(in crate::media) pool: PgPool,
-    pub(super) rooms: Arc<Mutex<rooms::Rooms>>,
+    pub(super) rooms: Arc<Mutex<rooms::State>>,
     users: Arc<Mutex<HashMap<String, IndexMap<Uuid, Peer>>>>,
 }
 
@@ -67,6 +67,17 @@ impl Hub {
             });
         }
         hub
+    }
+
+    pub(super) fn watching(&self, id: &str) -> Option<Value> {
+        self.users
+            .lock()
+            .unwrap()
+            .get(id)?
+            .values()
+            .rev()
+            .find(|p| !p.watching.is_null())
+            .map(|p| p.watching.clone())
     }
 
     pub(super) fn describe(&self, person: &mut Value, online: bool, watching: bool) {

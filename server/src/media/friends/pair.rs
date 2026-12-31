@@ -124,12 +124,28 @@ pub(super) async fn change(
             }
         }
     }
-    tx.commit().await?;
     let mut event = json!({"refresh":[id, peer]});
-    match action {
-        "request" | "accept" => event["notice"] = json!(action),
-        "remove" | "block" => event["revoke"] = json!(action),
-        _ => {}
+    if matches!(action, "remove" | "block") {
+        // A disconnected HTTP client must not cancel revocation after COMMIT was sent.
+        let (hub, id, peer, action) = (
+            hub.clone(),
+            id.to_owned(),
+            peer.to_owned(),
+            action.to_owned(),
+        );
+        tokio::spawn(async move {
+            tx.commit().await?;
+            rooms::revoke(&hub, &id, &peer, &action);
+            event["revoke"] = json!(action);
+            live(event).await
+        })
+        .await
+        .map_err(|_| Problem::Internal)??;
+        return Ok(S::NO_CONTENT.into_response());
+    }
+    tx.commit().await?;
+    if matches!(action, "request" | "accept") {
+        event["notice"] = json!(action);
     }
     let result = live(event).await;
     #[cfg(feature = "contract-notifications")]

@@ -11,6 +11,7 @@ function advance(ms) {
   writeFileSync('/fixture/time', String(start + ms));
   renameSync('/fixture/time', '/fixture/clock');
 }
+exports.advance = advance;
 exports.setup = (settings) => {
   advance(0);
   settings.TEST_ROOMS = '1';

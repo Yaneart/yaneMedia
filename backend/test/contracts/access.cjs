@@ -31,7 +31,10 @@ const profiles = process.argv[2] === '--profiles';
 const notifications =
   (social || process.argv[2] === '--notifications') && require('./notifications.cjs');
 const rooms = process.argv[2] === '--rooms';
-const life = process.argv[2] === '--room-life' && require('./room-life.cjs');
+const roomAccess = process.argv[2] === '--room-access';
+const life = roomAccess
+  ? require('./room-access.cjs')
+  : process.argv[2] === '--room-life' && require('./room-life.cjs');
 const friends = life || Boolean(notifications) || process.argv[2] === '--friends';
 const accounts = process.argv[2] === '--accounts';
 const moderation = accounts || process.argv[2] === '--moderation';
@@ -769,7 +772,9 @@ async function main() {
               ? notifications
                 ? 'notification checks per copy'
                 : life
-                  ? 'room lifecycle checks per copy'
+                  ? roomAccess
+                    ? 'room access checks per copy'
+                    : 'room lifecycle checks per copy'
                   : 'friend checks per copy'
               : avatars
                 ? 'avatar checks per copy'
