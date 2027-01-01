@@ -23,7 +23,7 @@ if [[ ${1:-} == --notifications || ${1:-} == --bot || ${1:-} == --rust-db || ${1
     probe=(-v "$test_bin:/probe:ro" -v "$PWD/../server/src/registry/history.sql:/history.sql:ro")
   fi
 fi
-if [[ ${1:-} == --rust-db ]]; then
+if [[ ${1:-} == --rust-db || ${1:-} == --migrations ]]; then
   auth=(-e POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256)
 fi
 scenario=${1:-}
@@ -82,8 +82,14 @@ if [[ ${1:-} == --readiness || ${1:-} == --registration || ${1:-} == --sessions 
   probe+=(-v "$bins/yanemedia-public:/public-server:ro")
 fi
 
-if [[ ${1:-} == --readiness || ${1:-} == --registration || ${1:-} == --sessions || ${1:-} == --access || ${1:-} == --media-switch || ${1:-} == --sync || ${1:-} == --stream || ${1:-} == --availability || ${1:-} == --pages || ${1:-} == --feeds || ${1:-} == --metadata || ${1:-} == --variants || ${1:-} == --catalog-http || ${1:-} == --registry || ${1:-} == --rust-registry || ${1:-} == --rust-catalog || ${1:-} == --catalog || ${1:-} == --external ]]; then
+if [[ ${1:-} == --readiness || ${1:-} == --registration || ${1:-} == --sessions || ${1:-} == --access || ${1:-} == --media-switch || ${1:-} == --sync || ${1:-} == --stream || ${1:-} == --availability || ${1:-} == --pages || ${1:-} == --feeds || ${1:-} == --metadata || ${1:-} == --variants || ${1:-} == --catalog-http || ${1:-} == --migrations || ${1:-} == --registry || ${1:-} == --rust-registry || ${1:-} == --rust-catalog || ${1:-} == --catalog || ${1:-} == --external ]]; then
   suite=registry
+  if [[ $scenario == --migrations ]]; then
+    suite=migrations
+    (cd .. && cargo build --locked -p yanemedia-server --bin db-migrate)
+    bin=$(cd .. && realpath "${CARGO_TARGET_DIR:-target}/debug/db-migrate")
+    probe+=(-v "$bin:/db-migrate:ro")
+  fi
   if [[ $1 == --registration || $1 == --sessions || $1 == --access ]]; then
     suite=access
     if [[ $1 == --registration || $scenario == --sessions || $discovery == true ]]; then
@@ -210,6 +216,13 @@ EOF
     --tmpfs /fixture "${probe[@]}" -v "$output:/output" "$image" env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp \
     NODE_ENV=test DATABASE_URL=postgresql://pilot:pilot@127.0.0.1:5432/pilot \
     sh -ec 'cmp bun.lock /current.lock && test ! -e .env && node -r ts-node/register/transpile-only test/contracts/"$2".cjs "$1"' sh "$scenario" "$suite"
+  if [[ $scenario == --migrations ]]; then
+    for name in pilot fresh upgrade; do
+      docker exec "$db" pg_dump -U pilot --schema-only --no-owner --restrict-key=fixture "$name" >"$output/$name.sql"
+    done
+    diff -u "$output/pilot.sql" "$output/fresh.sql"
+    diff -u "$output/pilot.sql" "$output/upgrade.sql"
+  fi
   if $browser; then wait "$browser_pid"; room_driver=; fi
   exit
 fi
