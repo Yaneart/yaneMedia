@@ -35,6 +35,7 @@ if [[ $scenario == --room-switch || $scenario == --room-web || $scenario == --li
 if [[ $scenario == --community-switch || $scenario == --notifications || $scenario == --bot || $scenario == --accounts || $scenario == --moderation || $scenario == --comments || $scenario == --reviews || $scenario == --friends || $scenario == --room-life || $scenario == --room-access || $scenario == --room-chat || $scenario == --room-voice || $scenario == --room-sync || $scenario == --avatars || $scenario == --profiles || $scenario == --library || $browser == true ]]; then set -- --sessions; fi
 if [[ $scenario == --auth-switch || $scenario == --ad-videos || $scenario == --ad-settings || $scenario == --ad-statistics || $discovery == true ]]; then set -- --sessions; fi
 if [[ $scenario == --room-switch || $scenario == --playback-switch || $scenario == --community-switch || $scenario == --auth-switch || $scenario == --library-switch || $scenario == --media-switch ]]; then pg_args=(-c shared_preload_libraries=pg_stat_statements); fi
+if [[ $scenario == --ingress ]]; then set -- --registration; fi
 if [[ $scenario == --public ]]; then
   set -- --readiness
   auth+=(--add-host api.telegram.org:127.0.0.1 --add-host fcm.googleapis.com:127.0.0.1)
@@ -62,6 +63,11 @@ for ((i=0; i<30; i++)); do
 done
 docker exec "$db" pg_isready -h 127.0.0.1 -U pilot -d pilot
 
+if [[ $scenario == --ingress ]]; then
+  # Both test processes share this namespace. No direct listener is published.
+  [[ $(docker inspect -f '{{.HostConfig.NetworkMode}} {{len .HostConfig.PortBindings}}' "$db") == 'none 0' ]]
+fi
+
 if [[ ${1:-} == --rust-db ]]; then
   (source test/contracts/rust-db.sh)
   exit
@@ -79,7 +85,7 @@ if [[ ${1:-} == --readiness || ${1:-} == --registration || ${1:-} == --sessions 
   if [[ $scenario == --community-switch || $scenario == --notifications ]]; then build+=(--features contract-metadata,contract-clock); fi
   if [[ $scenario == --room-switch || $scenario == --room-web || $scenario == --room-life || $scenario == --room-access || $scenario == --room-chat || $scenario == --room-voice || $scenario == --room-sync ]]; then build+=(--features contract-clock); fi
   if [[ $scenario == --bot ]]; then build+=(--features contract-metadata); fi
-  if [[ $scenario != --public ]]; then build+=(--features contract-fixtures); fi
+  if [[ $scenario != --public && $scenario != --ingress ]]; then build+=(--features contract-fixtures); fi
   (cd .. && cargo build --locked -p yanemedia-server "${build[@]}")
   bins=$(cd .. && realpath "${CARGO_TARGET_DIR:-target}/debug")
   if [[ $scenario == --discovery ]]; then probe+=(-v "$bins/probe-torrent-discovery:/probe:ro"); fi
@@ -184,6 +190,7 @@ EOF
     probe+=(-v "$CADDY_BIN:/usr/local/bin/caddy:ro" --tmpfs /bridge)
   fi
   if [[ $scenario == --readiness ]]; then suite=readiness; fi
+  if [[ $scenario == --ingress ]]; then suite=ingress; fi
   if [[ $scenario == --public ]]; then
     suite=public
     tls=$(mktemp -d "${TMPDIR:?}/public-tls.XXXXXXXX")

@@ -316,3 +316,4 @@ module.exports = async function ({
     await Promise.all(agents.map((a) => a.close()));
   }
 };
+module.exports.provider = provider;
