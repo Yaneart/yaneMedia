@@ -78,35 +78,80 @@ impl IntoResponse for CatalogError {
 
 // Nest applies Number() before checking integer and range constraints.
 pub(crate) fn number(raw: &str) -> Option<f64> {
-    let s = raw.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'));
+    let s = trim_number(raw);
     if s.is_empty() {
         return Some(0.0);
     }
-    for (prefix, base) in [("0x", 16), ("0b", 2), ("0o", 8)] {
-        if s.get(..2).is_some_and(|p| p.eq_ignore_ascii_case(prefix)) {
-            let digits = &s[2..];
-            if digits.is_empty() {
-                return None;
-            }
-            let n = digits.chars().try_fold(0.0, |n, c| {
-                Some(n * f64::from(base) + f64::from(c.to_digit(base)?))
-            })?;
-            return n.is_finite().then_some(n);
-        }
+    if let Some((digits, base)) = radix_digits(s) {
+        let n = digits.chars().try_fold(0.0, |n, c| {
+            Some(n * f64::from(base) + f64::from(c.to_digit(base)?))
+        })?;
+        return (!digits.is_empty() && n.is_finite()).then_some(n);
     }
     let n = s.parse::<f64>().ok()?;
     (n.fract() == 0. && n >= 0.).then_some(n)
 }
 
+fn trim_number(raw: &str) -> &str {
+    raw.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'))
+}
+
+fn radix_digits(s: &str) -> Option<(&str, u32)> {
+    let prefix = s.get(..2)?;
+    [("0x", 16), ("0b", 2), ("0o", 8)]
+        .into_iter()
+        .find(|(p, _)| prefix.eq_ignore_ascii_case(p))
+        .map(|(_, base)| (&s[2..], base))
+}
+
+// Number() rounds i64::MAX up to 2^63. Keep SQL OFFSET exact through JSON.
+fn catalog_offset(raw: &str) -> Option<i64> {
+    let s = trim_number(raw);
+    if s.is_empty() {
+        return Some(0);
+    }
+    if let Some((digits, base)) = radix_digits(s) {
+        return (!digits.starts_with(['+', '-']))
+            .then(|| i64::from_str_radix(digits, base).ok())?;
+    }
+    if !s.contains(['.', 'e', 'E']) {
+        return s.parse().ok().filter(|n| *n >= 0);
+    }
+
+    // Validate decimal syntax, then shift only whole powers of ten.
+    number(s)?;
+    let (mantissa, exponent) = s.split_once(['e', 'E']).unwrap_or((s, "0"));
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let digits = format!("{whole}{fraction}");
+    let significant = digits.trim_end_matches('0');
+    if matches!(significant, "" | "+" | "-") {
+        return Some(0);
+    }
+    let power = exponent
+        .parse::<i32>()
+        .ok()?
+        .checked_sub(fraction.len() as i32)?
+        .checked_add((digits.len() - significant.len()) as i32)?;
+    significant
+        .parse::<i64>()
+        .ok()
+        .filter(|n| *n >= 0)?
+        .checked_mul(10_i64.checked_pow(power.try_into().ok()?)?)
+}
+
 #[derive(Default)]
-struct Query {
+struct Query<T> {
     kind: Option<String>,
-    offset: Option<f64>,
+    offset: Option<T>,
     limit: Option<i64>,
 }
 
-impl Query {
-    fn parse(raw: Option<String>, catalog: bool) -> Option<Self> {
+impl<T: Default> Query<T> {
+    fn parse(
+        raw: Option<String>,
+        catalog: bool,
+        parse_offset: fn(&str) -> Option<T>,
+    ) -> Option<Self> {
         let max = if catalog { 20 } else { 24 };
         let mut q = Self::default();
         for (key, value) in
@@ -120,7 +165,7 @@ impl Query {
                     q.kind = Some(value.into_owned());
                 }
                 "offset" => {
-                    if q.offset.replace(number(&value)?).is_some() {
+                    if q.offset.replace(parse_offset(&value)?).is_some() {
                         return None;
                     }
                 }
@@ -178,30 +223,26 @@ async fn catalog(
         kind: Some(kind),
         offset,
         limit,
-    }) = Query::parse(raw, true)
+    }) = Query::parse(raw, true, catalog_offset)
     else {
         return Ok(invalid());
     };
     let page = match (offset, limit) {
         (None, None) => None,
-        (Some(o), Some(l)) if o < i64::MAX as f64 => Some((o as i64, l)),
-        // PostgreSQL rejects OFFSET outside bigint. In-memory picks still echo it.
-        (Some(_), Some(_)) => return Ok(internal_error()),
+        (Some(o), Some(l)) => Some((o, l)),
         _ => return Ok(invalid()),
     };
-    Ok(list(catalog_data(&pool, &kind, page, offset, limit).await?))
+    Ok(list(catalog_data(&pool, &kind, page).await?))
 }
 
 pub(crate) async fn seo_items(pool: &PgPool, kind: &str) -> Result<Value, CatalogError> {
-    Ok(catalog_data(pool, kind, None, None, None).await?["items"].take())
+    Ok(catalog_data(pool, kind, None).await?["items"].take())
 }
 
 async fn catalog_data(
     pool: &PgPool,
     kind: &str,
     page: Option<(i64, i64)>,
-    offset: Option<f64>,
-    limit: Option<i64>,
 ) -> Result<Value, CatalogError> {
     let scope = Scope::Catalog(Some(kind));
     let mut snapshot = Snapshot::open(pool).await?;
@@ -236,7 +277,7 @@ async fn catalog_data(
         .map(|(key, item)| card(item, &routes[key]))
         .collect();
     let mut body = json!({"items":items,"collections":groups});
-    if let Some(total) = total {
+    if let (Some((offset, limit)), Some(total)) = (page, total) {
         body["offset"] = json!(offset);
         body["limit"] = json!(limit);
         body["total"] = json!(total);
@@ -248,7 +289,7 @@ async fn picks(
     State(pool): State<PgPool>,
     RawQuery(raw): RawQuery,
 ) -> Result<Response, CatalogError> {
-    let Some(q) = Query::parse(raw, false) else {
+    let Some(q) = Query::parse(raw, false, number) else {
         return Ok(invalid());
     };
     let offset = q.offset.unwrap_or(0.0);
@@ -307,4 +348,40 @@ pub(crate) async fn published(pool: &PgPool, locator: &str) -> Result<Option<Val
             .ok_or(RegistryError::Unavailable)?,
     };
     Ok(Some(card(&item, &route)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::catalog_offset;
+
+    #[test]
+    fn sql_offset_is_an_exact_nonnegative_integer() {
+        for (value, expected) in [
+            ("", 0),
+            ("-0.0", 0),
+            (" +1 ", 1),
+            ("0b10", 2),
+            ("0O7", 7),
+            ("10e-1", 1),
+            (".25e2", 25),
+            ("9007199254740993", 9007199254740993),
+            ("92233720368547758070e-1", i64::MAX),
+        ] {
+            assert_eq!(catalog_offset(value), Some(expected), "{value}");
+        }
+        for value in [
+            "-1",
+            "0x-1",
+            "0b+1",
+            "0o",
+            "1e-500",
+            "1.00000000000000001",
+            "9223372036854775808",
+            "9.223372036854775808e18",
+            "1e19",
+            "1e500",
+        ] {
+            assert_eq!(catalog_offset(value), None, "{value}");
+        }
+    }
 }

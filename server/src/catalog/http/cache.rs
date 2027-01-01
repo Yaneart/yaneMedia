@@ -176,6 +176,12 @@ async fn respond(cache: Option<Shared>, req: Request, next: Next) -> Response {
         (Method::GET | Method::HEAD, _) => next.run(req).await,
         _ => return next.run(req).await,
     };
+    if !response.status().is_success() {
+        response
+            .headers_mut()
+            .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        return response;
+    }
     let headers = response.headers_mut();
     headers.insert(
         CACHE_CONTROL,

@@ -39,8 +39,9 @@ if [[ ${1:-} == --registration ]]; then auth+=(--add-host oauth.telegram.org:127
 db=$(docker run --rm -d --network none --tmpfs /var/lib/postgresql \
   "${auth[@]}" \
   -e POSTGRES_USER=pilot -e POSTGRES_PASSWORD=pilot -e POSTGRES_DB=pilot postgres:18.6-alpine "${pg_args[@]}")
-room_driver= room_turn= room_network=
+room_driver= room_turn= room_network= source_id=
 cleanup() {
+  if [[ -n ${source_id:-} ]]; then docker rm "$source_id" >/dev/null || true; fi
   if [[ -n ${room_driver:-} ]]; then
     kill "$room_driver" 2>/dev/null || true
     wait "$room_driver" 2>/dev/null || true
@@ -173,6 +174,7 @@ EOF
       source_id=$(docker create "${CADDY_IMAGE:-caddy:2.11.9}")
       docker cp "$source_id:/usr/bin/caddy" "$client/caddy"
       docker rm "$source_id" >/dev/null
+      source_id=
       CADDY_BIN="$client/caddy"
     fi
     probe+=(-v "$CADDY_BIN:/usr/local/bin/caddy:ro" --tmpfs /bridge)
@@ -192,7 +194,7 @@ EOF
     bun build ../frontend/scripts/room-contract.jsx --production --define 'import.meta.env={"VITE_API_BASE_URL":"/api/v1"}' --outfile="$output/public.js"
     room_network=$(docker network create --internal "room-${output##*/}")
     openssl rand -hex 32 | tr -d '\n' >"$output/secret"
-    room_turn=$(docker run --rm -d --network "$room_network" coturn/coturn -n --no-cli --no-tls \
+    room_turn=$(docker run --rm -d --network "$room_network" --tmpfs /var/lib/coturn coturn/coturn -n --no-cli --no-tls \
       --no-multicast-peers --realm=room.test --use-auth-secret --static-auth-secret="$(cat "$output/secret")")
     docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$room_turn" | tr -d '\n' >"$output/relay"
     node test/contracts/room-web.mjs "$output" "$scenario" &

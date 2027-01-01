@@ -154,7 +154,7 @@ pub(super) async fn page(
     State(pool): State<PgPool>,
     RawQuery(raw): RawQuery,
 ) -> Result<Response, CatalogError> {
-    let Some(q) = Query::parse(raw, false) else {
+    let Some(q) = Query::parse(raw, false, super::number) else {
         return Ok(invalid());
     };
     let offset = q.offset.unwrap_or(0.);

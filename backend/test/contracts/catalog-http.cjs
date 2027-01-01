@@ -59,7 +59,7 @@ async function home(db, get) {
   await get(page + '?missing');
 }
 
-async function record(db) {
+async function record(db, rust = false) {
   const requests = [];
   async function request(path, status, method = 'GET', extra = {}) {
     const response = await fetch('http://127.0.0.1:3100/api/v1/media/' + path, {
@@ -92,7 +92,13 @@ async function record(db) {
       headers,
       contentType: response.headers.get('content-type'),
     });
-    return { json, headers };
+    if (method !== 'OPTIONS')
+      assert.equal(
+        headers['cache-control'],
+        rust && status >= 400 ? 'no-store' : 'public, max-age=60, stale-while-revalidate=86400',
+        path,
+      );
+    return { json, headers, raw };
   }
   async function get(path, status = 200) {
     return (await request(path, status)).json.data;
@@ -169,7 +175,37 @@ async function record(db) {
     const page = await get(picks + '?offset=' + offset);
     assert.equal(page.offset, Number(offset));
   }
-  await get('catalog?type=movie&offset=1e19&limit=1', 500);
+  await request('catalog/unknown', 404, 'HEAD', { 'If-None-Match': '*' });
+  const boundary = [];
+  for (const [offset, expected] of [
+    ['9223372036854775807', 200],
+    ['0x7fffffffffffffff', 200],
+    ['9.223372036854775807e18', 200],
+    ['9223372036854775808', 400],
+    ['0x8000000000000000', 400],
+    ['1e19', 400],
+  ]) {
+    const path = 'catalog?type=movie&offset=' + offset + '&limit=1';
+    const status = rust ? expected : 500;
+    const { json, raw } = await request(path, status);
+    if (status === 200) {
+      assert.match(raw, /"offset":9223372036854775807[,}]/);
+      assert.deepEqual(json.data.items, []);
+      assert.deepEqual(json.data.collections, []);
+      assert.equal(json.data.total, 2);
+    } else {
+      assert.deepEqual(
+        json.error,
+        rust
+          ? { code: 'VALIDATION_FAILED', message: 'Bad Request Exception' }
+          : { code: 'INTERNAL_ERROR', message: 'Internal server error' },
+      );
+    }
+    // Preserve the wire number beyond Node's safe integer range.
+    const entry = requests.pop();
+    delete entry.json;
+    boundary.push({ ...entry, raw });
+  }
   for (const path of [
     'catalog?type=movie',
     'catalog/north',
@@ -187,7 +223,7 @@ async function record(db) {
   await get('catalog/south', 404);
   for (const path of ['home', 'home/featured', 'home/collections'])
     await get(path + '?unpublished', 503);
-  return { requests, after };
+  return { requests, boundary, after };
 }
 
 async function main() {
@@ -218,12 +254,22 @@ async function main() {
   });
   const mode = 'public';
   clock('2026-01-01T12:30:00Z');
-  const nest = await run(mode, mode + '_1', record);
+  const nest = await run(mode, mode + '_1', (db) => record(db, false));
   clock('2026-01-01T12:30:00Z');
-  const rust = await run(mode, mode + '_2', record, true);
-  nest.requests.forEach((r, i) => assert.deepEqual(rust.requests[i], r));
-  assert.deepEqual(rust, nest);
-  console.log(mode, nest.requests.length, 'HTTP responses and registry match');
+  const rust = await run(mode, mode + '_2', (db) => record(db, true), true);
+  assert.deepEqual(rust.after, nest.after);
+  assert.deepEqual(
+    rust.requests,
+    nest.requests.map((r) =>
+      r.status < 400
+        ? r
+        : {
+            ...r,
+            headers: { ...r.headers, 'cache-control': 'no-store' },
+          },
+    ),
+  );
+  console.log(mode, nest.requests.length, 'HTTP responses, bigint boundary and registry passed');
   const capture = (rust) => (db) => {
     clock('2026-01-02T12:00:00Z');
     return require('./catalog-cache.cjs').cache(db, rust, clock);

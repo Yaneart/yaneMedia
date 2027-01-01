@@ -108,6 +108,7 @@ async function waitFor(test, limit = 5000) {
 }
 async function read() {
   const r = await fetch(base + schedule, { signal: AbortSignal.timeout(5000) });
+  if (r.status >= 400) assert.equal(r.headers.get('cache-control'), 'no-store');
   const body = await r.json();
   return r.status === 200 ? body.data : r.status;
 }
@@ -233,7 +234,15 @@ async function main() {
       'show16',
       'show13',
     ]);
-    for (const [i, row] of nest.requests.entries()) assert.deepEqual(rust.requests[i], row);
+    for (const row of nest.requests) {
+      if (
+        row.status >= 400 &&
+        (row.path.endsWith('/recommendations') || row.path.startsWith('releases?'))
+      ) {
+        assert.equal(row.cache, 'public, max-age=60, stale-while-revalidate=86400');
+        row.cache = 'no-store';
+      }
+    }
     assert.deepEqual(rust, nest);
     console.log(mode, nest.requests.length, 'feed requests and registry match');
     process.env.YANEMEDIA_RELEASE_WARMUP = '1';

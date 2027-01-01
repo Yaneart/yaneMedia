@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { setTimeout: sleep } = require('node:timers/promises');
+const { Agent, interceptors } = require('undici');
 const { drizzle } = require('drizzle-orm/node-postgres');
 const {
   EditorialCatalogRepository,
@@ -108,6 +109,8 @@ async function cache(db, rust, clock) {
   await read(page, 304, old.tag);
   clock('2026-01-02T12:01:00Z');
   assert.deepEqual(await read(page, 200, old.tag), fresh);
+  await read(page, 304, fresh.tag);
+  if (rust) assert.deepEqual(await read(page + '&race', 200, old.tag), fresh);
   for (const key of ['north', 'legacy', north.mediaRef, 'kinopoisk%3A2000001']) {
     assert.deepEqual((await read('catalog/' + key)).data, fresh.data.items[0]);
   }
@@ -132,8 +135,31 @@ async function cache(db, rust, clock) {
   assert.equal((await read(key(1))).data.shortDescription, undefined);
   const retry = 'catalog?type=movie&retry';
   await db.query("update catalog_revisions set status='staging' where id=$1", [id]);
-  await read(retry, 503, '*');
-  await repo.publishRevision(id);
+  const client = new Agent().compose(interceptors.cache());
+  const cached = () =>
+    client.request({
+      origin: 'http://127.0.0.1:3100',
+      path: '/api/v1/media/' + retry,
+      method: 'GET',
+    });
+  try {
+    await read(retry, 503, '*');
+    const failure = await cached();
+    assert.equal(failure.statusCode, 503);
+    await failure.body.dump();
+    await repo.publishRevision(id);
+    const repeat = await cached();
+    assert.equal(repeat.statusCode, rust ? 200 : 503);
+    const body = await repeat.body.json();
+    if (rust) assert.deepEqual(body.data.items, fresh.data.items);
+    else assert.ok(repeat.headers.age);
+    const hit = await cached();
+    assert.equal(hit.statusCode, repeat.statusCode);
+    assert.ok(hit.headers.age);
+    assert.deepEqual(await hit.body.json(), body);
+  } finally {
+    await client.close();
+  }
   assert.deepEqual((await read(retry)).data.items, fresh.data.items);
   return { old, fresh };
 }
