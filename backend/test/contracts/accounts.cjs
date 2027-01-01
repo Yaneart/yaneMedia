@@ -243,7 +243,7 @@ module.exports = async ({
     await admin(500, ban(true, 3));
     assert.equal(await sessions(), 2);
     await db.query('alter table moderation_events drop constraint fixture_failure');
-    const roomResponse = await http(base + '/rooms', {
+    const roomResponse = await http((pilot ? proxy : base) + '/rooms', {
       method: 'POST',
       headers: {
         origin,
@@ -259,7 +259,7 @@ module.exports = async ({
     const { once } = require('node:events');
     const sockets = ['b', 'd', 'c'].map(
       (d) =>
-        new WebSocket(base.replace('http:', 'ws:') + '/friends/live', {
+        new WebSocket((pilot ? proxy : base).replace('http:', 'ws:') + '/friends/live', {
           origin,
           headers: { Cookie: session + '=' + devices[d][session] },
         }),
@@ -276,11 +276,18 @@ module.exports = async ({
       sockets[0].send(JSON.stringify({ room, type: 'join' }));
       await once(sockets[0], 'message', { signal: AbortSignal.timeout(3000) });
       assert.deepEqual(voice, ['ready']);
+      // Session cleanup can remove the voice owner's hash before the ban.
+      await db.query(
+        "update sessions set expires_at=now()-interval '1 second' where token_hash=$1",
+        [hashToken(devices.b[session])],
+      );
+      assert.equal((await call('b', 200, web.me)).user, null);
+      assert.equal(await sessions(), 1);
       const closed = sockets
         .slice(0, 2)
         .map((ws) => once(ws, 'close', { signal: AbortSignal.timeout(3000) }));
       await admin(204, ban(true, 3));
-      child.send('heartbeat');
+      if (!pilot) child.send('heartbeat');
       for (const [code] of await Promise.all(closed)) assert.equal(code, 4001);
       assert.deepEqual(voice, ['ready', 'ended']);
       assert.equal(sockets[2].readyState, WebSocket.OPEN);

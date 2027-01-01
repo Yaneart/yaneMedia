@@ -5,7 +5,7 @@ import { DatabaseService } from '../database/database.service';
 import { EventEmitter } from 'node:events';
 import { NewSession, Session, sessions } from './entities/session.entity';
 import { type User, users } from '../users/entities/user.entity';
-import { and, eq, gt, isNotNull, isNull, lte, or } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import {
   emailVerificationTokens,
   NewEmailVerificationToken,
@@ -228,7 +228,7 @@ export class AuthRepository {
     });
   }
 
-  async savePasswordResetToken(data: NewPasswordResetToken): Promise<boolean> {
+  async savePasswordResetToken(data: NewPasswordResetToken) {
     const createdAt = new Date();
     const cooldownBefore = new Date(createdAt.getTime() - 60_000);
 
@@ -244,9 +244,28 @@ export class AuthRepository {
         },
         setWhere: lte(passwordResetTokens.createdAt, cooldownBefore),
       })
-      .returning({ userId: passwordResetTokens.userId });
+      .returning({
+        previous: sql<string | null>`old.token_hash`,
+        created: sql<string>`old.created_at::text`,
+        expires: sql<string>`old.expires_at::text`,
+      });
 
-    return Boolean(saved);
+    if (!saved) return;
+    // Only compensate this attempt. A concurrent reset or resend may already have won.
+    return async () => {
+      const current = eq(passwordResetTokens.tokenHash, data.tokenHash);
+      const db = this.databaseService.db;
+      if (saved.previous)
+        await db
+          .update(passwordResetTokens)
+          .set({
+            tokenHash: saved.previous,
+            createdAt: sql`${saved.created}::timestamptz`,
+            expiresAt: sql`${saved.expires}::timestamptz`,
+          })
+          .where(current);
+      else await db.delete(passwordResetTokens).where(current);
+    };
   }
 
   async resetPasswordByTokenHash(

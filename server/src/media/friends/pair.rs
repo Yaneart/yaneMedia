@@ -124,44 +124,44 @@ pub(super) async fn change(
             }
         }
     }
-    let mut event = json!({"refresh":[id, peer]});
-    if matches!(action, "remove" | "block") {
-        // A disconnected HTTP client must not cancel revocation after COMMIT was sent.
-        let (hub, id, peer, action) = (
-            hub.clone(),
-            id.to_owned(),
-            peer.to_owned(),
-            action.to_owned(),
-        );
-        tokio::spawn(async move {
-            tx.commit().await?;
+    // Complete side effects even when the client goes away during COMMIT.
+    let (hub, id, peer, action) = (
+        hub.clone(),
+        id.to_owned(),
+        peer.to_owned(),
+        action.to_owned(),
+    );
+    tokio::spawn(async move {
+        tx.commit().await?;
+        if matches!(action.as_str(), "remove" | "block") {
             rooms::revoke(&hub, &id, &peer, &action);
-            event["revoke"] = json!(action);
-            live(event).await
-        })
-        .await
-        .map_err(|_| Problem::Internal)??;
-        return Ok(S::NO_CONTENT.into_response());
-    }
-    tx.commit().await?;
-    if matches!(action, "request" | "accept") {
-        event["notice"] = json!(action);
-    }
-    let result = live(event).await;
-    #[cfg(feature = "contract-notifications")]
-    if matches!(action, "request" | "accept") {
-        hub.social(peer, id, action, None, None);
-    }
-    result?;
+        }
+        #[cfg(feature = "contract-notifications")]
+        if matches!(action.as_str(), "request" | "accept") {
+            hub.social(&peer, &id, &action, None, None);
+        }
+        if std::env::var("NODE_ENV").as_deref() == Ok("test")
+            && std::env::var_os("TEST_FRIENDS").is_some()
+            && matches!(action.as_str(), "request" | "accept" | "remove" | "block")
+        {
+            println!("friend:{}", json!({"actor":id,"user":peer,"kind":action}));
+        }
+        hub.notify(&id, "refresh");
+        hub.notify(&peer, "refresh");
+        Ok::<_, sqlx::Error>(())
+    })
+    .await
+    .map_err(|_| Problem::Internal)??;
     Ok(S::NO_CONTENT.into_response())
 }
 
 pub(super) async fn watchlist(
-    pool: &PgPool,
+    hub: &Hub,
     id: &str,
     peer: &str,
     body: Option<Value>,
 ) -> Result<Response, Problem> {
+    let pool = &hub.pool;
     let Some(body) = body else {
         let items: Vec<String> = sqlx::query_scalar(
             "select watchlist from friendships where accepted_at is not null and
@@ -204,6 +204,7 @@ pub(super) async fn watchlist(
     .await?
     .ok_or(Problem::Missing)?;
     tx.commit().await?;
-    live(json!({"refresh":[id,peer]})).await?;
+    hub.notify(id, "refresh");
+    hub.notify(peer, "refresh");
     Ok(data(json!(items)))
 }

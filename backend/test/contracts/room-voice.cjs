@@ -5,6 +5,9 @@ const { advance } = require('./room-life.cjs');
 
 module.exports = async ({
   ids,
+  get,
+  pair,
+  connect,
   post,
   roomPath,
   ticket,
@@ -109,6 +112,38 @@ module.exports = async ({
   await check([], [frame('denied', 'removed')]);
   await join();
   await check(2, 2, 2);
+  assert.deepEqual(await snapshot(), before);
+  events.viewer = [];
+  await open('viewer', 'b');
+  for (const action of ['remove', 'block']) {
+    send('b', 'join', action);
+    await frames(
+      [frame('offerTo', 'a', 'b', { peerAttempt: action })],
+      [ready('b', action), frame('wait', action, 'a', { peerAttempt: 'a' })],
+      [],
+      [],
+      [],
+    );
+    await pair('a', 'b', action);
+    signal('b', 'ice', action, 'a', 'a');
+    signal('a', 'offer', 'a', 'b', action);
+    send('viewer', 'join', 'stale');
+    await frames(
+      ['rooms', frame('left', 'a', 'b')],
+      ['rooms', frame('ended', action)],
+      [],
+      ['rooms'],
+      ['rooms', frame('denied', 'stale')],
+    );
+    await get('b', '/rooms' + path + '/chat', 404);
+    await post('b', path + '/reconnect', {}, 404);
+    if (action === 'block') await pair('a', 'b', 'unblock');
+    await connect('a', 'b');
+    await join();
+    await frames(2, 2, 0, 2, 2);
+  }
+  await disconnect('viewer');
+  delete events.viewer;
   await enter('final');
   advance(190000);
   signal('a', 'ice', 'a', 'b', 'final');
@@ -124,5 +159,4 @@ module.exports = async ({
     [],
     ['rooms'],
   );
-  assert.deepEqual(await snapshot(), before);
 };

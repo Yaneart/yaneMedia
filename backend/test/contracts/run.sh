@@ -61,9 +61,9 @@ if [[ ${1:-} == --readiness || ${1:-} == --registration || ${1:-} == --sessions 
   if [[ $scenario == --discovery ]]; then build+=(--bin probe-torrent-discovery --features contract-metadata); fi
   if [[ $scenario == --avatars ]]; then build+=(--bin avatar-cleanup); fi
   if [[ $scenario == --accounts || $scenario == --moderation || $scenario == --comments ]]; then build+=(--features contract-comments); fi
-  if [[ $scenario == --community-switch || $scenario == --notifications ]]; then build+=(--features contract-notifications,contract-metadata); fi
+  if [[ $scenario == --community-switch || $scenario == --notifications ]]; then build+=(--features contract-notifications,contract-metadata,contract-clock); fi
   if [[ $scenario == --room-life || $scenario == --room-access || $scenario == --room-chat || $scenario == --room-voice || $scenario == --room-sync ]]; then build+=(--features contract-friends,contract-clock); fi
-  if [[ $scenario == --friends ]]; then build+=(--features contract-friends); fi
+  if [[ $scenario == --friends || $scenario == --sessions || $scenario == --accounts ]]; then build+=(--features contract-friends); fi
   if [[ $scenario == --bot ]]; then build+=(--features contract-bot,contract-metadata); fi
   (cd .. && cargo build --locked -p yanemedia-server "${build[@]}")
   bins=$(cd .. && realpath "${CARGO_TARGET_DIR:-target}/debug")
@@ -76,7 +76,7 @@ if [[ ${1:-} == --readiness || ${1:-} == --registration || ${1:-} == --sessions 
   suite=registry
   if [[ $1 == --registration || $1 == --sessions || $1 == --access ]]; then
     suite=access
-    if [[ $1 == --registration || $discovery == true ]]; then
+    if [[ $1 == --registration || $scenario == --sessions || $discovery == true ]]; then
       smtp=$(mktemp -d "${TMPDIR:?}/smtp.XXXXXXXX")
       openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
         -addext subjectAltName=IP:127.0.0.1,DNS:localhost,DNS:oauth.telegram.org -addext basicConstraints=CA:FALSE \

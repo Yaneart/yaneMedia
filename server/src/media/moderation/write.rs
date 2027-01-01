@@ -11,7 +11,7 @@ pub(super) async fn apply(
     id: &str,
     req: Request,
 ) -> Result<Response, Problem> {
-    let (_, body) = match auth::json_body(req).await {
+    let (_parts, body) = match auth::json_body(req).await {
         Ok(v) => v,
         Err(r) => return Ok(r),
     };
@@ -51,7 +51,17 @@ pub(super) async fn apply(
         if !http::uuid(id) {
             return Err(http::INVALID);
         }
-        return accounts::apply(pool, user, id, action, &body, &decision).await;
+        return accounts::apply(
+            pool,
+            user,
+            id,
+            action,
+            &body,
+            &decision,
+            #[cfg(feature = "contract-friends")]
+            _parts.extensions.get::<friends::Hub>().unwrap(),
+        )
+        .await;
     }
     let mut tx = pool.begin().await?;
     if action.starts_with("review_") || action.starts_with("comment_") {

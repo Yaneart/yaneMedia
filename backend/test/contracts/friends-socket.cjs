@@ -8,7 +8,7 @@ module.exports = async function sockets({
   db,
   devices,
   ids,
-  child,
+  heartbeat,
   raw,
   base,
   server,
@@ -101,7 +101,7 @@ module.exports = async function sockets({
     await disconnected;
     await wait(100);
     assert.equal((await card()).online, true);
-    await raw(base, 'grace', '/auth/logout', {});
+    await raw(server, 'grace', '/auth/logout', {});
     for (let i = 0; i < 20 && (await card()).online; i++) await wait(25);
     assert.equal((await card()).online, false, 'logout during reconnect grace');
     await extra('other');
@@ -151,17 +151,17 @@ module.exports = async function sockets({
       begin perform nextval('failed_logout'); raise exception 'rollback'; end $$;
       create constraint trigger reject_logout after delete on sessions
       deferrable initially deferred for each row execute function reject_logout()`);
-    await raw(base, 'other', '/auth/logout', {}, 500);
+    await raw(server, 'other', '/auth/logout', {}, 500);
     await db.query('drop function reject_logout() cascade');
     assert((await db.query('select is_called from failed_logout')).rows[0].is_called);
     await flush(one);
     await flush(reconnected);
     assert(!one.frames.some((f) => f.includes('"ended"')));
     const logout = Promise.all([closed(one, 4001), closed(reconnected, 4001)]);
-    await raw(base, 'other', '/auth/logout', {});
+    await raw(server, 'other', '/auth/logout', {});
     events.push(...(await logout));
     assert(one.frames.includes(JSON.stringify({ room: room.id, type: 'ended' })));
-    await raw(base, 'other', '/auth/logout', {});
+    await raw(server, 'other', '/auth/logout', {});
     await denied(devices.other[session], origin, 401);
     await flush(independent);
     await raw(server, 'a', '/rooms/' + room.id + '/end', {}, 204);
@@ -171,13 +171,13 @@ module.exports = async function sockets({
       next(independent, 'ping'),
       next(friend, 'ping'),
     ]);
-    child.send('heartbeat');
+    heartbeat();
     await ping;
     await flush(independent);
     await flush(friend);
     await db.query('delete from sessions where token_hash=$1', [hashToken(devices.reset[session])]);
     const lost = Promise.all([closed(sleeping, 1006), closed(independent, 4001)]);
-    child.send('heartbeat');
+    heartbeat();
     events.push(...(await lost));
     await flush(friend);
     assert.equal((await card()).online, true);

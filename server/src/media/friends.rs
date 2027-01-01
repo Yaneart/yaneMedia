@@ -14,12 +14,13 @@ use regex::Regex;
 use std::sync::LazyLock;
 
 mod pair;
+mod recovery;
 mod rooms;
 mod socket;
 pub(super) use socket::Hub;
 
 pub(super) fn router(origin: HeaderValue) -> Router<Arc<App>> {
-    Router::new()
+    recovery::router()
         .route(
             "/api/v1/rooms",
             get(handle).post(handle).layer(Extension("rooms")),
@@ -124,24 +125,6 @@ pub(super) fn router(origin: HeaderValue) -> Router<Arc<App>> {
             get(handle).post(handle).layer(Extension("watchlist")),
         )
         .layer(Extension(origin))
-}
-
-// Contract fixture only. Nest still handles friendship side effects and forwards refresh signals.
-async fn live(event: Value) -> Result<Value, Problem> {
-    static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
-    let bytes = CLIENT
-        .post("http://127.0.0.1:3301")
-        .timeout(std::time::Duration::from_secs(2))
-        .body(event.to_string())
-        .send()
-        .await
-        .map_err(|_| Problem::Internal)?
-        .error_for_status()
-        .map_err(|_| Problem::Internal)?
-        .bytes()
-        .await
-        .map_err(|_| Problem::Internal)?;
-    serde_json::from_slice(&bytes).map_err(|_| Problem::Internal)
 }
 
 fn data(value: Value) -> Response {
@@ -271,7 +254,7 @@ async fn dispatch(
                 return Err(Problem::Bad("Validation failed (uuid is expected)"));
             }
             if req.method() != Method::POST {
-                return pair::watchlist(pool, id, &peer, None).await;
+                return pair::watchlist(hub, id, &peer, None).await;
             }
         }
         _ => {}
@@ -281,7 +264,7 @@ async fn dispatch(
         Err(r) => return Ok(r),
     };
     if op == "watchlist" {
-        return pair::watchlist(pool, id, &peer, Some(body)).await;
+        return pair::watchlist(hub, id, &peer, Some(body)).await;
     }
     let mut clear = false;
     if op == "read" {
@@ -321,7 +304,7 @@ async fn dispatch(
     if clear {
         hub.clear(id);
     }
-    live(json!({"refresh":[id],"clear":clear})).await?;
+    hub.notify(id, "refresh");
     if op != "read" {
         hub.changed(id, socket::Change::Visibility);
     }

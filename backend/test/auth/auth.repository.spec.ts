@@ -80,7 +80,7 @@ describe('AuthRepository', () => {
     };
     query.mockResolvedValue({ rows: [[reset.userId]] });
 
-    await expect(repository.savePasswordResetToken(reset)).resolves.toBe(true);
+    await expect(repository.savePasswordResetToken(reset)).resolves.toEqual(expect.any(Function));
     const [statement, params] = query.mock.calls[0];
     expect(statement.text).toContain('insert into "password_reset_tokens"');
     expect(statement.text).toContain('on conflict ("user_id") do update');

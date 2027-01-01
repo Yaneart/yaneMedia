@@ -14,15 +14,15 @@ use sqlx::{PgPool, Row};
 
 pub(crate) mod limits;
 mod login;
-mod mail;
+pub(crate) mod mail;
 mod profile;
 pub(crate) use profile::{handle_format, handle_taken, normalize_handle};
-mod registration;
+pub(crate) mod registration;
 pub(crate) use registration::{dto_length, json_body, valid_name};
 
 static PASSWORD_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
 
-fn generate_token() -> Option<String> {
+pub(crate) fn generate_token() -> Option<String> {
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     let mut random = [0; 32];
     getrandom::fill(&mut random).ok()?;

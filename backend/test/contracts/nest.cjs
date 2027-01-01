@@ -33,7 +33,8 @@ if (process.env.YANEMEDIA_RELEASE_WARMUP !== '1')
 if (process.argv[3] === '--switch') require('./switch-fixture.cjs');
 else if (access) {
   require('./access-fixture.cjs');
-  if (process.env.TEST_FRIENDS === '1') require('./friends-live.cjs');
+  if (process.env.TEST_FRIENDS === '1' && !process.env.TEST_AXUM_SOCKET)
+    require('./friends-live.cjs');
 } else disable(require(src + 'friends/friends.socket').FriendsSocket, 'onModuleInit');
 disable(
   require(src + 'profile/profile-asset-cleanup.service').ProfileAssetCleanupService,
@@ -42,19 +43,12 @@ disable(
 const notifications = src + 'release-notifications/';
 const { NotificationDelivery } = require(notifications + 'notification-delivery');
 if (access && process.env.TEST_NOTIFICATIONS) {
-  const init = NotificationDelivery.prototype.onModuleInit;
-  NotificationDelivery.prototype.onModuleInit = function () {
-    if (!process.env.TEST_AXUM_SOCKET) init.call(this);
-    else
-      this.friends.notices.on(
-        'room',
-        (...args) =>
-          void fetch('http://127.0.0.1:3302', { method: 'POST', body: JSON.stringify(args) }),
-      );
-    process.on('message', ({ room }) => {
-      if (room) this.friends.notices.emit('room', ...room);
-    });
-  };
+  if (process.env.TEST_AXUM_SOCKET) disable(NotificationDelivery, 'onModuleInit');
+  const now = Date.now;
+  Date.now = () =>
+    existsSync('/fixture/clock')
+      ? Number(require('node:fs').readFileSync('/fixture/clock'))
+      : now();
   const http = global.fetch;
   global.fetch = (url, init) =>
     http(
@@ -160,7 +154,8 @@ if (catalog && process.env.TEST_BOT) {
     'onApplicationBootstrap',
   );
 }
-if (!access) disable(require(src + 'rooms/rooms.service').RoomsService, 'onModuleInit');
+if (!access || process.env.TEST_AXUM_SOCKET)
+  disable(require(src + 'rooms/rooms.service').RoomsService, 'onModuleInit');
 if (external) require('./external-fetch.cjs').install();
 else if ((catalog && !process.env.TEST_BOT) || process.env.TEST_ROOMS) {
   Date.now = existsSync('/fixture/clock')

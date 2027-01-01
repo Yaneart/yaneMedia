@@ -17,6 +17,7 @@ module.exports = async function ({
   call,
   trace,
   base,
+  liveBase,
   origin,
   session,
   flow,
@@ -229,7 +230,7 @@ module.exports = async function ({
   assert.deepEqual((await tg(web.me)).user, { ...linked, canManagePlaybackAds: true });
 
   // Keep invitation codes out of the trace.
-  const response = await http(base + '/rooms', {
+  const response = await http(liveBase + '/rooms', {
     method: 'POST',
     headers: {
       Origin: origin,
@@ -244,7 +245,7 @@ module.exports = async function ({
   assert(room);
   const voice = [];
   async function socket(jar, join = false) {
-    const ws = new WebSocket(base.replace('http:', 'ws:') + '/friends/live', {
+    const ws = new WebSocket(liveBase.replace('http:', 'ws:') + '/friends/live', {
       origin,
       headers: { cookie: cookie(jar) },
     });
@@ -263,8 +264,8 @@ module.exports = async function ({
   }
   let disconnects = 0;
   async function revoked(sockets, remaining, logout = false) {
-    // Logout is synchronous. Reset and ban rely on the next session check.
-    if (!logout) child.send('heartbeat');
+    // Nest checks reset and ban at the next tick. Axum must close without a tick.
+    if (!pilot && !logout) child.send('heartbeat');
     for (const { ws, closed } of sockets) {
       if (ws.readyState !== WebSocket.CLOSED)
         await once(ws, 'close', { signal: AbortSignal.timeout(3000) });
@@ -272,16 +273,16 @@ module.exports = async function ({
     }
     assert.deepEqual(voice, ['ready', 'ended']);
     last().voice = voice.splice(0);
-    const signals = messages.filter((x) => x.hash);
-    assert.equal(signals.length, 1);
-    assert.equal(signals[0].hash, logoutHash);
-    // FriendsSocket.remove and the close handler both emit disconnect.
-    disconnects += sockets.length * 2;
-    for (let i = 0; i < 100 && messages.filter((x) => x.disconnect).length < disconnects; i++)
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    last().disconnects = messages.filter((x) => x.disconnect).length;
-    assert.equal(last().disconnects, disconnects);
-    last().signals = signals.length;
+    if (!pilot) {
+      const signals = messages.filter((x) => x.hash);
+      assert.equal(signals.length, 1);
+      assert.equal(signals[0].hash, logoutHash);
+      disconnects += sockets.length * 2;
+      for (let i = 0; i < 100 && messages.filter((x) => x.disconnect).length < disconnects; i++)
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.equal(messages.filter((x) => x.disconnect).length, disconnects);
+    }
+    last().signals = sockets.length;
     assert.equal((await rows('select from sessions where user_id=$1', [id])).length, remaining);
   }
   // Fail at COMMIT, after the writes but before any logout signal can escape.
@@ -319,7 +320,7 @@ module.exports = async function ({
     { headers: { cookie: cookie(devices.a) } },
     { origin },
   ]) {
-    const denied = new WebSocket(base.replace('http:', 'ws:') + '/friends/live', options);
+    const denied = new WebSocket(liveBase.replace('http:', 'ws:') + '/friends/live', options);
     const [, response] = await once(denied, 'unexpected-response', {
       signal: AbortSignal.timeout(3000),
     });
@@ -328,6 +329,7 @@ module.exports = async function ({
   }
   const one = await socket(devices.a, true),
     two = await socket(devices.b);
+  const tab = await socket(devices.a);
   const oldCookie = devices.a[session];
   const logoutHash = hashToken(oldCookie);
   if (sessions) {
@@ -343,9 +345,9 @@ module.exports = async function ({
       assert.deepEqual(voice, ['ready']);
     }
   }
-  await rollback('a', web.logout, [one, two]);
+  await rollback('a', web.logout, [one, tab, two]);
   await a(web.logout);
-  await revoked([one], 1, true);
+  await revoked([one, tab], 1, true);
   assert.equal(two.ws.readyState, WebSocket.OPEN);
   assert.equal((await a(web.me)).user, null);
   if (sessions) {
@@ -362,6 +364,7 @@ module.exports = async function ({
     assert(performance.now() - start >= 490);
     return result;
   }
+  await guest(403, () => web.requestPasswordReset({ email }), { noCsrf: true });
   const hidden = await request('nobody@example.org');
   assert.deepEqual(hidden, { success: true });
   assert.equal(mails().length, 3);
@@ -370,6 +373,8 @@ module.exports = async function ({
   const reset = () => web.resetPassword({ token: resetToken, password: next });
   assert.deepEqual(await request(email), hidden);
   assert.equal(mails().length, 4);
+  await guest(429, () => web.requestPasswordReset({ email }), { retry: 60 });
+  await guest(403, reset, { noCsrf: true });
   await rows("update password_reset_tokens set expires_at=now()-interval '1 second'");
   await guest(400, reset);
   await rows("update password_reset_tokens set expires_at=now()+interval '1 hour'");
@@ -381,6 +386,8 @@ module.exports = async function ({
       assert.deepEqual(await call(device, 200, web.me, { denied: true }), { user: null });
   }
   await guest(400, reset);
+  await guest(400, reset);
+  await guest(429, reset, { retry: 60 });
   await a(web.getPrivateProfile, 401);
   await call('b', 401, web.getPrivateProfile);
   await guest(429, login);
@@ -389,15 +396,27 @@ module.exports = async function ({
   if (sessions) await guest(429, login, { forwarded: '192.0.2.1' });
   assert.deepEqual(await request('tg@example.org'), hidden);
   assert.deepEqual(await request('tg@example.org'), hidden);
-  assert.equal(messages.filter((x) => x.rejected).length, 1);
+  assert.equal(messages.filter((x) => x.rejected).length, 2);
   assert.equal(
     (
       await rows(
         'select from password_reset_tokens t join users u on u.id=t.user_id where u.registered_with_telegram',
       )
     ).length,
-    1,
+    0,
   );
+  // SMTP 550 on replacement must restore the exact previous digest and deadlines.
+  await rows(
+    `insert into password_reset_tokens(user_id,token_hash,created_at,expires_at)
+    select id,$1,now()-interval '61 seconds',now()+interval '30 minutes' from users where registered_with_telegram`,
+    [hashToken('prior')],
+  );
+  const tokens = () => rows('select to_jsonb(t) as token from password_reset_tokens t');
+  const previous = await tokens();
+  assert.equal(previous.length, 1);
+  assert.deepEqual(await request('tg@example.org'), hidden);
+  assert.equal(messages.filter((m) => m.rejected).length, 3);
+  assert.deepEqual(await tokens(), previous);
   await guest(401, login);
   const updated = () => web.login({ email, password: next });
   await a(updated);

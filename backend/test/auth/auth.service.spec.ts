@@ -97,7 +97,7 @@ describe('AuthService', () => {
       .mockReset()
       .mockImplementation((data) => Promise.resolve({ ...data, createdAt: user.createdAt }));
     saveVerificationToken.mockReset().mockResolvedValue(true);
-    savePasswordResetToken.mockReset().mockResolvedValue(true);
+    savePasswordResetToken.mockReset().mockResolvedValue(async () => {});
     resetPasswordByTokenHash.mockReset().mockResolvedValue(true);
     ensureConfigured.mockReset();
     sendVerificationEmail.mockReset().mockResolvedValue();
@@ -320,7 +320,7 @@ describe('AuthService', () => {
 
     it('does not send another email during the per-account cooldown', async () => {
       findByEmail.mockResolvedValue(user);
-      savePasswordResetToken.mockResolvedValue(false);
+      savePasswordResetToken.mockResolvedValue(undefined);
       await expect(service.requestPasswordReset(user.email)).resolves.toEqual({ success: true });
       expect(sendPasswordResetEmail).not.toHaveBeenCalled();
     });

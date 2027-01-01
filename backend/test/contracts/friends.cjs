@@ -5,7 +5,7 @@ const web = require('/web.cjs');
 const { generateToken, hashToken } = require('../../src/auth/token');
 
 module.exports = async function friends({
-  child,
+  heartbeat,
   db,
   call,
   devices,
@@ -177,7 +177,7 @@ module.exports = async function friends({
     db,
     devices,
     ids,
-    child,
+    heartbeat,
     raw,
     base,
     server: pilot ? proxy : base,
@@ -302,6 +302,7 @@ module.exports = async function friends({
       assert.deepEqual(await state(), before);
     }
     assert.deepEqual(await drain(), []);
+    const owner = pilot ? proxy : base;
     for (const [action, joined] of [
       ['remove', false],
       ['block', false],
@@ -309,29 +310,29 @@ module.exports = async function friends({
       ['block', true],
     ]) {
       const room = await raw(
-        base,
+        owner,
         'a',
         '/rooms',
         { control: 'owner', mediaRef: 'imdb:tt1234567', episode: null },
         201,
       );
       const path = '/rooms/' + room.id;
-      const { invitationId } = await raw(base, 'a', path + '/invite', { userId: ids.b });
+      const { invitationId } = await raw(owner, 'a', path + '/invite', { userId: ids.b });
       if (joined) {
-        await raw(base, 'b', path + '/join', { invitationId });
-        assert.equal((await raw(base, 'b', path)).members.length, 2);
+        await raw(owner, 'b', path + '/join', { invitationId });
+        assert.equal((await raw(owner, 'b', path)).members.length, 2);
       } else {
-        assert.equal((await raw(base, 'b', '/rooms')).invitations[0].invitationId, invitationId);
+        assert.equal((await raw(owner, 'b', '/rooms')).invitations[0].invitationId, invitationId);
       }
       assert.deepEqual(await send('a', list('b'), add(2)), [ref(2)]);
       await act('b', 'a', action);
       assert.equal((await state()).pairs, null);
-      assert.deepEqual((await raw(base, 'b', '/rooms')).invitations, []);
-      await raw(base, 'b', path, undefined, 404);
-      await raw(base, 'b', path + '/join', { invitationId }, 404);
+      assert.deepEqual((await raw(owner, 'b', '/rooms')).invitations, []);
+      await raw(owner, 'b', path, undefined, 404);
+      await raw(owner, 'b', path + '/join', { invitationId }, 404);
       await send('a', list('b'), undefined, 404);
       await send('b', list('a'), add(1), 404);
-      await raw(base, 'a', path + '/end', {}, 204);
+      await raw(owner, 'a', path + '/end', {}, 204);
       if (!joined || action === 'remove') {
         if (action === 'block') await act('b', 'a', 'unblock');
         await act('b', 'a', 'request');

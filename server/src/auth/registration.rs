@@ -47,13 +47,13 @@ pub(super) fn router(pool: PgPool, origin: HeaderValue, session: SessionConfig) 
         }))
 }
 
-pub(super) fn invalid(message: &str) -> Response {
+pub(crate) fn invalid(message: &str) -> Response {
     error(StatusCode::BAD_REQUEST, "VALIDATION_FAILED", message)
 }
-pub(super) fn bad_input() -> Response {
+pub(crate) fn bad_input() -> Response {
     invalid("Bad Request Exception")
 }
-fn success() -> Response {
+pub(crate) fn success() -> Response {
     response(StatusCode::OK, json!({"data":{"success":true}}))
 }
 
@@ -108,7 +108,7 @@ async fn handle(
 pub(super) fn trim(value: &str) -> &str {
     value.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
 }
-pub(super) fn valid_email(raw: &str) -> Option<Address> {
+pub(crate) fn valid_email(raw: &str) -> Option<Address> {
     let value = trim(raw).to_lowercase();
     let (local, domain) = value.rsplit_once('@')?;
     let (_, tld) = domain.rsplit_once('.')?;
@@ -152,7 +152,7 @@ pub(crate) fn valid_name(name: &str) -> bool {
     (2..=50).contains(&dto_length(name)) && !EMOJI.is_match(name)
 }
 
-pub(super) async fn hash_password(password: String) -> Option<String> {
+pub(crate) async fn hash_password(password: String) -> Option<String> {
     use argon2::{
         Argon2, PasswordHasher,
         password_hash::{SaltString, rand_core::OsRng},
@@ -169,7 +169,7 @@ pub(super) async fn hash_password(password: String) -> Option<String> {
     .ok()?
 }
 
-const INVALID_LINK: &str = "Ссылка недействительна или срок её действия истёк";
+pub(crate) const INVALID_LINK: &str = "Ссылка недействительна или срок её действия истёк";
 
 pub(crate) async fn json_body(
     req: Request,

@@ -7,7 +7,8 @@ const web = require('/web.cjs');
 const { hashToken } = require('../../src/auth/token');
 const http = global.fetch;
 
-function receiver(letters, production) {
+exports.receiver = receiver;
+function receiver(letters, production, reset = false) {
   const options = { key: readFileSync('/smtp/key.pem'), cert: readFileSync('/smtp/cert.pem') };
   function secure(socket) {
     const reply = (line) => socket.write(line + '\r\n');
@@ -23,13 +24,28 @@ function receiver(letters, production) {
           const raw = data.join('\n');
           const plain = raw
             .split(/Content-Type: text\/plain/i)[1]
-            .split('\n\n')[1]
+            .split(/\n\n([\s\S]*)/)[1]
             .split('\n--')[0];
           const text = /base64/i.test(raw.split(/Content-Type: text\/plain/i)[1].split('\n\n')[0])
             ? Buffer.from(plain, 'base64').toString()
             : plain
                 .replace(/=\n/g, '')
                 .replace(/=([0-9A-F]{2})/g, (_, b) => String.fromCharCode(parseInt(b, 16)));
+          if (reset) {
+            data = null;
+            if (to === 'tg@example.org') {
+              letters.push({ rejected: true });
+              return reply('550 refused');
+            }
+            const subject = raw
+              .replace(/\n[ \t]+/g, ' ')
+              .match(/^Subject: (.*)$/im)[1]
+              .replace(/=\?utf-8\?b\?([^?]+)\?=/gi, (_, bytes) =>
+                Buffer.from(bytes, 'base64').toString(),
+              );
+            letters.push({ to, text, subject });
+            return reply('250 accepted');
+          }
           letters.push({ to, text });
           data = null;
           reply(

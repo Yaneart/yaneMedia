@@ -17,7 +17,7 @@ import { AuthRepository } from './auth.repository';
 import { generateToken, hashToken, isToken } from './token';
 import { LoginDto } from './dto/login.dto';
 import { ConfigService } from '@nestjs/config';
-import { MailService } from '../mail/mail.service';
+import { MailRejected, MailService } from '../mail/mail.service';
 import type { User } from '../users/entities/user.entity';
 import { AddEmailDto } from './dto/add-email.dto';
 
@@ -223,19 +223,24 @@ export class AuthService {
         this.mailService.ensureConfigured();
         const token = generateToken();
         const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
-        const saved = await this.authRepository.savePasswordResetToken({
+        const undo = await this.authRepository.savePasswordResetToken({
           userId: user.id,
           tokenHash: hashToken(token),
           expiresAt,
         });
 
-        if (saved) {
+        if (undo) {
           const url = new URL(
             '/reset-password',
             this.configService.getOrThrow<string>('FRONTEND_ORIGIN'),
           );
           url.hash = new URLSearchParams({ token }).toString();
-          await this.mailService.sendPasswordResetEmail(user.email, url.toString());
+          try {
+            await this.mailService.sendPasswordResetEmail(user.email, url.toString());
+          } catch (error) {
+            if (error instanceof MailRejected) await undo();
+            throw error;
+          }
         }
       } catch {
         // The public result must not reveal whether this email belongs to an account.

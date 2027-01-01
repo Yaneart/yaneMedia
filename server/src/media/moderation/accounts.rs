@@ -29,6 +29,7 @@ pub(super) async fn apply(
     action: &str,
     v: &Value,
     decision: &str,
+    #[cfg(feature = "contract-friends")] hub: &friends::Hub,
 ) -> Result<Response, Problem> {
     let done = S::NO_CONTENT.into_response();
     let field = v["field"].as_str().unwrap_or_default();
@@ -105,12 +106,6 @@ pub(super) async fn apply(
             banned_until=case when $2 then t+nullif($3,0)*interval '24 hours' end from stamp where id=$1::text::uuid
             returning to_char(banned_until at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')"#)
             .bind(id).bind(ban).bind(days).fetch_one(&mut *tx).await?;
-            if ban {
-                sqlx::query("delete from sessions where user_id=$1::text::uuid")
-                    .bind(id)
-                    .execute(&mut *tx)
-                    .await?;
-            }
             (if ban { "account_ban" } else { "account_unban" }, until)
         }
         "sponsor" => {
@@ -172,6 +167,18 @@ pub(super) async fn apply(
     sqlx::query("insert into moderation_events(administrator_user_id,subject_user_id,entity_id,action,detail,decision)
     values($1::text::uuid,$2::text::uuid,$3,$4::text::moderation_action,$5,$6)")
     .bind(admin).bind(id).bind(v["requestId"].as_str().unwrap_or(id)).bind(event).bind(detail).bind(decision).execute(&mut *tx).await?;
+    if event == "account_ban" {
+        #[cfg(feature = "contract-friends")]
+        {
+            hub.commit_user_revocation(tx, id).await?;
+            return Ok(done);
+        }
+        #[cfg(not(feature = "contract-friends"))]
+        sqlx::query("delete from sessions where user_id=$1::text::uuid")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
     tx.commit().await?;
     Ok(done)
 }

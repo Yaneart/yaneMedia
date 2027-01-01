@@ -4,7 +4,7 @@ if (!process.env.TEST_SMTP)
     async sendMail({ to, subject, text }) {
       if (to === 'tg@example.org' && text.includes('/reset-password#')) {
         process.send({ rejected: true });
-        throw new Error('fixture mail rejection');
+        throw Object.assign(new Error('fixture mail rejection'), { responseCode: 550 });
       }
       process.send({ to, subject, text });
     },

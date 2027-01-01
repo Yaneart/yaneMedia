@@ -2,8 +2,8 @@ use super::*;
 pub(super) use crate::media::http::component;
 use ::uuid::Uuid;
 
-// Test bridge for the room events still owned by Nest. No public event ingestion.
-pub(super) fn rooms(hub: Hub, state: Arc<App>) {
+// Manual scheduler controls in the isolated test process.
+pub(super) fn controls(hub: Hub, state: Arc<App>) {
     if std::env::var("NODE_ENV").as_deref() != Ok("test")
         || std::env::var("TEST_NOTIFICATIONS").as_deref() != Ok("1")
     {
@@ -12,24 +12,9 @@ pub(super) fn rooms(hub: Hub, state: Arc<App>) {
     tokio::spawn(async move {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:3302")
             .await
-            .expect("room fixture");
+            .expect("scheduler fixture");
         let (scan_hub, push_hub, push_app) = (hub.clone(), hub.clone(), state.clone());
-        let app = Router::new().route(
-            "/",
-            axum::routing::post(move |body: String| async move {
-                let Ok((user, actor, kind, title, expires)) =
-                    serde_json::from_str::<(String, String, String, String, i64)>(&body)
-                else {
-                    return S::BAD_REQUEST;
-                };
-                if !matches!(kind.as_str(), "invite" | "join") {
-                    return S::BAD_REQUEST;
-                }
-                hub.social(&user, &actor, &kind, Some(title), Some(expires));
-                S::NO_CONTENT
-            }),
-        );
-        let app = app
+        let app = Router::new()
             .route(
                 "/scan",
                 axum::routing::post(move || async move {
@@ -46,7 +31,7 @@ pub(super) fn rooms(hub: Hub, state: Arc<App>) {
                         .map(|_| S::NO_CONTENT)
                 }),
             );
-        axum::serve(listener, app).await.expect("room fixture");
+        axum::serve(listener, app).await.expect("scheduler fixture");
     });
 }
 
@@ -180,7 +165,7 @@ impl Hub {
             {
                 let ttl = expires.map_or(86400, |end| {
                     end.saturating_sub(
-                        (time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64,
+                        (catalog::http::now().unix_timestamp_nanos() / 1_000_000) as i64,
                     ) / 1000
                 });
                 if ttl > 0 {

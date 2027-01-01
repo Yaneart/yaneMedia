@@ -92,7 +92,7 @@ async function until(done) {
     await wait(10);
   }
 }
-exports.run = async ({ db, call, devices, session, trace, child, origin, base, restart, http }) => {
+exports.run = async ({ db, call, devices, session, trace, origin, base, restart, http }) => {
   const ids = {},
     keys = {};
   for (const [i, d] of ['a', 'b', 'tg'].entries()) {
@@ -296,41 +296,81 @@ exports.run = async ({ db, call, devices, session, trace, child, origin, base, r
     await until(() => push.length === 1);
     assert.equal(push[0].body.title, 'Заявка в друзья принята');
     assert.equal(push[0].url, '/push/b');
-    const room = (kind = 'invite', ms = 60000) =>
-      child.send({ room: [ids.a, ids.b, kind, 'Movie', Date.now() + ms] });
-    room();
+    const movie = { mediaRef: 'tmdb:123', title: 'Movie', episode: null, control: 'all' };
+    const command = async (d, path, body = {}, status = 204) => {
+      const res = await http(base + '/rooms' + path, {
+        method: 'POST',
+        headers: {
+          origin,
+          Cookie: session + '=' + devices[d][session],
+          'X-YaneMedia-CSRF': '1',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+      assert.equal(res.status, status);
+      return status === 204 ? null : (await res.json()).data;
+    };
+    const room = async () => {
+      const { id } = await command('b', '', movie, 201);
+      await command('b', '/' + id + '/invite', { userId: ids.a }, 200);
+      await command('b', '/' + id + '/end');
+    };
+    await db.query('insert into shared_watching(user_id) values($1)', [ids.a]);
+    await second.send('watching:Movie\n\n' + JSON.stringify(movie));
+    const read = async (d, path) =>
+      (
+        await (
+          await http(base + path, {
+            headers: { origin, Cookie: session + '=' + devices[d][session] },
+          })
+        ).json()
+      ).data;
+    const join = async () => {
+      const { watchId } = (await read('b', '/friends/directory')).find((u) => u.userId === ids.a);
+      await command('b', '/requests', { userId: ids.a, watchId });
+      const [request] = (await read('a', '/rooms')).requests;
+      await command('a', '/requests/' + request.id + '/reject');
+    };
+    await room();
     await until(() => second.notices.length === 2);
     const invite = second.notices[1];
     await first.send('received:' + invite.id);
     await second.send('received:other');
     await until(() => push.length === 2);
     assert.equal(push[1].body.tag, invite.id);
-    assert(push[1].ttl > 0 && push[1].ttl <= 58);
+    assert(push[1].ttl > 0 && push[1].ttl <= 598);
     await second.send('received:' + invite.id);
     await first.send('hidden');
     await second.send('hidden');
-    room('join');
+    await join();
     await until(() => push.length === 3 && telegram.length === 3);
     assert.equal(push[2].body.title, 'Запрос на совместный просмотр');
     await check('a', 200, channel('invite.site'));
     await first.send('visible');
-    room();
+    await room();
     await until(() => telegram.length === 4);
     assert.equal(first.notices.length, 0);
     await first.send('hidden');
     await check('a', 200, channel('invite.push'));
-    room();
+    await room();
     await until(() => telegram.length === 5);
     await check('a', 200, channel('invite.push', true));
-    room('invite', -1000);
+    // Delay the delivery lookup until the invitation has expired.
+    await db.query('begin; lock table telegram_bot_accounts in access exclusive mode');
+    await room();
+    require('node:fs').writeFileSync('/fixture/clock', String(Date.now() + 601000));
+    await db.query('commit');
     await until(() => telegram.length === 6);
+    require('node:fs').unlinkSync('/fixture/clock');
+    assert.equal(push.length, 3);
     await check('a', 200, set(false));
-    room();
+    await room();
     await until(() => telegram.length === 7);
     await check('a', 200, set(true));
     await check('a', 200, channel('invite.telegram'));
     status = 429;
-    room();
+    await room();
     await until(() => push.length === 4);
     assert.equal(push[3].url, '/push/tab');
     assert.equal(telegram.length, 7);
@@ -370,7 +410,7 @@ exports.run = async ({ db, call, devices, session, trace, child, origin, base, r
     await second.send('hidden');
     status = 410;
     hold = Promise.withResolvers();
-    room();
+    await room();
     await until(() => push.length === 5);
     await check('a', 204, put({ auth: Buffer.alloc(16, 1).toString('base64url') }));
     hold.resolve();
@@ -379,7 +419,7 @@ exports.run = async ({ db, call, devices, session, trace, child, origin, base, r
     assert.equal((await check('a', 200, get)).subscribed, true);
     await check('a', 204, put());
     botStatus = 403;
-    room('join');
+    await join();
     await until(() => push.length === 6 && telegram.length === 9);
     await wait(150);
     assert.equal((await check('a', 200, get)).subscribed, false);
@@ -393,7 +433,7 @@ exports.run = async ({ db, call, devices, session, trace, child, origin, base, r
     await check('a', 204, put());
     const other = 'https://web.push.apple.com/other';
     await check('tg', 204, put({ sessionKey: keys.tg, endpoint: other }));
-    room();
+    await room();
     await until(() => push.length === 8);
     assert.equal(push[6].body.tag, push[7].body.tag);
     assert.deepEqual(
@@ -406,7 +446,7 @@ exports.run = async ({ db, call, devices, session, trace, child, origin, base, r
     await db.query("update sessions set expires_at=now()-interval '1 second' where token_hash=$1", [
       hash,
     ]);
-    room();
+    await room();
     await until(() => push.length === 7);
     assert.equal(push[6].url, '/push/tab');
     assert.equal(telegram.length, 9);

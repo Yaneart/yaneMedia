@@ -57,7 +57,7 @@ pub(crate) fn router(
         .route("/api/v1/media/releases", get(releases::page))
         .route_layer(axum::middleware::from_fn(catalog::http::cache::validate))
         .with_state(app.clone());
-    let routes = Router::new();
+    let routes = moderation::router(origin.clone());
     #[cfg(feature = "contract-bot")]
     let bot = bot::Bot::load().map(Arc::new);
     #[cfg(feature = "contract-bot")]
@@ -93,7 +93,6 @@ pub(crate) fn router(
         .merge(profiles::router())
         .merge(discovery::router(origin.clone()))
         .merge(ad_videos::router(origin.clone()))
-        .merge(moderation::router(origin.clone()))
         .merge(reviews::router(origin.clone()))
         .merge(ratings::router(origin.clone()))
         .merge(favorites::router(origin.clone()))

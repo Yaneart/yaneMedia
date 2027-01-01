@@ -68,7 +68,7 @@ describePostgres('password reset with PostgreSQL', () => {
         userId: user.id,
         expiresAt: new Date(Date.now() + 60_000),
       }),
-    ).resolves.toBe(true);
+    ).resolves.toEqual(expect.any(Function));
 
     const nextHash = await hashPassword(newPassword);
     await expect(repository.resetPasswordByTokenHash(tokenHash, nextHash)).resolves.toBe(true);

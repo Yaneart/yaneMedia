@@ -121,8 +121,8 @@ async function run(mode, copy, missing = false, production = true) {
     });
   }
   if (comments) settings.TEST_COMMENTS = '1';
-  if (friends) settings.TEST_FRIENDS = '1';
-  if (friends && copy === 2)
+  if (process.argv[2] === '--friends') settings.TEST_FRIENDS = '1';
+  if ((friends || sessions || accounts) && copy === 2)
     Object.assign(settings, { TEST_AXUM_SOCKET: '1', TEST_MANUAL_HEARTBEAT: '1' });
   const adsRoot = playback ? '/fixture/ads-' + copy : '/fixture/ads';
   if (discovery) Object.assign(settings, discovery.settings);
@@ -158,6 +158,7 @@ async function run(mode, copy, missing = false, production = true) {
   let startOwner = startNest;
   const messages = [];
   child.on('message', (message) => messages.push(message));
+  const smtp = sessions && pilot && require('./registration.cjs').receiver(messages, false, true);
   try {
     for (let i = 0; ; i++) {
       assert(child.connected && i < 200);
@@ -167,10 +168,18 @@ async function run(mode, copy, missing = false, production = true) {
     if (pilot) {
       startOwner = () =>
         spawn('/' + mode + '-server', [], {
-          stdio: 'ignore',
+          stdio: settings.TEST_FRIENDS ? ['ignore', 'pipe', 'ignore'] : 'ignore',
           env: {
             ...process.env,
             ...settings,
+            ...(sessions && {
+              SMTP_HOST: '127.0.0.1',
+              SMTP_PORT: '465',
+              SMTP_USER: 'fixture',
+              SMTP_PASSWORD: 'fixture',
+              MAIL_FROM: 'test@example.org',
+              SSL_CERT_FILE: '/smtp/cert.pem',
+            }),
             AUTH_PROXY_KEY: key,
             PLAYBACK_AD_VIDEOS_ROOT: adsRoot,
             NODE_ENV: discovery || (registration && production) ? 'production' : 'test',
@@ -201,6 +210,12 @@ async function run(mode, copy, missing = false, production = true) {
           }),
         );
       if (!playbackSwitch) children.push(startOwner());
+      if (settings.TEST_FRIENDS)
+        require('node:readline')
+          .createInterface({ input: children[1].stdout })
+          .on('line', (line) => {
+            if (line.startsWith('friend:')) messages.push(JSON.parse(line.slice(7)));
+          });
     }
     if (discovery) {
       children.push(discovery.proxy(pilot && !playbackSwitch, key));
@@ -217,23 +232,27 @@ async function run(mode, copy, missing = false, production = true) {
               ? 'nest'
               : notifications
                 ? 'notifications'
-                : moderation
-                  ? 'moderation'
-                  : comments
-                    ? 'comments'
-                    : reviews
-                      ? 'reviews'
-                      : friends
-                        ? 'life'
-                        : avatars
-                          ? 'avatars'
-                          : profiles
-                            ? 'profiles'
-                            : library
-                              ? 'library'
-                              : registration
-                                ? 'registration'
-                                : 'sessions',
+                : accounts
+                  ? 'accounts'
+                  : moderation
+                    ? 'moderation'
+                    : comments
+                      ? 'comments'
+                      : reviews
+                        ? 'reviews'
+                        : friends
+                          ? 'life'
+                          : avatars
+                            ? 'avatars'
+                            : profiles
+                              ? 'profiles'
+                              : library
+                                ? 'library'
+                                : registration
+                                  ? 'registration'
+                                  : sessions
+                                    ? 'life'
+                                    : 'sessions',
         },
       });
       children.push(caddy);
@@ -322,6 +341,7 @@ async function run(mode, copy, missing = false, production = true) {
       }),
     );
   } finally {
+    if (smtp) smtp.close();
     global.fetch = http;
     for (const proc of children.reverse()) if (proc.kill()) await once(proc, 'exit');
   }
@@ -407,9 +427,15 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
       if (switching) headers.set('Connection', 'close');
       if (options.forwarded) headers.set('X-Forwarded-For', options.forwarded);
       // Nest keys by socket IP. Keep the second independent login bucket direct.
+      const revoke =
+        sessions &&
+        (/^\/auth\/(logout|request-password-reset|reset-password)$/.test(path) ||
+          path.endsWith('/account-ban'));
       const viaProxy =
         switching ||
-        (pilot && !options.direct && (path === '/auth/me' || !dispatcher || options.forwarded));
+        (pilot &&
+          !options.direct &&
+          (revoke || path === '/auth/me' || !dispatcher || options.forwarded));
       if (options.trailing) {
         const requestUrl = new URL(url);
         requestUrl.pathname += '/';
@@ -429,7 +455,8 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
         assert.equal(
           h.get('x-pilot-owner'),
           options.owner ??
-            ((library &&
+            (revoke ||
+            (library &&
               (moderation ||
                 comments ||
                 reviews ||
@@ -644,13 +671,12 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
       devices,
       session,
       trace,
-      child,
       origin,
       base: pilot ? proxy : base,
     });
   if (friends)
     return require('./friends.cjs')({
-      child,
+      heartbeat: () => (pilot ? children[1].kill('SIGUSR1') : child.send('heartbeat')),
       db,
       call,
       devices,
@@ -714,6 +740,7 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
     call,
     trace,
     base,
+    liveBase: pilot ? proxy : base,
     origin,
     session,
     flow,

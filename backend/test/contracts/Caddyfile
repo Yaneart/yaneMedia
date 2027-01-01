@@ -95,7 +95,7 @@
 			header_down X-Pilot-Owner axum
 		}
 	}
-	import friends
+	import life
 }
 
 (life) {
@@ -110,6 +110,14 @@
 }
 
 (friends) {
+	@revocation path_regexp revocation ^/api/v1/(auth/(logout|request-password-reset|reset-password)|admin/users/[^/]+/account-ban)/?$
+	handle @revocation {
+		uri strip_suffix /
+		reverse_proxy 127.0.0.1:3200 {
+			header_up X-YaneMedia-Proxy {env.AUTH_PROXY_KEY}
+			header_down X-Pilot-Owner axum
+		}
+	}
 	handle /api/v1/friends/live {
 		reverse_proxy 127.0.0.1:3200 {
 			header_down X-Pilot-Owner axum
@@ -134,6 +142,16 @@
 		}
 	}
 	import sessions
+}
+
+(accounts) {
+	@live path /api/v1/rooms /api/v1/friends/live
+	handle @live {
+		reverse_proxy 127.0.0.1:3200 {
+			header_down X-Pilot-Owner axum
+		}
+	}
+	import moderation
 }
 
 (moderation) {

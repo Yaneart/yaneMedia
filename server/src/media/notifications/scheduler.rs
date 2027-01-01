@@ -7,7 +7,7 @@ use tokio::time::{Duration, Instant, sleep, sleep_until, timeout};
 
 pub(super) fn start(app: Arc<App>, hub: Hub, workers: &mut bot::Workers) {
     if std::env::var("NODE_ENV").as_deref() == Ok("test") {
-        delivery::rooms(hub, app);
+        delivery::controls(hub, app);
         return;
     }
     let delay = Duration::from_secs(15);

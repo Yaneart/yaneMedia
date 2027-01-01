@@ -7,6 +7,8 @@ import { verificationEmail } from './verification-email';
 
 const logoContentId = 'yane-logo@yanemedia';
 
+export class MailRejected extends ServiceUnavailableException {}
+
 @Injectable()
 export class MailService {
   private readonly logger = new Logger(MailService.name);
@@ -83,9 +85,15 @@ export class MailService {
     const transport = this.getTransport();
     try {
       await transport.sendMail({ from: this.from, to, ...message });
-    } catch {
+    } catch (error) {
       this.logger.error('SMTP delivery failed');
-      throw new ServiceUnavailableException('Не удалось отправить письмо. Попробуйте позже.');
+      const code =
+        error instanceof Error && 'responseCode' in error ? error.responseCode : undefined;
+      const Failure =
+        typeof code === 'number' && code >= 400 && code < 600
+          ? MailRejected
+          : ServiceUnavailableException;
+      throw new Failure('Не удалось отправить письмо. Попробуйте позже.');
     }
   }
 }

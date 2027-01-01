@@ -5,12 +5,12 @@ use lettre::{
 };
 use std::{env, time::Duration};
 
-pub(super) struct Mail {
+pub(crate) struct Mail {
     transport: AsyncSmtpTransport<Tokio1Executor>,
     from: Mailbox,
 }
 
-pub(super) enum Failure {
+pub(crate) enum Failure {
     Rejected,
     Unknown,
 }
@@ -72,6 +72,25 @@ impl Mail {
                     ),
             )
             .map_err(|_| Failure::Rejected)?;
+        self.deliver(message).await
+    }
+
+    #[cfg(feature = "contract-friends")]
+    pub async fn reset(&self, email: Address, url: &str) -> Result<(), Failure> {
+        let text = format!(
+            "Чтобы задать новый пароль, перейдите по ссылке:\n{url}\n\nСсылка действует один час и может быть использована только один раз.\nЕсли вы не запрашивали сброс пароля, проигнорируйте письмо."
+        );
+        let message = Message::builder()
+            .from(self.from.clone())
+            .to(Mailbox::new(None, email))
+            .subject("Сброс пароля в yaneMedia")
+            .header(ContentType::TEXT_PLAIN)
+            .body(text)
+            .map_err(|_| Failure::Rejected)?;
+        self.deliver(message).await
+    }
+
+    async fn deliver(&self, message: Message) -> Result<(), Failure> {
         match tokio::time::timeout(Duration::from_secs(20), self.transport.send(message)).await {
             Ok(Ok(_)) => Ok(()),
             Ok(Err(e)) if e.is_permanent() || e.is_transient() => Err(Failure::Rejected),

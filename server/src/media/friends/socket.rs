@@ -1,7 +1,7 @@
 use super::*;
 use ::uuid::Uuid;
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
-use futures_util::{SinkExt, StreamExt};
+use futures_util::SinkExt;
 use indexmap::IndexMap;
 use rooms::voice;
 use std::{
@@ -12,10 +12,7 @@ use tokio::{
     sync::mpsc,
     time::{Duration, Instant, sleep, timeout},
 };
-use tokio_tungstenite::{
-    connect_async,
-    tungstenite::{Error, Message as Signal},
-};
+use tokio_tungstenite::tungstenite::Error;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone)]
@@ -80,7 +77,21 @@ impl Hub {
             users: Default::default(),
         };
         rooms::start(&hub);
-        if std::env::var_os("TEST_MANUAL_HEARTBEAT").is_none() {
+        if std::env::var("NODE_ENV").as_deref() == Ok("test")
+            && std::env::var_os("TEST_MANUAL_HEARTBEAT").is_some()
+        {
+            #[cfg(unix)]
+            {
+                use tokio::signal::unix::{SignalKind, signal};
+                let mut ticks = signal(SignalKind::user_defined1()).unwrap();
+                let timer = hub.clone();
+                tokio::spawn(async move {
+                    while ticks.recv().await.is_some() {
+                        timer.heartbeat();
+                    }
+                });
+            }
+        } else {
             let timer = hub.clone();
             tokio::spawn(async move {
                 loop {
@@ -212,6 +223,46 @@ impl Hub {
         false
     }
 
+    pub(in crate::media) async fn commit_user_revocation(
+        &self,
+        mut tx: sqlx::Transaction<'static, sqlx::Postgres>,
+        id: &str,
+    ) -> Result<(), Problem> {
+        let mut hashes = sqlx::query_scalar(
+            "delete from sessions where user_id=$1::text::uuid returning token_hash::text",
+        )
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await?;
+        // An expired session can already have been cleaned up by /auth/me.
+        // Snapshot connected tabs before COMMIT so a later login is not revoked.
+        if let Some(tabs) = self.users.lock().unwrap().get(&id.to_ascii_lowercase()) {
+            hashes.extend(tabs.values().map(|p| p.hash.clone()));
+        }
+        self.commit_revocation(tx, hashes).await
+    }
+
+    // Finish the commit and local fan-out even if the HTTP client disconnects.
+    pub(super) async fn commit_revocation(
+        &self,
+        tx: sqlx::Transaction<'static, sqlx::Postgres>,
+        hashes: Vec<String>,
+    ) -> Result<(), Problem> {
+        let hub = self.clone();
+        tokio::spawn(async move {
+            tx.commit().await?;
+            let hashes: HashSet<_> = hashes.into_iter().collect();
+            for tabs in hub.users.lock().unwrap().values() {
+                for peer in tabs.values().filter(|p| hashes.contains(&p.hash)) {
+                    peer.revoked.cancel();
+                }
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|_| Problem::Internal)?
+    }
+
     fn heartbeat(&self) {
         let mut checked = HashSet::new();
         for peers in self.users.lock().unwrap().values_mut() {
@@ -240,7 +291,7 @@ impl Hub {
         }
     }
 
-    fn watch(&self, id: &str, key: Uuid, raw: &str) -> Option<Value> {
+    fn watch(&self, id: &str, key: Uuid, raw: &str) -> Option<()> {
         let mut fields = raw.split('\n');
         let title = http::trim(fields.next()?);
         if title.encode_utf16().count() > 300 {
@@ -265,10 +316,10 @@ impl Hub {
             }
         }
         let mut peer = peers.shift_remove(&key)?;
-        peer.watching = next.clone();
+        peer.watching = next;
         peers.insert(key, peer);
         self.changed(id, Change::Watching);
-        Some(next)
+        Some(())
     }
 }
 
@@ -302,15 +353,6 @@ async fn send(ws: &mut WebSocket, frame: Message) -> bool {
 }
 
 async fn run(hub: Hub, id: String, hash: String, mut ws: WebSocket) {
-    // The fixture still relays logout and presence until B09-08.
-    let Ok(Ok((mut rooms, _))) = timeout(
-        Duration::from_secs(2),
-        connect_async(format!("ws://127.0.0.1:3301/{id}")),
-    )
-    .await
-    else {
-        return;
-    };
     let key = Uuid::new_v4();
     let revoked = CancellationToken::new();
     let stalled = CancellationToken::new();
@@ -345,15 +387,6 @@ async fn run(hub: Hub, id: String, hash: String, mut ws: WebSocket) {
             biased;
             _ = revoked.cancelled() => break Some(4001),
             _ = stalled.cancelled() => break None,
-            msg = rooms.next() => match msg {
-                Some(Ok(Signal::Text(s))) if s == "heartbeat" => { hub.heartbeat(); continue; }
-                Some(Ok(Signal::Text(s))) if s.starts_with("logout:") => {
-                    if s[7..] == hash { revoked.cancel(); }
-                    continue;
-                }
-                Some(Ok(Signal::Text(s))) => Message::Text(s.to_string().into()),
-                _ => break None,
-            },
             msg = rx.recv() => match msg { Some(msg) => msg, None => break None },
             msg = ws.recv() => match msg {
                 Some(Ok(Message::Pong(_))) => {
@@ -377,9 +410,8 @@ async fn run(hub: Hub, id: String, hash: String, mut ws: WebSocket) {
                     count += 1;
                     if count > 150 { break Some(1008); }
                     let Message::Text(text) = msg else { continue };
-                    let signal = if let Some(raw) = text.strip_prefix("watching:") {
-                        let Some(watching) = hub.watch(&id, key, raw) else { continue };
-                        json!({"watching":watching})
+                    if let Some(raw) = text.strip_prefix("watching:") {
+                        hub.watch(&id, key, raw);
                     } else if matches!(text.as_str(), "focused" | "visible" | "hidden") || text.starts_with("received:") {
                         let mut users=hub.users.lock().unwrap();
                         let peer=&mut users.get_mut(&id).unwrap()[&key];
@@ -389,11 +421,7 @@ async fn run(hub: Hub, id: String, hash: String, mut ws: WebSocket) {
                             peer.visibility=match text.as_str(){"focused"=>2,"visible"=>1,_=>0};
                         }
                         continue;
-                    } else { voice::message(&hub,&id,key,&mut active,&text); continue; };
-                    let write = rooms.send(Signal::Text(signal.to_string().into()));
-                    if !matches!(timeout(Duration::from_secs(2), write).await, Ok(Ok(()))) {
-                        break None;
-                    }
+                    } else { voice::message(&hub,&id,key,&mut active,&text); }
                     continue;
                 }
             }
@@ -410,20 +438,6 @@ async fn run(hub: Hub, id: String, hash: String, mut ws: WebSocket) {
         send(&mut ws, Message::Text(frame.to_string().into())).await;
     }
     hub.watch(&id, key, "");
-    // Detach presence immediately. Keep only the logout subscription during reconnect grace.
-    let _ = timeout(Duration::from_secs(1), async {
-        rooms.send(Signal::Text("disconnect".into())).await.ok()?;
-        while let Some(Ok(Signal::Text(s))) = rooms.next().await {
-            if s == "disconnected" {
-                break;
-            }
-            if s.strip_prefix("logout:") == Some(&hash) {
-                revoked.cancel();
-            }
-        }
-        Some(())
-    })
-    .await;
     if let Some(code) = code {
         send(
             &mut ws,
@@ -435,17 +449,7 @@ async fn run(hub: Hub, id: String, hash: String, mut ws: WebSocket) {
         .await;
     }
     drop(ws);
-    let grace = async {
-        while let Some(Ok(Signal::Text(s))) = rooms.next().await {
-            if s.strip_prefix("logout:") == Some(&hash) {
-                break;
-            }
-        }
-    };
-    tokio::select! {
-        _ = revoked.cancelled() => {},
-        _ = timeout(Duration::from_secs(10),grace) => {},
-    }
+    let _ = timeout(Duration::from_secs(10), revoked.cancelled()).await;
     let mut users = hub.users.lock().unwrap();
     let peers = users.get_mut(&id).unwrap();
     peers.shift_remove(&key);

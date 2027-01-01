@@ -122,6 +122,9 @@ exports.run = async ({
     for (const u of Object.keys(ids)) await open(u);
     if (roomVoice)
       await require('./room-voice.cjs')({
+        get,
+        pair,
+        connect,
         ids,
         post,
         roomPath,
