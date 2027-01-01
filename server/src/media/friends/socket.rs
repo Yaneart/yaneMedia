@@ -3,6 +3,7 @@ use ::uuid::Uuid;
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use futures_util::{SinkExt, StreamExt};
 use indexmap::IndexMap;
+use rooms::voice;
 use std::{
     collections::{HashMap, HashSet},
     sync::Mutex,
@@ -23,6 +24,7 @@ pub(in crate::media) struct Hub {
     pub(in crate::media) channels: Arc<notifications::Channels>,
     pub(in crate::media) pool: PgPool,
     pub(super) rooms: Arc<Mutex<rooms::State>>,
+    pub(super) turn: Option<Arc<voice::Turn>>,
     users: Arc<Mutex<HashMap<String, IndexMap<Uuid, Peer>>>>,
 }
 
@@ -44,7 +46,27 @@ pub(super) enum Change {
     Visibility,
 }
 
+impl Peer {
+    fn enqueue(&self, event: Utf8Bytes) {
+        if let Err(mpsc::error::TrySendError::Full(_)) = self.out.try_send(Message::Text(event)) {
+            self.stalled.cancel();
+        }
+    }
+}
+
 impl Hub {
+    pub(super) fn signal(&self, user: &str, key: Uuid, msg: Value) {
+        if let Some(peer) = self
+            .users
+            .lock()
+            .unwrap()
+            .get(user)
+            .and_then(|tabs| tabs.get(&key))
+        {
+            peer.enqueue(msg.to_string().into());
+        }
+    }
+
     pub(in crate::media) fn start(
         pool: PgPool,
         #[cfg(feature = "contract-notifications")] bot: Option<Arc<bot::Bot>>,
@@ -54,6 +76,7 @@ impl Hub {
             channels: Arc::new(notifications::Channels::load(bot)),
             pool,
             rooms: Default::default(),
+            turn: voice::Turn::load().map(Arc::new),
             users: Default::default(),
         };
         rooms::start(&hub);
@@ -134,12 +157,7 @@ impl Hub {
         let event = event.into();
         if let Some(tabs) = self.users.lock().unwrap().get(user) {
             for tab in tabs.values() {
-                // Reconnect and refetch state instead of silently losing an invalidation.
-                if let Err(mpsc::error::TrySendError::Full(_)) =
-                    tab.out.try_send(Message::Text(event.clone()))
-                {
-                    tab.stalled.cancel();
-                }
+                tab.enqueue(event.clone());
             }
         }
     }
@@ -284,7 +302,7 @@ async fn send(ws: &mut WebSocket, frame: Message) -> bool {
 }
 
 async fn run(hub: Hub, id: String, hash: String, mut ws: WebSocket) {
-    // One loopback stream per tab gives Nest Voice a stable socket identity until B09.
+    // The fixture still relays logout and presence until B09-08.
     let Ok(Ok((mut rooms, _))) = timeout(
         Duration::from_secs(2),
         connect_async(format!("ws://127.0.0.1:3301/{id}")),
@@ -321,6 +339,7 @@ async fn run(hub: Hub, id: String, hash: String, mut ws: WebSocket) {
     }
     let mut start = Instant::now();
     let mut count = 0;
+    let mut active = None;
     let code = loop {
         let frame = tokio::select! {
             biased;
@@ -370,7 +389,7 @@ async fn run(hub: Hub, id: String, hash: String, mut ws: WebSocket) {
                             peer.visibility=match text.as_str(){"focused"=>2,"visible"=>1,_=>0};
                         }
                         continue;
-                    } else { json!({"voice":text.as_str()}) };
+                    } else { voice::message(&hub,&id,key,&mut active,&text); continue; };
                     let write = rooms.send(Signal::Text(signal.to_string().into()));
                     if !matches!(timeout(Duration::from_secs(2), write).await, Ok(Ok(()))) {
                         break None;
@@ -383,9 +402,15 @@ async fn run(hub: Hub, id: String, hash: String, mut ws: WebSocket) {
             break None;
         }
     };
+    let ended = voice::disconnect(&hub, &id, key, active);
     drop(rx);
+    if code == Some(4001)
+        && let Some(frame) = ended
+    {
+        send(&mut ws, Message::Text(frame.to_string().into())).await;
+    }
     hub.watch(&id, key, "");
-    // Detach Voice immediately. Keep only the logout subscription during reconnect grace.
+    // Detach presence immediately. Keep only the logout subscription during reconnect grace.
     let _ = timeout(Duration::from_secs(1), async {
         rooms.send(Signal::Text("disconnect".into())).await.ok()?;
         while let Some(Ok(Signal::Text(s))) = rooms.next().await {
@@ -394,9 +419,6 @@ async fn run(hub: Hub, id: String, hash: String, mut ws: WebSocket) {
             }
             if s.strip_prefix("logout:") == Some(&hash) {
                 revoked.cancel();
-            }
-            if code == Some(4001) && json_ended(&s) {
-                send(&mut ws, Message::Text(s.to_string().into())).await;
             }
         }
         Some(())
@@ -431,10 +453,6 @@ async fn run(hub: Hub, id: String, hash: String, mut ws: WebSocket) {
         users.remove(&id);
         hub.changed(&id, Change::Online);
     }
-}
-
-fn json_ended(raw: &str) -> bool {
-    serde_json::from_str::<Value>(raw).is_ok_and(|v| v["type"] == "ended")
 }
 
 #[cfg(test)]

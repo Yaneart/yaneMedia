@@ -59,7 +59,13 @@ export class Voice {
       return;
     }
     const sender = call?.get(user);
-    if (!call || sender?.socket !== socket || sender.attempt !== attempt) return;
+    if (
+      !call ||
+      sender?.socket !== socket ||
+      sender.attempt !== attempt ||
+      !this.member(room, user)
+    )
+      return;
     if (type === 'leave') return this.remove(room, user, false);
     if (typeof to !== 'string' || to === user || typeof value !== 'string') return;
     const target = call.get(to);

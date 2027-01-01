@@ -125,16 +125,16 @@ module.exports = async function sockets({
     two.send(Buffer.from('watching:binary'));
     await flush(two);
     assert.deepEqual(await card(), latest);
-    await raw(base, 'b', '/rooms/requests', { userId: ids.a, watchId: latest.watchId }, 204);
+    await raw(server, 'b', '/rooms/requests', { userId: ids.a, watchId: latest.watchId }, 204);
     await frame(one, 'rooms');
     await frame(two, 'rooms');
     two.terminate();
     await frame(friend, 'refresh');
     assert.equal((await card()).watching, 'Old');
-    await raw(base, 'b', '/rooms/requests', { userId: ids.a, watchId: latest.watchId }, 404);
+    await raw(server, 'b', '/rooms/requests', { userId: ids.a, watchId: latest.watchId }, 404);
     const reconnected = await open('other');
     const room = await raw(
-      base,
+      server,
       'a',
       '/rooms',
       { control: 'owner', mediaRef: 'imdb:tt1234567', episode: null },
@@ -164,7 +164,7 @@ module.exports = async function sockets({
     await raw(base, 'other', '/auth/logout', {});
     await denied(devices.other[session], origin, 401);
     await flush(independent);
-    await raw(base, 'a', '/rooms/' + room.id + '/end', {}, 204);
+    await raw(server, 'a', '/rooms/' + room.id + '/end', {}, 204);
     const sleeping = await open('a', false);
     const ping = Promise.all([
       next(sleeping, 'ping'),

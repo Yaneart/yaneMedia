@@ -62,6 +62,7 @@ impl WatchRequest {
 
 impl Room {
     pub(super) fn closed(&self, hub: &Hub) {
+        self.call.end(hub, self.content["id"].as_str().unwrap());
         self.notify(hub);
         for user in self.invites.keys() {
             hub.notify(user, "rooms");

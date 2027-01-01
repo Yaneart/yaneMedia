@@ -1,4 +1,4 @@
-// Isolated B07 fixture. Nest still owns logout, invitations and Voice until B09.
+// Isolated B07 fixture. Nest still owns logout until B09-08.
 const { WebSocketServer, WebSocket } = require('ws');
 const { RoomsService } = require('../../src/rooms/rooms.service');
 const init = RoomsService.prototype.onModuleInit;
@@ -40,7 +40,6 @@ RoomsService.prototype.onModuleInit = function () {
       if (!peers.delete(peer)) return;
       socket.detached = true;
       if (!peers.size) live.peers.delete(id);
-      live.voice.emit('disconnect', socket);
     }
     socket.on('error', () => socket.terminate());
     socket.on('close', disconnect);
@@ -49,13 +48,9 @@ RoomsService.prototype.onModuleInit = function () {
         disconnect();
         return socket.send('disconnected');
       }
-      const { watching, voice } = JSON.parse(data);
-      if (voice !== undefined) live.voice.emit('message', id, socket, voice);
-      else {
-        peer.watching = watching;
-        peers.delete(peer);
-        peers.add(peer);
-      }
+      peer.watching = JSON.parse(data).watching;
+      peers.delete(peer);
+      peers.add(peer);
     });
   });
   server.listen(3301, '127.0.0.1');

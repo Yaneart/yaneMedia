@@ -33,7 +33,8 @@ const notifications =
 const rooms = process.argv[2] === '--rooms';
 const roomSync = process.argv[2] === '--room-sync';
 const roomChat = process.argv[2] === '--room-chat';
-const roomAccess = roomChat || roomSync || process.argv[2] === '--room-access';
+const roomVoice = process.argv[2] === '--room-voice';
+const roomAccess = roomVoice || roomChat || roomSync || process.argv[2] === '--room-access';
 const life = roomAccess
   ? require('./room-access.cjs')
   : process.argv[2] === '--room-life' && require('./room-life.cjs');
@@ -110,8 +111,8 @@ async function run(mode, copy, missing = false, production = true) {
   const key = require('node:crypto').randomBytes(32).toString('hex');
   if (notifications && production) Object.assign(settings, notifications.settings);
   if (life) life.setup(settings);
-  if (rooms) {
-    writeFileSync('/fixture/clock', String(Date.now()));
+  if (rooms || roomVoice) {
+    if (rooms) writeFileSync('/fixture/clock', String(Date.now()));
     writeFileSync('/fixture/turn', 'static-auth-secret=' + 'ab'.repeat(32));
     Object.assign(settings, {
       TEST_ROOMS: '1',
@@ -223,9 +224,7 @@ async function run(mode, copy, missing = false, production = true) {
                     : reviews
                       ? 'reviews'
                       : friends
-                        ? life
-                          ? 'life'
-                          : 'friends'
+                        ? 'life'
                         : avatars
                           ? 'avatars'
                           : profiles
@@ -606,6 +605,7 @@ async function history(mode, db, child, messages, pilot, children, key, cursorSe
       origin,
       roomSync,
       roomChat,
+      roomVoice,
     });
   if (rooms) return require('./rooms.cjs')({ db, call, devices, session, trace, base, origin });
   if (moderation)
@@ -787,11 +787,13 @@ async function main() {
                 ? 'notification checks per copy'
                 : life
                   ? roomAccess
-                    ? roomChat
-                      ? 'room chat checks per copy'
-                      : roomSync
-                        ? 'room sync checks per copy'
-                        : 'room access checks per copy'
+                    ? roomVoice
+                      ? 'room voice checks per copy'
+                      : roomChat
+                        ? 'room chat checks per copy'
+                        : roomSync
+                          ? 'room sync checks per copy'
+                          : 'room access checks per copy'
                     : 'room lifecycle checks per copy'
                   : 'friend checks per copy'
               : avatars

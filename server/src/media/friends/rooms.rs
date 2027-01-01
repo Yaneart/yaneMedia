@@ -9,6 +9,7 @@ type Members = IndexMap<String, Viewer>;
 mod access;
 mod chat;
 mod playback;
+pub(super) mod voice;
 pub(super) use access::revoke;
 use access::{Ticket, WatchRequest};
 use playback::{Clock, Viewer};
@@ -28,6 +29,7 @@ pub(super) struct Room {
     expires: i64,
     members: Members,
     chat: chat::Chat,
+    call: voice::Call,
     clock: Clock,
     generation: u64,
     wait: bool,
@@ -300,6 +302,7 @@ fn insert<'a>(
         link: None,
         outcomes: Default::default(),
         chat: Default::default(),
+        call: Default::default(),
         members: IndexMap::from([(user.to_owned(), Viewer::new(at))]),
     };
     room.notify(hub);
@@ -455,6 +458,30 @@ mod tests {
             hub.rooms.lock().unwrap().rooms[&id].snapshot(now())["members"],
             json!(["owner"])
         );
+    }
+
+    #[tokio::test]
+    async fn only_current_voice_sender_can_trigger_expiry_before_timer() {
+        let hub = hub();
+        let tab = Uuid::new_v4();
+        let mut active = None;
+        assert!(create(&hub, "owner", movie()).is_ok());
+        let id = hub.rooms.lock().unwrap().rooms.first().unwrap().0.clone();
+        let signal = |kind, attempt| json!({"room":id,"type":kind,"attempt":attempt}).to_string();
+        voice::message(&hub, "owner", tab, &mut active, &signal("join", "new"));
+        assert_eq!(active.as_ref(), Some(&id));
+        hub.rooms.lock().unwrap().rooms[&id].expires = now();
+        voice::message(
+            &hub,
+            "owner",
+            Uuid::new_v4(),
+            &mut None,
+            &signal("ice", "new"),
+        );
+        voice::message(&hub, "owner", tab, &mut active, &signal("ice", "old"));
+        assert!(hub.rooms.lock().unwrap().rooms.contains_key(&id));
+        voice::message(&hub, "owner", tab, &mut active, &signal("ice", "new"));
+        assert!(hub.rooms.lock().unwrap().rooms.is_empty());
     }
 
     #[tokio::test]

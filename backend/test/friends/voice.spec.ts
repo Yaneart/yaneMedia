@@ -1,3 +1,4 @@
+import type { turnServer } from '../../src/rooms/turn';
 import { EventEmitter } from 'node:events';
 import { WebSocket } from 'ws';
 import type { FriendsService } from '../../src/friends/friends.service';
@@ -127,16 +128,19 @@ it('issues temporary TURN credentials only to the admitted socket', () => {
     secret: 'a'.repeat(64),
   });
   const join = (user: string) => {
-    const send = jest.fn();
+    const send = jest.fn<void, [string]>();
     voice.message(
       user,
       { send, readyState: WebSocket.OPEN } as unknown as WebSocket,
       JSON.stringify({ type: 'join', room: 'r', turn: { urls: 'untrusted' } }),
     );
-    return send.mock.calls.map(([data]) => JSON.parse(data));
+    return send.mock.calls.map(
+      ([data]) => JSON.parse(data) as { turn?: ReturnType<typeof turnServer> },
+    );
   };
   expect(join('outside')[0].turn).toBeUndefined();
   const [ready] = join('member');
+  if (!ready.turn) throw new Error('Missing TURN credentials');
   expect(ready.turn.urls).toEqual([
     'turn:example.org:3478?transport=udp',
     'turn:example.org:3478?transport=tcp',
@@ -148,7 +152,33 @@ it('issues temporary TURN credentials only to the admitted socket', () => {
   expect(ready.turn.credential).toMatch(/^[A-Za-z0-9+/]{27}=$/);
   expect(ready.turn.username).not.toContain('member');
   const [other, wait] = join('other');
-  expect(other.turn.username).not.toBe(ready.turn.username);
+  expect(other.turn?.username).not.toBe(ready.turn.username);
   expect(wait.turn).toBeUndefined();
   expect(join('member')[0].turn).toBeUndefined();
+});
+
+it('expires a call before the next cleanup tick even when a signal arrives first', () => {
+  const rooms = new RoomsService(
+    { refreshRooms: jest.fn() } as unknown as FriendsService,
+    {} as FriendsSocket,
+  );
+  const { id: room, expiresAt } = rooms.create('a', {
+    control: 'owner',
+    mediaRef: 'test',
+    episode: null,
+  });
+  const send = jest.fn();
+  const socket = { send, readyState: WebSocket.OPEN } as unknown as WebSocket;
+  const message = (type: string) =>
+    rooms['voice'].message('a', socket, JSON.stringify({ room, type }));
+  message('join');
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(expiresAt);
+  try {
+    message('ice');
+    expect(send).toHaveBeenLastCalledWith(expect.stringContaining('ended'));
+    message('join');
+    expect(send).toHaveBeenLastCalledWith(expect.stringContaining('denied'));
+  } finally {
+    clock.mockRestore();
+  }
 });

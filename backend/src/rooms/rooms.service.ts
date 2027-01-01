@@ -83,7 +83,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     config: ConfigService = new ConfigService(),
   ) {
     this.voice = new Voice(
-      (id, user) => this.rooms.get(id)?.members.has(user) ?? false,
+      (id, user) => this.currentRoom(id)?.members.has(user) ?? false,
       loadTurn(config.get<string>('TURN_HOST'), config.get<string>('TURN_CONFIG_FILE')),
     );
   }
@@ -450,12 +450,18 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     return true;
   }
 
-  private active(id: string) {
+  private currentRoom(id: string) {
     const room = this.rooms.get(id);
-    if (!room || room.expiresAt <= Date.now()) {
-      if (room) this.close(room);
-      throw new NotFoundException();
+    if (room && room.expiresAt <= Date.now()) {
+      this.close(room);
+      return;
     }
+    return room;
+  }
+
+  private active(id: string) {
+    const room = this.currentRoom(id);
+    if (!room) throw new NotFoundException();
     return room;
   }
 

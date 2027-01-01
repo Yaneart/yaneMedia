@@ -8,11 +8,12 @@ publish = false
 contract-notifications = ["contract-bot", "contract-friends", "contract-comments", "dep:web-push-native"]
 contract-clock = []
 contract-bot = ["dep:subtle"]
-contract-friends = ["axum/ws", "dep:tokio-tungstenite", "dep:uuid"]
+contract-friends = ["dep:aws-lc-rs", "axum/ws", "dep:tokio-tungstenite", "dep:uuid"]
 contract-comments = []
 contract-metadata = []
 
 [dependencies]
+aws-lc-rs = { version = "1", optional = true }
 web-push-native = { version = "0.6", default-features = false, features = ["vapid"], optional = true }
 subtle = {version = "2", optional = true}
 tokio-tungstenite = { version = "0.29", optional = true }

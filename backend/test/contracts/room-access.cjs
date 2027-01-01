@@ -7,7 +7,18 @@ const { setup, advance } = require('./room-life.cjs');
 const http = global.fetch;
 exports.setup = setup;
 
-exports.run = async ({ db, call, devices, session, trace, base, origin, roomChat, roomSync }) => {
+exports.run = async ({
+  db,
+  call,
+  devices,
+  session,
+  trace,
+  base,
+  origin,
+  roomVoice,
+  roomChat,
+  roomSync,
+}) => {
   const ids = await require('./friend-users.cjs')(db, devices, session);
   const labels = new Map();
   const label = (id) => {
@@ -54,8 +65,10 @@ exports.run = async ({ db, call, devices, session, trace, base, origin, roomChat
         return next(ws, 'pong');
       }),
     );
-  async function frames(a, b, c = 0) {
-    const expected = [a, b, c].map((n) => (Array.isArray(n) ? n : Array(n).fill('rooms')));
+  async function frames(a, b, c = 0, ...extra) {
+    const expected = [a, b, c, ...extra].map((n) =>
+      Array.isArray(n) ? n : Array(n).fill('rooms'),
+    );
     for (
       let i = 0;
       i < 60 && Object.values(events).some((v, j) => v.length < expected[j].length);
@@ -63,8 +76,11 @@ exports.run = async ({ db, call, devices, session, trace, base, origin, roomChat
     )
       await wait(25);
     await flush();
-    assert.deepEqual(Object.values(events), expected);
-    trace.push({ rooms: Object.values(events).map((v) => v.splice(0)) });
+    const actual = Object.values(events).map((v) =>
+      v.splice(0).map((s) => (s.startsWith('{') ? JSON.parse(s) : s)),
+    );
+    assert.deepEqual(actual, expected);
+    trace.push({ rooms: actual });
   }
   const movie = { mediaRef: 'tmdb:123', title: 'Film', episode: null, control: 'all' };
   const roomPath = (room) => {
@@ -86,10 +102,10 @@ exports.run = async ({ db, call, devices, session, trace, base, origin, roomChat
   await connect('a', 'b');
   await db.query('insert into shared_watching(user_id) values($1),($2)', [ids.a, ids.b]);
   const before = await snapshot();
-  async function open(u) {
+  async function open(u, account = u) {
     const ws = (sockets[u] = new WebSocket(base.replace('http:', 'ws:') + '/friends/live', {
       origin,
-      headers: { Cookie: session + '=' + devices[u][session] },
+      headers: { Cookie: session + '=' + devices[account][session] },
     }));
     ws.on('message', (data) => {
       if (data.toString() !== 'refresh') events[u].push(data.toString());
@@ -104,7 +120,21 @@ exports.run = async ({ db, call, devices, session, trace, base, origin, roomChat
   }
   try {
     for (const u of Object.keys(ids)) await open(u);
-    if (roomChat)
+    if (roomVoice)
+      await require('./room-voice.cjs')({
+        ids,
+        post,
+        roomPath,
+        ticket,
+        sockets,
+        events,
+        open,
+        disconnect,
+        frames,
+        snapshot,
+        before,
+      });
+    else if (roomChat)
       await require('./room-chat.cjs')({
         db,
         ids,
