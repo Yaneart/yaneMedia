@@ -157,7 +157,7 @@ EOF
   if [[ $1 == --media-switch || $1 == --sync ]]; then suite=sync; probe+=(-v "$bins/catalog-sync:/catalog-sync:ro" -v "$bins/catalog-cleanup:/catalog-cleanup:ro"); fi
   if [[ $1 == --media-switch ]]; then
     probe+=(-v "$PWD/../frontend/index.html:/template.html:ro" -v "$PWD/../frontend/index.html:/srv/index.html:ro"
-      -v "$PWD/scripts/probe-discovery.mjs:/discovery.mjs:ro")
+      -v "$PWD/../scripts/probes:/probes:ro")
   fi
   if [[ $1 == --pages ]]; then suite=pages; probe+=(-v "$PWD/../frontend/index.html:/template.html:ro"); fi
   if [[ $1 == --availability || $1 == --stream ]]; then suite=availability; fi

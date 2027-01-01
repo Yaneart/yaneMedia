@@ -143,6 +143,14 @@ exports.check = async (context) => {
         calls,
       });
     if (pilot) {
+      for (const args of [[], ['--kind', 'series'], ['--rounds', '4'], ['--bad', 'x']]) {
+        await assert.rejects(
+          promisify(execFile)('/probe', args.length ? ['--query', 'North', ...args] : [], {
+            env: exports.settings,
+          }),
+          { code: 1, stdout: '', stderr: /--query TITLE/ },
+        );
+      }
       const { stdout } = await promisify(execFile)('/probe', ['--query', 'North'], {
         env: exports.settings,
       });

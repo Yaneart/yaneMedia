@@ -246,6 +246,16 @@ async function sweep({ db, root, pilot, database, files, current, trace, read })
       repo,
       store,
     );
+  if (pilot) {
+    assert.throws(
+      () =>
+        execFileSync('/avatar-cleanup', ['--apply', '--delete'], {
+          env: { DATABASE_URL: database, PROFILE_ASSETS_ROOT: root },
+          stdio: 'pipe',
+        }),
+      { status: 1, message: /usage: avatar-cleanup/ },
+    );
+  }
   for (const apply of [false, true, true]) {
     const report = pilot
       ? JSON.parse(

@@ -1,4 +1,7 @@
+import { parseArgs } from 'node:util';
 import { performance } from 'node:perf_hooks';
+
+parseArgs();
 
 const DEFAULT_BASE_URL = 'http://localhost:3000/api/v1';
 const REQUEST_TIMEOUT_MS = 90_000;

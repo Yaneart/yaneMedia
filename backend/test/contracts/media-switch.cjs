@@ -145,10 +145,21 @@ module.exports = async ({ cli, cleanup, snapshot }) => {
           }
           assert.deepEqual(await request(oldUrl), oldBytes);
           assert.equal((await request('catalog/south')).title, 'South');
-          const { stdout } = await promisify(execFile)(process.execPath, ['/discovery.mjs'], {
-            env: { ...process.env, DISCOVERY_PROBE_BASE_URL: origin + '/api/v1' },
-          });
+          const { stdout } = await promisify(execFile)(
+            process.execPath,
+            ['/probes/probe-discovery.mjs'],
+            {
+              env: { ...process.env, DISCOVERY_PROBE_BASE_URL: origin + '/api/v1' },
+            },
+          );
           fs.writeFileSync('/output/' + mode + '-' + owner + '.discovery', stdout);
+          assert.deepEqual(
+            stdout
+              .trim()
+              .split('\n')
+              .map((line) => JSON.parse(line).status),
+            Array(6).fill(200),
+          );
           for (const path of [
             'search?query=North&type=movie',
             'kids/search?query=North',
@@ -175,6 +186,7 @@ module.exports = async ({ cli, cleanup, snapshot }) => {
           current = after;
           assert.deepEqual(await request(oldUrl), oldBytes);
           assert.equal((await request('catalog/legacy')).title, 'Север');
+          if (rust) await probes();
           await interrupt(child, rust);
           fs.writeFileSync(
             '/output/' + mode + '-' + owner + '.json',
@@ -191,3 +203,51 @@ module.exports = async ({ cli, cleanup, snapshot }) => {
     caddy.kill();
   }
 };
+
+// The fixture only serves North, South and Moon. Missing real titles must fail visibly.
+async function probes() {
+  for (const [name, count] of Object.entries({
+    'media-providers': 7,
+    'media-platform': 8,
+    'kodik-coverage': 31,
+    'anime-matrix': 2,
+  })) {
+    await assert.rejects(
+      promisify(execFile)(process.execPath, [`/probes/probe-${name}.mjs`], {
+        env: { MEDIA_PROBE_BASE_URL: origin + '/api/v1', MEDIA_PROBE_IDS: '21' },
+        timeout: 90000,
+      }),
+      ({ code, stdout, stderr }) => {
+        fs.writeFileSync('/output/' + name + '.jsonl', stdout);
+        assert.equal(code, 1);
+        assert.equal(stderr, '');
+        const rows = stdout
+          .trim()
+          .split('\n')
+          .map((line) => JSON.parse(line));
+        assert.equal(rows.length, count);
+        if (name === 'media-providers') {
+          assert.ok(rows.every((row) => [404, 503].includes(row.status)));
+        } else if (name === 'media-platform') {
+          assert.ok(
+            rows.every(
+              (row) => row.result === 'FAIL' && /^(503 |No |Search results)/.test(row.error),
+            ),
+          );
+        } else if (name === 'kodik-coverage') {
+          assert.ok(
+            rows
+              .slice(0, -1)
+              .every((row) => row.status === 'search-miss' || /^503 /.test(row.error)),
+          );
+          assert.equal(rows.at(-1).summary.anime.kodik, 0);
+        } else {
+          assert.equal(rows[0].aniListId, 21);
+          assert.match(rows[0].error, /^503 /);
+          assert.deepEqual(rows[1], { summary: { ERROR: 1 }, checked: 1 });
+        }
+        return true;
+      },
+    );
+  }
+}

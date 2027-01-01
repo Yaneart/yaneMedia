@@ -1,3 +1,7 @@
+import { parseArgs } from 'node:util';
+
+parseArgs();
+
 const baseUrl = (process.env.MEDIA_PROBE_BASE_URL ?? 'http://localhost:3000/api/v1').replace(
   /\/+$/,
   '',

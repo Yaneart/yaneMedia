@@ -1,8 +1,12 @@
+import { parseArgs } from 'node:util';
+
+parseArgs();
+
 const baseUrl = (process.env.MEDIA_PROBE_BASE_URL ?? 'http://localhost:3000/api/v1').replace(
   /\/+$/,
   '',
 );
-const concurrency = Math.max(1, Number(process.env.MEDIA_PROBE_CONCURRENCY ?? 2));
+const concurrency = Number(process.env.MEDIA_PROBE_CONCURRENCY ?? 2);
 
 const anime = [
   ['Frieren', 154587],
@@ -66,17 +70,17 @@ const anime = [
   ['Delicious in Dungeon', 153518],
 ];
 
-const selectedIds = new Set(
-  (process.env.MEDIA_PROBE_IDS ?? '')
-    .split(',')
-    .map((value) => value.trim())
-    .filter(Boolean)
-    .map(Number)
-    .filter(Number.isInteger),
-);
+const ids = process.env.MEDIA_PROBE_IDS?.trim();
+const selectedIds = new Set(ids ? ids.split(',').map(Number) : []);
 const selectedAnime = selectedIds.size
   ? anime.filter(([, aniListId]) => selectedIds.has(aniListId))
   : anime;
+if (selectedIds.size && selectedAnime.length !== selectedIds.size) {
+  throw new Error('MEDIA_PROBE_IDS must list known AniList IDs from the matrix');
+}
+if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
+  throw new Error('MEDIA_PROBE_CONCURRENCY must be a positive integer');
+}
 
 const delay = (durationMs) => new Promise((resolve) => setTimeout(resolve, durationMs));
 
@@ -217,7 +221,7 @@ const results = Array(selectedAnime.length);
 let nextIndex = 0;
 
 await Promise.all(
-  Array.from({ length: concurrency }, async () => {
+  Array.from({ length: Math.min(concurrency, selectedAnime.length) }, async () => {
     while (nextIndex < selectedAnime.length) {
       const index = nextIndex++;
       const result = await probe(selectedAnime[index], index);

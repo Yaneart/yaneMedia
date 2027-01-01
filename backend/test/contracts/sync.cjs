@@ -113,7 +113,8 @@ async function scenario(mode, rustReader) {
       if new.status='published' then perform pg_advisory_xact_lock(990);end if;return new;end$$;
       create trigger gate before update on catalog_revisions for each row execute function gate();
       select pg_advisory_lock(990)`);
-      const writing = command(publisher);
+      let writing = command(publisher);
+      const writer = command.child;
       writing.catch(() => {});
       try {
         for (let i = 0; i < 1000; i++) {
@@ -135,12 +136,23 @@ async function scenario(mode, rustReader) {
         );
         assert.deepEqual((await snapshot(db)).items, before.items);
         assert.deepEqual(await read(page + '&gate'), old);
+        if (publisher) {
+          assert.ok(writer.kill('SIGKILL'));
+          await assert.rejects(writing, { signal: 'SIGKILL' });
+        }
       } finally {
         await db.query('select pg_advisory_unlock(990)');
       }
+      if (publisher) {
+        // PostgreSQL may still be finishing the blocked statement after the client died.
+        await db.query("set local lock_timeout='5s'; select pg_advisory_xact_lock(72152,1)");
+        assert.deepEqual((await snapshot(db)).items, before.items);
+        await assert.rejects(command(true, 'cleanup', '--delete'), /staging revision/);
+        writing = command(true);
+      }
       const first = await writing;
-      assert.equal(first.reusedAssets, publisher ? 3 : 0);
-      assert.equal(first.downloadedAssets, publisher ? 1 : 4);
+      assert.equal(first.reusedAssets, publisher ? 4 : 0);
+      assert.equal(first.downloadedAssets, publisher ? 0 : 4);
       assert.deepEqual(first.changes, dry.changes);
       const current = await snapshot(db);
       const fresh = await read(page + '&fresh', old.tag);
@@ -289,7 +301,7 @@ async function main() {
 main();
 
 function cli(name) {
-  return async (rust, ...args) => {
+  const command = async (rust, ...args) => {
     const clean = args[0] === 'cleanup';
     if (clean) args.shift();
     const env = {
@@ -308,21 +320,21 @@ function cli(name) {
           clean ? 'src/scripts/cleanup-editorial-assets.ts' : 'test/contracts/sync-fixture.cjs',
         ];
     try {
-      const { stdout, stderr } = await promisify(execFile)(
-        executable[0],
-        [...executable.slice(1), ...args],
-        {
-          env,
-          timeout: 65000,
-        },
-      );
+      const running = promisify(execFile)(executable[0], [...executable.slice(1), ...args], {
+        env,
+        timeout: 65000,
+      });
+      command.child = running.child;
+      const { stdout, stderr } = await running;
       fs.appendFileSync('/output/' + name + '.cli', stderr + stdout);
       return JSON.parse(stdout.slice(stdout.indexOf('{')));
     } catch (e) {
       fs.appendFileSync('/output/' + name + '.cli', e.stdout + e.stderr);
+      if (rust && !e.signal) assert.equal(e.code, 1);
       throw e;
     }
   };
+  return command;
 }
 async function cleanup(db, command, rust) {
   const old = new Date('2000-01-01T00:00:00.000Z');
