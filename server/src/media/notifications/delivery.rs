@@ -3,6 +3,7 @@ pub(super) use crate::media::http::component;
 use ::uuid::Uuid;
 
 // Manual scheduler controls in the isolated test process.
+#[cfg(feature = "contract-fixtures")]
 pub(super) fn controls(hub: Hub, state: Arc<App>) {
     if std::env::var("NODE_ENV").as_deref() != Ok("test")
         || std::env::var("TEST_NOTIFICATIONS").as_deref() != Ok("1")
@@ -49,7 +50,7 @@ impl Hub {
         }
         let hub = self.clone();
         let (user, actor, kind) = (user.to_owned(), actor.to_owned(), kind.to_owned());
-        tokio::spawn(async move {
+        self.tasks.spawn(async move {
             if hub
                 .deliver(&user, &actor, &kind, detail, expires)
                 .await

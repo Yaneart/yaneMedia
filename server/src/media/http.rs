@@ -28,7 +28,7 @@ pub(crate) fn router(
     pool: PgPool,
     service: Service,
     warmup: &mut Option<tokio::task::JoinHandle<()>>,
-    #[cfg(feature = "contract-bot")] workers: &mut bot::Workers,
+    workers: &mut bot::Workers,
     root: std::path::PathBuf,
     template: Option<Url>,
     origin: HeaderValue,
@@ -44,9 +44,6 @@ pub(crate) fn router(
         artwork: artwork::Cache::new(root),
         pages: seo::Pages::new(origin.to_str().unwrap().to_owned(), template),
     });
-    if std::env::var("YANEMEDIA_RELEASE_WARMUP").as_deref() == Ok("1") {
-        *warmup = Some(tokio::spawn(app.clone().warm()));
-    }
     let recommendations = Router::new()
         .route(
             "/api/v1/media/{locator}/recommendations",
@@ -57,24 +54,17 @@ pub(crate) fn router(
         .route("/api/v1/media/releases", get(releases::page))
         .route_layer(axum::middleware::from_fn(catalog::http::cache::validate))
         .with_state(app.clone());
-    let routes = moderation::router(origin.clone());
-    #[cfg(feature = "contract-bot")]
+    let routes = moderation::router(origin.clone()).merge(friends::router(origin.clone()));
     let bot = bot::Bot::load().map(Arc::new);
-    #[cfg(feature = "contract-bot")]
-    let routes = routes.merge(bot::router(origin.clone(), &app, workers, bot.clone()));
-    #[cfg(feature = "contract-comments")]
+    let hub = friends::Hub::start(pool.clone(), bot.clone(), workers);
+    if !cfg!(feature = "contract-fixtures")
+        || std::env::var("YANEMEDIA_RELEASE_WARMUP").as_deref() == Ok("1")
+    {
+        *warmup = Some(tokio::spawn(app.clone().warm()));
+    }
+    let routes = routes.merge(bot::router(origin.clone(), &app, workers, bot));
     let routes = routes.merge(comments::router(origin.clone()));
-    #[cfg(feature = "contract-friends")]
-    let routes = routes.merge(friends::router(origin.clone()));
-    #[cfg(feature = "contract-friends")]
-    let hub = friends::Hub::start(
-        pool.clone(),
-        #[cfg(feature = "contract-notifications")]
-        bot,
-    );
-    #[cfg(feature = "contract-notifications")]
     let routes = routes.merge(notifications::router(origin.clone(), &hub, &app, workers));
-    #[cfg(feature = "contract-friends")]
     let routes = routes.layer(axum::Extension(hub));
     routes
         .route("/api/v1/media/kids/search", get(feeds::search))

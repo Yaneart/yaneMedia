@@ -43,12 +43,17 @@ async fn serve(
     let origin = config.origin;
     let root = std::sync::Arc::new(std::fs::File::open(&config.media_root)?);
     let mut warmup = None;
-    #[cfg(feature = "contract-bot")]
-    let mut bot = media::bot::Workers::default();
+    if !cfg!(feature = "contract-fixtures") {
+        root.try_lock().map_err(|_| {
+            std::io::Error::other("cannot lock MEDIA_ASSETS_ROOT for exclusive Public use")
+        })?;
+    }
+    let mut workers = media::bot::Workers::default();
     let seo = pool.is_some() && config.template.is_some();
+    let readiness = pool.clone();
     let app = Router::new()
         .route("/api/v1/health", get(health))
-        .route("/api/v1/health/ready", get(ready))
+        .route("/api/v1/health/ready", get(move || ready(readiness)))
         .route("/api/v1/health/ready/torrent", get(torrent_ready))
         .route("/api/v1/media/assets/{kind}/{key}", get(assets::serve))
         .route(
@@ -59,15 +64,20 @@ async fn serve(
             "/api/v1/media/assets/{kind}/{key}/{profile}/{width}",
             get(assets::serve),
         )
-        .with_state(root)
+        .with_state(root.clone())
         .merge(
             pool.map(|pool| {
-                auth::router(pool.clone(), origin.clone(), config.session).merge(media::router(
+                auth::router(
+                    pool.clone(),
+                    origin.clone(),
+                    config.session,
+                    workers.pending.clone(),
+                )
+                .merge(media::router(
                     pool,
                     engine,
                     &mut warmup,
-                    #[cfg(feature = "contract-bot")]
-                    &mut bot,
+                    &mut workers,
                     config.media_root.join("external"),
                     config.template,
                     origin.clone(),
@@ -103,20 +113,22 @@ async fn serve(
             eprintln!("TCP_NODELAY failed: {error}");
         }
     });
-    axum::serve(
+    let cancel = workers.cancel.clone();
+    let result = axum::serve(
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
     .with_graceful_shutdown(async move {
         shutdown().await;
-        #[cfg(feature = "contract-bot")]
-        bot.stop().await;
+        cancel.cancel();
         if let Some(task) = warmup {
             task.abort();
             let _ = task.await;
         }
     })
-    .await
+    .await;
+    workers.stop().await;
+    result
 }
 
 async fn shutdown() {
@@ -143,8 +155,25 @@ async fn health() -> impl IntoResponse {
 const READINESS_HEADERS: [(HeaderName, &str); 2] =
     [(CONTENT_TYPE, JSON), (CACHE_CONTROL, "no-store")];
 
-async fn ready() -> impl IntoResponse {
+async fn ready(pool: Option<sqlx::PgPool>) -> impl IntoResponse {
+    if let Some(pool) = pool
+        && !matches!(
+            tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                sqlx::query_scalar::<_, i32>("select 1").fetch_one(&pool)
+            )
+            .await,
+            Ok(Ok(1))
+        )
+    {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            READINESS_HEADERS,
+            r#"{"error":{"code":"SERVICE_UNAVAILABLE","message":"Database unavailable"}}"#,
+        );
+    }
     (
+        StatusCode::OK,
         READINESS_HEADERS,
         r#"{"data":{"status":"ready","features":{"torrent":{"status":"disabled"}}}}"#,
     )
@@ -165,7 +194,11 @@ async fn not_found() -> Response {
 
 async fn http(req: Request, next: Next, origin: HeaderValue) -> Response {
     let method = req.method().clone();
-    let path = req.uri().path().to_owned();
+    let path = req
+        .extensions()
+        .get::<axum::extract::MatchedPath>()
+        .map_or("unmatched", |p| p.as_str())
+        .to_owned();
     let mut response = if method == Method::OPTIONS {
         let mut res = StatusCode::NO_CONTENT.into_response();
         let headers = res.headers_mut();

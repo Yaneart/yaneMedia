@@ -1,4 +1,3 @@
-//! The pilot is built only with contract-friends until the socket and rooms move together.
 use super::http::uuid;
 use super::*;
 use crate::auth::{self, Session};

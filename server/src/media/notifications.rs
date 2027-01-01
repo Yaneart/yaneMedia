@@ -1,4 +1,3 @@
-//! Contract pilot for notification preferences, inbox and delivery.
 use super::friends::Hub;
 use super::*;
 use crate::auth::{self, Session};

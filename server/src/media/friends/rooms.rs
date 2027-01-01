@@ -113,9 +113,13 @@ fn cleanup(hub: &Hub, state: &mut State, at: i64) {
 
 pub(super) fn start(hub: &Hub) {
     let hub = hub.clone();
-    tokio::spawn(async move {
-        loop {
-            tokio::time::sleep(Duration::from_secs(2)).await;
+    hub.tasks.clone().spawn(async move {
+        while hub
+            .stop
+            .run_until_cancelled(tokio::time::sleep(Duration::from_secs(2)))
+            .await
+            .is_some()
+        {
             cleanup(&hub, &mut hub.rooms.lock().unwrap(), now());
         }
     });
@@ -383,8 +387,8 @@ mod tests {
             sqlx::postgres::PgPoolOptions::new()
                 .connect_lazy("postgres://localhost/test")
                 .unwrap(),
-            #[cfg(feature = "contract-notifications")]
             None,
+            &bot::Workers::default(),
         )
     }
 

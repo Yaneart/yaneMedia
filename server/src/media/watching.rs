@@ -122,7 +122,6 @@ async fn watching(
     ))
 }
 
-#[cfg(feature = "contract-bot")]
 pub(super) async fn recent(pool: &PgPool, owner: &str) -> Result<Vec<Value>, Problem> {
     entries(pool, owner, vec![], None, None).await
 }

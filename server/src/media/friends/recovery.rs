@@ -19,10 +19,11 @@ struct Recovery {
 
 pub(super) fn router() -> Router<Arc<App>> {
     let ms = std::env::var("PASSWORD_RESET_MIN_RESPONSE_MS")
+        .unwrap_or_else(|_| "500".into())
+        .parse::<u64>()
         .ok()
-        .and_then(|v| v.parse().ok())
         .filter(|n| *n <= 5000)
-        .unwrap_or(500);
+        .expect("invalid PASSWORD_RESET_MIN_RESPONSE_MS");
     Router::new()
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/auth/request-password-reset", post(handle))
@@ -104,7 +105,7 @@ async fn handle(
             };
             let deadline = tokio::time::Instant::now() + state.delay;
             // A lost HTTP response must not interrupt compensation after a rejection.
-            let task = tokio::spawn(async move {
+            let task = hub.tasks.clone().spawn(async move {
                 if let Some(mail) = &state.mail {
                     issue(&hub.pool, mail, email, &origin).await?;
                 }

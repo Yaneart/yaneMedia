@@ -9,7 +9,7 @@ if [[ ${1:-} == --catalog ]]; then
   suite=catalog
   features=(--features contract-clock)
 fi
-cargo build --locked -p yanemedia-server --bins "${features[@]}"
+cargo build --locked -p yanemedia-server --features contract-fixtures --bins "${features[@]}"
 work=$(mktemp -d "${TMPDIR:?Set TMPDIR to a private task directory}/switch.XXXXXXXX")
 work=$(realpath "$work")
 db= app= source_id=

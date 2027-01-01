@@ -131,27 +131,29 @@ pub(super) async fn change(
         peer.to_owned(),
         action.to_owned(),
     );
-    tokio::spawn(async move {
-        tx.commit().await?;
-        if matches!(action.as_str(), "remove" | "block") {
-            rooms::revoke(&hub, &id, &peer, &action);
-        }
-        #[cfg(feature = "contract-notifications")]
-        if matches!(action.as_str(), "request" | "accept") {
-            hub.social(&peer, &id, &action, None, None);
-        }
-        if std::env::var("NODE_ENV").as_deref() == Ok("test")
-            && std::env::var_os("TEST_FRIENDS").is_some()
-            && matches!(action.as_str(), "request" | "accept" | "remove" | "block")
-        {
-            println!("friend:{}", json!({"actor":id,"user":peer,"kind":action}));
-        }
-        hub.notify(&id, "refresh");
-        hub.notify(&peer, "refresh");
-        Ok::<_, sqlx::Error>(())
-    })
-    .await
-    .map_err(|_| Problem::Internal)??;
+    hub.tasks
+        .clone()
+        .spawn(async move {
+            tx.commit().await?;
+            if matches!(action.as_str(), "remove" | "block") {
+                rooms::revoke(&hub, &id, &peer, &action);
+            }
+            if matches!(action.as_str(), "request" | "accept") {
+                hub.social(&peer, &id, &action, None, None);
+            }
+            #[cfg(feature = "contract-fixtures")]
+            if std::env::var("NODE_ENV").as_deref() == Ok("test")
+                && std::env::var_os("TEST_FRIENDS").is_some()
+                && matches!(action.as_str(), "request" | "accept" | "remove" | "block")
+            {
+                println!("friend:{}", json!({"actor":id,"user":peer,"kind":action}));
+            }
+            hub.notify(&id, "refresh");
+            hub.notify(&peer, "refresh");
+            Ok::<_, sqlx::Error>(())
+        })
+        .await
+        .map_err(|_| Problem::Internal)??;
     Ok(S::NO_CONTENT.into_response())
 }
 

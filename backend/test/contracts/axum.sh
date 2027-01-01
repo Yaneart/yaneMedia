@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 
-cargo build --locked -p yanemedia-server --bin yanemedia-public
+cargo build --locked -p yanemedia-server --features contract-fixtures --bin yanemedia-public
 work=$(mktemp -d "${TMPDIR:?Set TMPDIR to a private task directory}/axum.XXXXXXXX")
 work=$(realpath "$work")
 pid=

@@ -78,10 +78,14 @@ async function check(db) {
     );
     assert(rows.length >= 2 && rows.every((row) => row.stopped));
     await ads(500);
-    for (const server of servers) server.verify();
+    servers[0].verify();
+    const ready = () => fetch(servers[1].base + '/api/v1/health/ready');
+    assert.equal((await ready()).status, 503);
+    assert.equal((await fetch(servers[1].base + '/api/v1/health')).status, 200);
     for (const server of servers) server.rejectStartup();
     await db.query('ALTER DATABASE pilot ALLOW_CONNECTIONS true');
     await ads(200);
+    assert.equal((await ready()).status, 200);
     console.log('Both servers recovered without restart');
   } finally {
     for (const { child } of servers) child.kill();

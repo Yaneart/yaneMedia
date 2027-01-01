@@ -29,7 +29,7 @@ pub(super) async fn apply(
     action: &str,
     v: &Value,
     decision: &str,
-    #[cfg(feature = "contract-friends")] hub: &friends::Hub,
+    hub: &friends::Hub,
 ) -> Result<Response, Problem> {
     let done = S::NO_CONTENT.into_response();
     let field = v["field"].as_str().unwrap_or_default();
@@ -168,16 +168,8 @@ pub(super) async fn apply(
     values($1::text::uuid,$2::text::uuid,$3,$4::text::moderation_action,$5,$6)")
     .bind(admin).bind(id).bind(v["requestId"].as_str().unwrap_or(id)).bind(event).bind(detail).bind(decision).execute(&mut *tx).await?;
     if event == "account_ban" {
-        #[cfg(feature = "contract-friends")]
-        {
-            hub.commit_user_revocation(tx, id).await?;
-            return Ok(done);
-        }
-        #[cfg(not(feature = "contract-friends"))]
-        sqlx::query("delete from sessions where user_id=$1::text::uuid")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        hub.commit_user_revocation(tx, id).await?;
+        return Ok(done);
     }
     tx.commit().await?;
     Ok(done)

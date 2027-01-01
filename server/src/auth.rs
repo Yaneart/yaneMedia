@@ -29,12 +29,17 @@ pub(crate) fn generate_token() -> Option<String> {
     Some(URL_SAFE_NO_PAD.encode(random))
 }
 
-pub(crate) fn router(pool: PgPool, origin: HeaderValue, session: SessionConfig) -> Router {
+pub(crate) fn router(
+    pool: PgPool,
+    origin: HeaderValue,
+    session: SessionConfig,
+    tasks: tokio_util::task::TaskTracker,
+) -> Router {
     Router::new()
         .route("/api/v1/auth/me", get(me))
         .with_state(pool.clone())
         .merge(profile::router(pool.clone(), origin.clone()))
-        .merge(registration::router(pool, origin, session))
+        .merge(registration::router(pool, origin, session, tasks))
 }
 
 pub struct Session {
@@ -124,7 +129,6 @@ pub(crate) fn token_hash(headers: &HeaderMap) -> Option<String> {
     Some(digest(&token))
 }
 
-#[cfg(feature = "contract-notifications")]
 pub(crate) fn push_key(headers: &HeaderMap) -> Option<String> {
     cookie(headers, "yanemedia_session").map(|token| digest(format!("push:{token}")))
 }

@@ -18,6 +18,7 @@ mod provider;
 mod telegram;
 
 struct Credentials {
+    tasks: tokio_util::task::TaskTracker,
     telegram: Option<provider::Provider>,
     pool: PgPool,
     origin: HeaderValue,
@@ -26,7 +27,12 @@ struct Credentials {
     session: SessionConfig,
 }
 
-pub(super) fn router(pool: PgPool, origin: HeaderValue, session: SessionConfig) -> Router {
+pub(super) fn router(
+    pool: PgPool,
+    origin: HeaderValue,
+    session: SessionConfig,
+    tasks: tokio_util::task::TaskTracker,
+) -> Router {
     Router::new()
         .route("/api/v1/auth/login", post(handle))
         .route("/api/v1/auth/register", post(handle))
@@ -38,6 +44,7 @@ pub(super) fn router(pool: PgPool, origin: HeaderValue, session: SessionConfig) 
         .route("/api/v1/auth/email/add", post(handle))
         .route("/api/v1/auth/email/confirm", post(handle))
         .with_state(Arc::new(Credentials {
+            tasks,
             telegram: provider::Provider::load(),
             pool,
             session,
@@ -260,15 +267,20 @@ impl Credentials {
         let name = name.to_owned();
         if let Some(user) = owner {
             let password = password.to_owned();
-            return tokio::spawn(async move {
-                self.add_email(user, email, password, session.unwrap())
-                    .await
-            })
-            .await
-            .unwrap_or_else(|_| Ok(internal_error()));
+            return self
+                .tasks
+                .clone()
+                .spawn(async move {
+                    self.add_email(user, email, password, session.unwrap())
+                        .await
+                })
+                .await
+                .unwrap_or_else(|_| Ok(internal_error()));
         }
         let password = register.then(|| password.to_owned());
-        tokio::spawn(async move { self.issue(email, &name, password).await })
+        self.tasks
+            .clone()
+            .spawn(async move { self.issue(email, &name, password).await })
             .await
             .unwrap_or_else(|_| Ok(internal_error()))
     }
@@ -540,6 +552,27 @@ pub(super) async fn lock_owner(
     .bind(id)
     .fetch_optional(&mut **tx)
     .await
+}
+
+pub(crate) fn validate_channels() -> Result<(), &'static str> {
+    let configured = |keys: &[&str]| {
+        keys.iter()
+            .any(|key| std::env::var(key).is_ok_and(|v| !v.trim().is_empty()))
+    };
+    if configured(&[
+        "TELEGRAM_CLIENT_ID",
+        "TELEGRAM_REDIRECT_URI",
+        "TELEGRAM_CLIENT_SECRET",
+    ]) && provider::Provider::load().is_none()
+    {
+        return Err("invalid Telegram OAuth configuration");
+    }
+    if configured(&["SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "MAIL_FROM"])
+        && Mail::load().is_none()
+    {
+        return Err("invalid SMTP configuration");
+    }
+    Ok(())
 }
 
 #[cfg(test)]

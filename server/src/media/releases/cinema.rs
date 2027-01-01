@@ -152,7 +152,6 @@ impl Window {
             .then_some(date)
     }
 }
-#[cfg(feature = "contract-notifications")]
 pub(super) fn next_premiere(d: &Value, day: Date) -> Option<(u64, &str)> {
     let mut w = Window::new(Target("series", "upcoming"), day, Band::All);
     w.from = day.to_string();

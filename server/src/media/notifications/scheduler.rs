@@ -6,6 +6,7 @@ use time::OffsetDateTime;
 use tokio::time::{Duration, Instant, sleep, sleep_until, timeout};
 
 pub(super) fn start(app: Arc<App>, hub: Hub, workers: &mut bot::Workers) {
+    #[cfg(feature = "contract-fixtures")]
     if std::env::var("NODE_ENV").as_deref() == Ok("test") {
         delivery::controls(hub, app);
         return;

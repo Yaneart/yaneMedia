@@ -12,6 +12,7 @@ pub(super) struct Push {
     key: ES256KeyPair,
     contact: String,
     client: reqwest::Client,
+    #[cfg(feature = "contract-fixtures")]
     fixture: bool,
 }
 
@@ -131,6 +132,7 @@ impl Push {
             key,
             contact,
             client,
+            #[cfg(feature = "contract-fixtures")]
             fixture: env("NODE_ENV") == "test" && env("TEST_NOTIFICATIONS") == "1",
         })
     }
@@ -154,6 +156,9 @@ impl Push {
         parts
             .headers
             .insert("topic", tag.replace('-', "").parse().ok()?);
+        #[cfg(not(feature = "contract-fixtures"))]
+        let target = url.as_str();
+        #[cfg(feature = "contract-fixtures")]
         let target = if self.fixture {
             format!("http://127.0.0.1:3303/push{}", url.path())
         } else {

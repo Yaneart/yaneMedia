@@ -35,6 +35,11 @@ if [[ $scenario == --room-switch || $scenario == --room-web || $scenario == --li
 if [[ $scenario == --community-switch || $scenario == --notifications || $scenario == --bot || $scenario == --accounts || $scenario == --moderation || $scenario == --comments || $scenario == --reviews || $scenario == --friends || $scenario == --room-life || $scenario == --room-access || $scenario == --room-chat || $scenario == --room-voice || $scenario == --room-sync || $scenario == --avatars || $scenario == --profiles || $scenario == --library || $browser == true ]]; then set -- --sessions; fi
 if [[ $scenario == --auth-switch || $scenario == --ad-videos || $scenario == --ad-settings || $scenario == --ad-statistics || $discovery == true ]]; then set -- --sessions; fi
 if [[ $scenario == --room-switch || $scenario == --playback-switch || $scenario == --community-switch || $scenario == --auth-switch || $scenario == --library-switch || $scenario == --media-switch ]]; then pg_args=(-c shared_preload_libraries=pg_stat_statements); fi
+if [[ $scenario == --public ]]; then
+  set -- --readiness
+  auth+=(--add-host api.telegram.org:127.0.0.1 --add-host fcm.googleapis.com:127.0.0.1)
+  pg_args=(-c shared_preload_libraries=pg_stat_statements)
+fi
 if [[ ${1:-} == --registration ]]; then auth+=(--add-host oauth.telegram.org:127.0.0.1); fi
 db=$(docker run --rm -d --network none --tmpfs /var/lib/postgresql \
   "${auth[@]}" \
@@ -71,11 +76,10 @@ if [[ ${1:-} == --readiness || ${1:-} == --registration || ${1:-} == --sessions 
   if [[ $scenario == --playback-switch ]]; then build+=(--features contract-metadata); fi
   if [[ $scenario == --discovery ]]; then build+=(--bin probe-torrent-discovery --features contract-metadata); fi
   if [[ $scenario == --avatars ]]; then build+=(--bin avatar-cleanup); fi
-  if [[ $scenario == --accounts || $scenario == --moderation || $scenario == --comments ]]; then build+=(--features contract-comments); fi
-  if [[ $scenario == --community-switch || $scenario == --notifications ]]; then build+=(--features contract-notifications,contract-metadata,contract-clock); fi
-  if [[ $scenario == --room-switch || $scenario == --room-web || $scenario == --room-life || $scenario == --room-access || $scenario == --room-chat || $scenario == --room-voice || $scenario == --room-sync ]]; then build+=(--features contract-friends,contract-clock); fi
-  if [[ $scenario == --friends || $scenario == --sessions || $scenario == --accounts ]]; then build+=(--features contract-friends); fi
-  if [[ $scenario == --bot ]]; then build+=(--features contract-bot,contract-metadata); fi
+  if [[ $scenario == --community-switch || $scenario == --notifications ]]; then build+=(--features contract-metadata,contract-clock); fi
+  if [[ $scenario == --room-switch || $scenario == --room-web || $scenario == --room-life || $scenario == --room-access || $scenario == --room-chat || $scenario == --room-voice || $scenario == --room-sync ]]; then build+=(--features contract-clock); fi
+  if [[ $scenario == --bot ]]; then build+=(--features contract-metadata); fi
+  if [[ $scenario != --public ]]; then build+=(--features contract-fixtures); fi
   (cd .. && cargo build --locked -p yanemedia-server "${build[@]}")
   bins=$(cd .. && realpath "${CARGO_TARGET_DIR:-target}/debug")
   if [[ $scenario == --discovery ]]; then probe+=(-v "$bins/probe-torrent-discovery:/probe:ro"); fi
@@ -180,6 +184,14 @@ EOF
     probe+=(-v "$CADDY_BIN:/usr/local/bin/caddy:ro" --tmpfs /bridge)
   fi
   if [[ $scenario == --readiness ]]; then suite=readiness; fi
+  if [[ $scenario == --public ]]; then
+    suite=public
+    tls=$(mktemp -d "${TMPDIR:?}/public-tls.XXXXXXXX")
+    openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=api.telegram.org \
+      -addext subjectAltName=DNS:api.telegram.org,DNS:fcm.googleapis.com -addext basicConstraints=CA:FALSE \
+      -keyout "$tls/key.pem" -out "$tls/cert.pem" 2>/dev/null
+    probe+=(-v "$tls:/tls:ro")
+  fi
   if [[ $scenario == --bot ]]; then suite=bot; fi
   if [[ $1 == --metadata ]]; then suite=metadata; fi
   if [[ $1 == --feeds ]]; then suite=feeds; fi

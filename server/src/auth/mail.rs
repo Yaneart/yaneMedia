@@ -24,11 +24,14 @@ impl Mail {
                 .filter(|s| !s.is_empty())
         }
         let host = value("SMTP_HOST")?;
-        let port = value("SMTP_PORT")
+        let port: u16 = value("SMTP_PORT")
             .as_deref()
             .unwrap_or("587")
             .parse()
             .ok()?;
+        if port == 0 {
+            return None;
+        }
         let from = value("MAIL_FROM")?.parse().ok()?;
         let password = env::var("SMTP_PASSWORD").ok().filter(|s| !s.is_empty())?;
         let auth = Credentials::new(value("SMTP_USER")?, password);
@@ -75,7 +78,6 @@ impl Mail {
         self.deliver(message).await
     }
 
-    #[cfg(feature = "contract-friends")]
     pub async fn reset(&self, email: Address, url: &str) -> Result<(), Failure> {
         let text = format!(
             "Чтобы задать новый пароль, перейдите по ссылке:\n{url}\n\nСсылка действует один час и может быть использована только один раз.\nЕсли вы не запрашивали сброс пароля, проигнорируйте письмо."

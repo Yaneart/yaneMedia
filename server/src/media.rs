@@ -2,9 +2,7 @@
 mod ad_videos;
 mod artwork;
 mod availability;
-#[cfg(feature = "contract-bot")]
 pub(crate) mod bot;
-#[cfg(feature = "contract-comments")]
 mod comments;
 mod country;
 mod cursor;
@@ -13,13 +11,11 @@ pub use discovery::probe as probe_torrent_discovery;
 mod dto;
 mod favorites;
 mod feeds;
-#[cfg(feature = "contract-friends")]
 mod friends;
 pub(crate) mod history;
 mod http;
 mod moderation;
 mod network;
-#[cfg(feature = "contract-notifications")]
 mod notifications;
 mod policy;
 mod profiles;

@@ -1,5 +1,5 @@
 use super::*;
-#[cfg(not(feature = "contract-notifications"))]
+#[cfg(feature = "contract-fixtures")]
 use std::sync::LazyLock;
 
 pub(super) async fn handle(
@@ -67,7 +67,7 @@ async fn run(
 }
 
 // Loopback test recipient installed by the contract suite, after commit only.
-#[cfg(not(feature = "contract-notifications"))]
+#[cfg(feature = "contract-fixtures")]
 pub(super) async fn emit(user: String, reply: &str) -> Result<(), Problem> {
     static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
     CLIENT

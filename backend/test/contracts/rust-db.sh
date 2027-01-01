@@ -5,7 +5,7 @@ sql() {
   docker exec "$db" psql -XAtq -v ON_ERROR_STOP=1 -U pilot -d pilot -c "$1"
 }
 
-cargo build --locked -p yanemedia-server --bins
+cargo build --locked -p yanemedia-server --features contract-fixtures --bins
 url=postgresql://pilot:pilot@127.0.0.1:5432/pilot
 network=(--network "container:$db")
 clean=(env -i PATH=/usr/local/bin:/usr/bin:/bin PORT=3100 MEDIA_ASSETS_ROOT=/tmp FRONTEND_ORIGIN=http://localhost:5173)

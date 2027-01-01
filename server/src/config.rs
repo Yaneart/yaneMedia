@@ -35,6 +35,43 @@ impl Config {
         let origin = value.parse().map_err(|_| invalid)?;
         let media_root =
             PathBuf::from(env::var_os("MEDIA_ASSETS_ROOT").ok_or("missing MEDIA_ASSETS_ROOT")?);
+        if !cfg!(feature = "contract-fixtures") {
+            for name in ["TURN_HOST", "SMTP_HOST"] {
+                if let Ok(host) = env::var(name)
+                    && !host.is_empty()
+                    && !valid_hostname(&host)
+                {
+                    return Err(name);
+                }
+            }
+            crate::auth::registration::validate_channels()?;
+            if !matches!(
+                env::var("NODE_ENV").as_deref(),
+                Ok("production" | "development")
+            ) {
+                return Err("set NODE_ENV to production or development");
+            }
+            if env::var_os("DATABASE_URL").is_none() {
+                return Err("missing DATABASE_URL");
+            }
+            if env::var("CURSOR_SECRET").is_ok_and(|v| !v.is_empty() && v.len() < 32) {
+                return Err("invalid CURSOR_SECRET");
+            }
+            for name in [
+                "MEDIA_ASSETS_ROOT",
+                "PROFILE_ASSETS_ROOT",
+                "PLAYBACK_AD_VIDEOS_ROOT",
+            ] {
+                let path = PathBuf::from(env::var_os(name).ok_or(name)?);
+                std::fs::create_dir_all(&path).map_err(|_| name)?;
+                std::fs::read_dir(&path).map_err(|_| name)?;
+                rustix::fs::access(
+                    &path,
+                    rustix::fs::Access::WRITE_OK | rustix::fs::Access::EXEC_OK,
+                )
+                .map_err(|_| name)?;
+            }
+        }
         std::fs::read_dir(&media_root)
             .map_err(|_| "MEDIA_ASSETS_ROOT must be a readable directory")?;
         let database_url = env::var_os("DATABASE_URL")
@@ -76,4 +113,16 @@ impl Config {
             media_root,
         })
     }
+}
+
+fn valid_hostname(host: &str) -> bool {
+    host.len() <= 253
+        && host.split('.').all(|label| {
+            (1..=63).contains(&label.len())
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
 }

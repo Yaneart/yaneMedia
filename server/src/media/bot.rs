@@ -1,4 +1,3 @@
-//! Public contract pilot. The production update reader still belongs to Nest.
 use super::*;
 use crate::auth::{self, Session, limits::Limits};
 use axum::{
@@ -24,15 +23,18 @@ pub(super) use api::{Bot, Failure};
 
 #[derive(Default)]
 pub(crate) struct Workers {
-    pub(super) cancel: CancellationToken,
+    pub(crate) pending: tokio_util::task::TaskTracker,
+    pub(crate) cancel: CancellationToken,
     pub(super) tasks: Vec<tokio::task::JoinHandle<()>>,
 }
 impl Workers {
     pub(crate) async fn stop(self) {
         self.cancel.cancel();
         for task in self.tasks {
-            let _ = task.await;
+            task.await.expect("background worker");
         }
+        self.pending.close();
+        self.pending.wait().await;
     }
 }
 
@@ -42,22 +44,26 @@ pub(super) fn router(
     workers: &mut Workers,
     bot: Option<Arc<Bot>>,
 ) -> Router<Arc<App>> {
-    let mut routes = Router::new()
+    let routes = Router::new()
         .route(
             "/api/v1/telegram-bot/settings",
             get(settings).patch(settings).delete(settings),
         )
         .route("/api/v1/telegram-bot/settings/link", post(settings))
-        .route("/api/v1/telegram-bot/webhook", post(webhook));
+        .route("/api/v1/telegram-bot/webhook", post(webhook))
+        .layer(Extension(bot.clone()))
+        .layer(Extension(origin))
+        .layer(Extension(Arc::new(Limits::new())));
     if let Some(b) = &bot {
         if b.polling {
             workers.tasks.push(tokio::spawn(
                 b.clone().poll(app.clone(), workers.cancel.clone()),
             ));
         }
+        #[cfg(feature = "contract-fixtures")]
         if b.fixture {
             let b = b.clone();
-            routes = routes.route(
+            return routes.route(
                 "/api/v1/telegram-bot/_tick",
                 post(move |State(app): State<Arc<App>>, now: String| async move {
                     b.deliver(&app.pool, &now, &CancellationToken::new())
@@ -66,28 +72,25 @@ pub(super) fn router(
                         .map_err(|_| S::INTERNAL_SERVER_ERROR)
                 }),
             );
-        } else {
-            let (b, app, stop) = (b.clone(), app.clone(), workers.cancel.clone());
-            workers.tasks.push(tokio::spawn(async move {
-                loop {
-                    tokio::select! {
-                        _=stop.cancelled()=>break,
-                        _=tokio::time::sleep(Duration::from_secs(60))=>()
-                    }
-                    let now = time::OffsetDateTime::now_utc()
-                        .format(&time::format_description::well_known::Rfc3339)
-                        .unwrap();
-                    if b.deliver(&app.pool, &now, &stop).await.is_err() {
-                        eprintln!("Telegram delivery failed");
-                    }
-                }
-            }));
         }
+
+        let (b, app, stop) = (b.clone(), app.clone(), workers.cancel.clone());
+        workers.tasks.push(tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _=stop.cancelled()=>break,
+                    _=tokio::time::sleep(Duration::from_secs(60))=>()
+                }
+                let now = time::OffsetDateTime::now_utc()
+                    .format(&time::format_description::well_known::Rfc3339)
+                    .unwrap();
+                if b.deliver(&app.pool, &now, &stop).await.is_err() {
+                    eprintln!("Telegram delivery failed");
+                }
+            }
+        }));
     }
     routes
-        .layer(Extension(bot))
-        .layer(Extension(origin))
-        .layer(Extension(Arc::new(Limits::new())))
 }
 
 async fn webhook(

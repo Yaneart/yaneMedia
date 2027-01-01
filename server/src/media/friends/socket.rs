@@ -17,7 +17,8 @@ use tokio_util::sync::CancellationToken;
 
 #[derive(Clone)]
 pub(in crate::media) struct Hub {
-    #[cfg(feature = "contract-notifications")]
+    pub(in crate::media) tasks: tokio_util::task::TaskTracker,
+    pub(super) stop: CancellationToken,
     pub(in crate::media) channels: Arc<notifications::Channels>,
     pub(in crate::media) pool: PgPool,
     pub(super) rooms: Arc<Mutex<rooms::State>>,
@@ -66,10 +67,12 @@ impl Hub {
 
     pub(in crate::media) fn start(
         pool: PgPool,
-        #[cfg(feature = "contract-notifications")] bot: Option<Arc<bot::Bot>>,
+        bot: Option<Arc<bot::Bot>>,
+        workers: &bot::Workers,
     ) -> Self {
         let hub = Self {
-            #[cfg(feature = "contract-notifications")]
+            tasks: workers.pending.clone(),
+            stop: workers.cancel.clone(),
             channels: Arc::new(notifications::Channels::load(bot)),
             pool,
             rooms: Default::default(),
@@ -77,7 +80,8 @@ impl Hub {
             users: Default::default(),
         };
         rooms::start(&hub);
-        if std::env::var("NODE_ENV").as_deref() == Ok("test")
+        if cfg!(feature = "contract-fixtures")
+            && std::env::var("NODE_ENV").as_deref() == Ok("test")
             && std::env::var_os("TEST_MANUAL_HEARTBEAT").is_some()
         {
             #[cfg(unix)]
@@ -85,17 +89,27 @@ impl Hub {
                 use tokio::signal::unix::{SignalKind, signal};
                 let mut ticks = signal(SignalKind::user_defined1()).unwrap();
                 let timer = hub.clone();
-                tokio::spawn(async move {
-                    while ticks.recv().await.is_some() {
+                hub.tasks.spawn(async move {
+                    while timer
+                        .stop
+                        .run_until_cancelled(ticks.recv())
+                        .await
+                        .flatten()
+                        .is_some()
+                    {
                         timer.heartbeat();
                     }
                 });
             }
         } else {
             let timer = hub.clone();
-            tokio::spawn(async move {
-                loop {
-                    sleep(Duration::from_secs(15)).await;
+            hub.tasks.spawn(async move {
+                while timer
+                    .stop
+                    .run_until_cancelled(sleep(Duration::from_secs(15)))
+                    .await
+                    .is_some()
+                {
                     timer.heartbeat();
                 }
             });
@@ -142,7 +156,7 @@ impl Hub {
     pub(super) fn changed(&self, id: &str, change: Change) {
         let hub = self.clone();
         let id = id.to_owned();
-        tokio::spawn(async move {
+        self.tasks.spawn(async move {
             let rows = sqlx::query_scalar::<_,String>("select
                 (case when requester_id=$1::uuid then recipient_id else requester_id end)::text
                 from friendships where accepted_at is not null and $1::uuid in (requester_id,recipient_id)
@@ -173,7 +187,6 @@ impl Hub {
         }
     }
 
-    #[cfg(feature = "contract-notifications")]
     pub(in crate::media) async fn show(
         &self,
         user: &str,
@@ -249,18 +262,19 @@ impl Hub {
         hashes: Vec<String>,
     ) -> Result<(), Problem> {
         let hub = self.clone();
-        tokio::spawn(async move {
-            tx.commit().await?;
-            let hashes: HashSet<_> = hashes.into_iter().collect();
-            for tabs in hub.users.lock().unwrap().values() {
-                for peer in tabs.values().filter(|p| hashes.contains(&p.hash)) {
-                    peer.revoked.cancel();
+        self.tasks
+            .spawn(async move {
+                tx.commit().await?;
+                let hashes: HashSet<_> = hashes.into_iter().collect();
+                for tabs in hub.users.lock().unwrap().values() {
+                    for peer in tabs.values().filter(|p| hashes.contains(&p.hash)) {
+                        peer.revoked.cancel();
+                    }
                 }
-            }
-            Ok(())
-        })
-        .await
-        .map_err(|_| Problem::Internal)?
+                Ok(())
+            })
+            .await
+            .map_err(|_| Problem::Internal)?
     }
 
     fn heartbeat(&self) {
@@ -277,7 +291,7 @@ impl Hub {
                 if checked.insert(p.hash.clone()) {
                     let hub = self.clone();
                     let hash = p.hash.clone();
-                    tokio::spawn(async move {
+                    self.tasks.spawn(async move {
                         if !matches!(Session::by_hash(&hub.pool, &hash, false).await, Ok(Some(_))) {
                             for peers in hub.users.lock().unwrap().values() {
                                 for peer in peers.values().filter(|peer| peer.hash == hash) {
@@ -342,7 +356,11 @@ pub(super) async fn upgrade(
     upgrade
         .max_frame_size(16384)
         .max_message_size(16384)
-        .on_upgrade(move |socket| run(hub, owner.id, hash, socket))
+        .on_upgrade(move |socket| {
+            hub.tasks
+                .clone()
+                .track_future(run(hub, owner.id, hash, socket))
+        })
 }
 
 async fn send(ws: &mut WebSocket, frame: Message) -> bool {
@@ -385,6 +403,7 @@ async fn run(hub: Hub, id: String, hash: String, mut ws: WebSocket) {
     let code = loop {
         let frame = tokio::select! {
             biased;
+            _ = hub.stop.cancelled() => break Some(1001),
             _ = revoked.cancelled() => break Some(4001),
             _ = stalled.cancelled() => break None,
             msg = rx.recv() => match msg { Some(msg) => msg, None => break None },
@@ -449,7 +468,10 @@ async fn run(hub: Hub, id: String, hash: String, mut ws: WebSocket) {
         .await;
     }
     drop(ws);
-    let _ = timeout(Duration::from_secs(10), revoked.cancelled()).await;
+    let _ = hub
+        .stop
+        .run_until_cancelled(timeout(Duration::from_secs(10), revoked.cancelled()))
+        .await;
     let mut users = hub.users.lock().unwrap();
     let peers = users.get_mut(&id).unwrap();
     peers.shift_remove(&key);
@@ -469,8 +491,8 @@ mod tests {
             sqlx::postgres::PgPoolOptions::new()
                 .connect_lazy("postgres://localhost/test")
                 .unwrap(),
-            #[cfg(feature = "contract-notifications")]
             None,
+            &bot::Workers::default(),
         );
         let attach = || {
             let (out, rx) = mpsc::channel(1);

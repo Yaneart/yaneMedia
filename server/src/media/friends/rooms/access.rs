@@ -104,7 +104,6 @@ impl Room {
             return t.value();
         }
         let t = Ticket::new(at);
-        #[cfg(feature = "contract-notifications")]
         hub.social(
             user,
             &self.owner,
@@ -392,7 +391,6 @@ fn decide(
         {
             return Err(CONFLICT);
         }
-        #[cfg(feature = "contract-notifications")]
         hub.social(
             &req.owner,
             &req.sender,

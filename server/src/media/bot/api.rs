@@ -6,6 +6,7 @@ pub(in crate::media) struct Bot {
     pub secret: String,
     pub origin: String,
     pub polling: bool,
+    #[cfg(feature = "contract-fixtures")]
     pub fixture: bool,
     base: String,
     client: reqwest::Client,
@@ -58,11 +59,14 @@ impl Bot {
             "polling" => true,
             _ => panic!("invalid bot updates mode"),
         };
+        let base = format!("https://api.telegram.org/bot{token}");
+        #[cfg(feature = "contract-fixtures")]
         let fixture = token == "123:fixture_only_contract_bot_token" && env("NODE_ENV") == "test";
+        #[cfg(feature = "contract-fixtures")]
         let base = if fixture {
             "http://127.0.0.1:3303".into()
         } else {
-            format!("https://api.telegram.org/bot{token}")
+            base
         };
         let _ = tokio_rustls::rustls::crypto::aws_lc_rs::default_provider().install_default();
         let client = reqwest::Client::builder()
@@ -77,6 +81,7 @@ impl Bot {
             base,
             client,
             polling,
+            #[cfg(feature = "contract-fixtures")]
             fixture,
         })
     }

@@ -58,7 +58,6 @@ pub(super) async fn apply(
             action,
             &body,
             &decision,
-            #[cfg(feature = "contract-friends")]
             _parts.extensions.get::<friends::Hub>().unwrap(),
         )
         .await;

@@ -1,6 +1,5 @@
 mod anime;
 mod cinema;
-#[cfg(feature = "contract-notifications")]
 pub(super) mod tracked;
 
 use super::*;
