@@ -4,7 +4,7 @@ const { existsSync } = require('node:fs');
 const { setTimeout: wait } = require('node:timers/promises');
 const { hashPassword } = require('../../src/auth/password');
 
-module.exports = async (db, name, target) => {
+async function seed(db) {
   const hash = await hashPassword('fixture-password');
   const { rows } = await db.query(
     `insert into users(handle,display_name,email_verified_at,email,password_hash)
@@ -16,6 +16,11 @@ module.exports = async (db, name, target) => {
     'insert into friendships(requester_id,recipient_id,accepted_at) values($1,$2,now())',
     ids,
   );
+  return ids;
+}
+
+module.exports = async (db, name, target, existing) => {
+  const ids = existing ?? (await seed(db));
   // Forward raw HTTP, including WebSocket upgrades, without publishing Docker ports.
   const socket = '/output/' + name;
   const server = createServer((client) => {
@@ -33,7 +38,7 @@ module.exports = async (db, name, target) => {
     assert.equal(
       (await db.query('select * from user_blocks where blocker_id=$1 and blocked_id=$2', ids))
         .rowCount,
-      1,
+      existing ? 0 : 1,
     );
     assert.deepEqual(
       (
@@ -50,3 +55,4 @@ module.exports = async (db, name, target) => {
     server.close();
   }
 };
+module.exports.seed = seed;

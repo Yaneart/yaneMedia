@@ -7,6 +7,9 @@ import { once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE);
 const dir = process.argv[2];
+const switching = process.argv[3] === '--room-switch';
+const states = [];
+const ref = 'work_00000000-0000-4000-8000-000000000001';
 const secret = readFileSync(dir + '/secret', 'utf8');
 let socket;
 const server = createServer((client) => {
@@ -55,7 +58,7 @@ try {
       }),
     );
   }
-  for (const name of ['public_1', 'public_2']) {
+  for (const name of switching ? ['nest', 'axum', 'rollback'] : ['public_1', 'public_2']) {
     socket = dir + '/' + name + '.sock';
     for (let i = 0; !existsSync(socket); i++) {
       assert(i < 450 && !existsSync(dir + '/failed'), name);
@@ -67,7 +70,10 @@ try {
     const bodies = [];
     try {
       for (const [i, browser] of browsers.entries()) {
-        const page = await browser.newPage({ viewport: { width: i ? 390 : 1440, height: 850 } });
+        const page = await browser.newPage({
+          storageState: states[i],
+          viewport: { width: i ? 390 : 1440, height: 850 },
+        });
         pages.push(page);
         page.on('pageerror', (error) => errors.push(error.message));
         page.on('requestfinished', (request) => {
@@ -85,12 +91,13 @@ try {
         page.on('response', (r) => {
           const path = new URL(r.url()).pathname;
           if (
-            name === 'public_2' &&
-            /^\/api\/v1\/(rooms|friends|continue-watching)/.test(path) &&
-            r.headers()['x-pilot-owner'] !== 'axum'
+            (switching || name === 'public_2') &&
+            /^\/api\/v1\/(rooms|friends|continue-watching|auth\/me)/.test(path) &&
+            r.headers()['x-pilot-owner'] !==
+              (name === 'public_2' || name === 'axum' ? 'axum' : 'nest')
           )
             errors.push('Unexpected owner ' + path);
-          if (r.status() >= 400 && !(r.status() === 404 && path.endsWith('/chat')))
+          if (r.status() >= 400 && !(!switching && r.status() === 404 && path.endsWith('/chat')))
             errors.push(r.status() + ' ' + path);
         });
         const frames = [];
@@ -107,10 +114,16 @@ try {
       const sources = await Promise.all(pages.map((p) => p.evaluate(() => video.src)));
       assert.notEqual(sources[0], sources[1]);
       await scenario(...pages);
-      console.log('blocked, checking API and WS');
+      console.log('checking API and WS');
       const responses = (await Promise.all(bodies)).join('\n');
       for (const [i, frames] of traffic.entries()) {
         const wire = frames.join('\n') + '\n' + responses;
+        if (switching) {
+          const state = await pages[i].context().storageState();
+          const session = (s) => s.cookies.find((c) => c.name === 'yanemedia_session')?.value;
+          assert(session(state) && (!states[i] || session(state) === session(states[i])));
+          states[i] = state;
+        }
         const source = await pages[i].evaluate(() => video.src);
         assert.equal(source, sources[i]);
         assert(
@@ -181,9 +194,13 @@ async function device(page, i, origin) {
   await page.setContent(
     '<body><aside></aside><main></main><video muted></video><script type="module" src="/web.js"></script>',
   );
-  await page.waitForFunction(() => window.client?.status === 'guest');
-  await page.evaluate((email) => client.login(email), i ? 'b@example.org' : 'a@example.org');
+  if (!states[i]) {
+    await page.waitForFunction(() => window.client?.status === 'guest');
+    await page.evaluate((email) => client.login(email), i ? 'b@example.org' : 'a@example.org');
+  }
   await page.waitForFunction(() => !!client.socket() && client.peer);
+  if (states[i])
+    assert.deepEqual(await page.evaluate(() => client.progress()), [[ref, i ? 42 : 12]]);
   await page.evaluate(async (color) => {
     window.video = document.querySelector('video');
     video.src = URL.createObjectURL(await (await fetch('/private-' + color)).blob());
@@ -201,6 +218,7 @@ async function scenario(a, b) {
     await b.evaluate(() => client.join());
     await both((p) => p.waitForFunction(() => client.room?.members.length === 2));
   };
+
   await a.evaluate(() => client.create());
   await a.waitForFunction(() => client.room);
   await join();
@@ -250,7 +268,6 @@ async function scenario(a, b) {
   await sync(12);
   await command('seek', 57);
   await sync(57);
-  const ref = 'work_00000000-0000-4000-8000-000000000001';
   assert.deepEqual(await both((p) => p.evaluate(() => client.progress())), [
     [[ref, 12]],
     [[ref, 42]],
@@ -266,16 +283,28 @@ async function scenario(a, b) {
   const dial = (p) => p.getByRole('button', { name: 'Войти в голосовой чат' }).click();
   await both(dial);
   await audio(a, b);
-  await b.evaluate(() => {
-    window.old = client.socket();
-    old.close();
-  });
   const closed = (p) =>
     p.waitForFunction(
       () => connections.length && connections.every((pc) => pc.connectionState === 'closed'),
     );
   const stopped = (p) =>
     p.waitForFunction(() => tracks.length && tracks.every((t) => t.readyState === 'ended'));
+  if (switching) {
+    await a.evaluate(() => client.post('leave'));
+    await both((p) => p.waitForFunction(() => !client.room));
+    await both(closed);
+    await both(stopped);
+    for (const page of [a, b]) {
+      const response = await page.request.get(new URL('/api/v1/rooms', page.url()).href);
+      assert.equal(response.status(), 200);
+      assert.deepEqual((await response.json()).data, { rooms: [], invitations: [] });
+    }
+    return;
+  }
+  await b.evaluate(() => {
+    window.old = client.socket();
+    old.close();
+  });
   await both(closed);
   await stopped(b);
   await b.waitForFunction(() => client.socket() && client.socket() !== old);

@@ -42,13 +42,15 @@ disable(
 );
 const notifications = src + 'release-notifications/';
 const { NotificationDelivery } = require(notifications + 'notification-delivery');
-if (access && process.env.TEST_NOTIFICATIONS) {
-  if (process.env.TEST_AXUM_SOCKET) disable(NotificationDelivery, 'onModuleInit');
+if (access && (process.env.TEST_NOTIFICATIONS || process.env.TEST_ROOM_SWITCH)) {
   const now = Date.now;
   Date.now = () =>
     existsSync('/fixture/clock')
       ? Number(require('node:fs').readFileSync('/fixture/clock'))
       : now();
+}
+if (access && process.env.TEST_NOTIFICATIONS) {
+  if (process.env.TEST_AXUM_SOCKET) disable(NotificationDelivery, 'onModuleInit');
   const http = global.fetch;
   global.fetch = (url, init) =>
     http(

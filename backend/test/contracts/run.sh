@@ -31,10 +31,10 @@ discovery=false
 if [[ $scenario == --discovery || $scenario == --playback-switch ]]; then discovery=true; fi
 browser=false
 if [[ $scenario == --community || $scenario == --playback || $scenario == --rooms ]]; then set -- --access; fi
-if [[ $scenario == --room-web || $scenario == --library-web || $scenario == --library-switch ]]; then browser=true; fi
+if [[ $scenario == --room-switch || $scenario == --room-web || $scenario == --library-web || $scenario == --library-switch ]]; then browser=true; fi
 if [[ $scenario == --community-switch || $scenario == --notifications || $scenario == --bot || $scenario == --accounts || $scenario == --moderation || $scenario == --comments || $scenario == --reviews || $scenario == --friends || $scenario == --room-life || $scenario == --room-access || $scenario == --room-chat || $scenario == --room-voice || $scenario == --room-sync || $scenario == --avatars || $scenario == --profiles || $scenario == --library || $browser == true ]]; then set -- --sessions; fi
 if [[ $scenario == --auth-switch || $scenario == --ad-videos || $scenario == --ad-settings || $scenario == --ad-statistics || $discovery == true ]]; then set -- --sessions; fi
-if [[ $scenario == --playback-switch || $scenario == --community-switch || $scenario == --auth-switch || $scenario == --library-switch || $scenario == --media-switch ]]; then pg_args=(-c shared_preload_libraries=pg_stat_statements); fi
+if [[ $scenario == --room-switch || $scenario == --playback-switch || $scenario == --community-switch || $scenario == --auth-switch || $scenario == --library-switch || $scenario == --media-switch ]]; then pg_args=(-c shared_preload_libraries=pg_stat_statements); fi
 if [[ ${1:-} == --registration ]]; then auth+=(--add-host oauth.telegram.org:127.0.0.1); fi
 db=$(docker run --rm -d --network none --tmpfs /var/lib/postgresql \
   "${auth[@]}" \
@@ -72,7 +72,7 @@ if [[ ${1:-} == --readiness || ${1:-} == --registration || ${1:-} == --sessions 
   if [[ $scenario == --avatars ]]; then build+=(--bin avatar-cleanup); fi
   if [[ $scenario == --accounts || $scenario == --moderation || $scenario == --comments ]]; then build+=(--features contract-comments); fi
   if [[ $scenario == --community-switch || $scenario == --notifications ]]; then build+=(--features contract-notifications,contract-metadata,contract-clock); fi
-  if [[ $scenario == --room-web || $scenario == --room-life || $scenario == --room-access || $scenario == --room-chat || $scenario == --room-voice || $scenario == --room-sync ]]; then build+=(--features contract-friends,contract-clock); fi
+  if [[ $scenario == --room-switch || $scenario == --room-web || $scenario == --room-life || $scenario == --room-access || $scenario == --room-chat || $scenario == --room-voice || $scenario == --room-sync ]]; then build+=(--features contract-friends,contract-clock); fi
   if [[ $scenario == --friends || $scenario == --sessions || $scenario == --accounts ]]; then build+=(--features contract-friends); fi
   if [[ $scenario == --bot ]]; then build+=(--features contract-bot,contract-metadata); fi
   (cd .. && cargo build --locked -p yanemedia-server "${build[@]}")
@@ -182,14 +182,14 @@ EOF
   if [[ $1 == --rust-catalog ]]; then suite=catalog-read; fi
   output=$(mktemp -d "${TMPDIR:?Set TMPDIR to a private task directory}/$suite.XXXXXXXX")
   echo "$suite artifacts: $output"
-  if [[ $scenario == --room-web ]]; then
+  if [[ $scenario == --room-switch || $scenario == --room-web ]]; then
     bun build ../frontend/scripts/room-contract.jsx --production --define 'import.meta.env={"VITE_API_BASE_URL":"/api/v1"}' --outfile="$output/public.js"
     room_network=$(docker network create --internal "room-${output##*/}")
     openssl rand -hex 32 | tr -d '\n' >"$output/secret"
     room_turn=$(docker run --rm -d --network "$room_network" coturn/coturn -n --no-cli --no-tls \
       --no-multicast-peers --realm=room.test --use-auth-secret --static-auth-secret="$(cat "$output/secret")")
     docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$room_turn" | tr -d '\n' >"$output/relay"
-    node test/contracts/room-web.mjs "$output" &
+    node test/contracts/room-web.mjs "$output" "$scenario" &
     browser_pid=$!
     room_driver=$browser_pid
     for ((i=0; i<100; i++)); do

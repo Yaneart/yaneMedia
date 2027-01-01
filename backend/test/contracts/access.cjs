@@ -9,7 +9,8 @@ const { Agent } = require('undici');
 const playbackSwitch = process.argv[2] === '--playback-switch';
 const discovery =
   (playbackSwitch || process.argv[2] === '--discovery') && require('./discovery.cjs');
-const roomWeb = process.argv[2] === '--room-web';
+const roomSwitch = process.argv[2] === '--room-switch';
+const roomWeb = roomSwitch || process.argv[2] === '--room-web';
 const origin = roomWeb
   ? readFileSync('/output/origin', 'utf8')
   : discovery
@@ -22,7 +23,8 @@ const http = discovery ? discovery.http : global.fetch;
 const proxy = base.replace(':3100/', ':18180/');
 const handover = process.argv[2] === '--library-switch';
 const social = process.argv[2] === '--community-switch';
-const switching = playbackSwitch || social || handover || process.argv[2] === '--auth-switch';
+const switching =
+  roomSwitch || playbackSwitch || social || handover || process.argv[2] === '--auth-switch';
 const community = process.argv[2] === '--community';
 const adStatistics = process.argv[2] === '--ad-statistics';
 const adSettings = adStatistics || process.argv[2] === '--ad-settings';
@@ -128,6 +130,7 @@ async function run(mode, copy, missing = false, production = true) {
       TURN_CONFIG_FILE: '/fixture/turn',
     });
   }
+  if (roomSwitch) settings.TEST_ROOM_SWITCH = '1';
   if (comments) settings.TEST_COMMENTS = '1';
   if (process.argv[2] === '--friends') settings.TEST_FRIENDS = '1';
   if ((friends || sessions || accounts) && copy === 2)
@@ -201,6 +204,19 @@ async function run(mode, copy, missing = false, production = true) {
             MEDIA_ASSETS_ROOT: '/fixture/media',
           },
         });
+      if (roomSwitch)
+        return await connected(name, (db) =>
+          require('./room-switch.cjs')({
+            db,
+            children,
+            startNest,
+            startOwner,
+            origin,
+            proxy,
+            session,
+            key,
+          }),
+        );
       if (social)
         return await connected(name, (db) =>
           require('./community-switch.cjs')({
