@@ -11,7 +11,8 @@ type ComposeConfig = {
       depends_on: Record<string, { condition: string }>;
       networks: Record<string, unknown>;
       healthcheck: { test: string[] };
-      build: { target?: string };
+      build: { target?: string; dockerfile?: string };
+      network_mode?: string;
       secrets?: unknown[];
       ports?: unknown[];
       volumes: Array<{ target: string; type: string; source: string; read_only: boolean }>;
@@ -34,7 +35,8 @@ describeCompose('Deployment configuration (Docker Compose CLI required)', () => 
     expect(Object.keys(config.services).sort()).toEqual(['backend', 'frontend', 'postgres']);
     const { backend, frontend } = config.services;
     expect(backend.depends_on.postgres.condition).toBe('service_healthy');
-    expect(backend.build.target).toBe('runtime');
+    expect(backend.build).toMatchObject({ dockerfile: 'server/Dockerfile', target: 'runtime' });
+    expect(backend.healthcheck.test).toContain('http://127.0.0.1:3000/api/v1/health/ready');
     expect(backend.volumes.map(({ target }) => target).sort()).toEqual([
       '/app/storage/media-assets',
       '/app/storage/playback-ad-videos',
@@ -61,6 +63,42 @@ describeCompose('Deployment configuration (Docker Compose CLI required)', () => 
         env: { ...process.env, COMPOSE_PROFILES: '' },
       },
     );
+
+  it('shares loopback with Laptop Caddy and exposes only its ports', () => {
+    const { services } = JSON.parse(
+      execFileSync(
+        'docker',
+        [
+          'compose',
+          '-f',
+          'compose.yaml',
+          '-f',
+          'deploy/laptop/compose.yaml',
+          'config',
+          '--format',
+          'json',
+        ],
+        { cwd: root, encoding: 'utf8', env: { ...process.env, AUTH_PROXY_KEY: 'a'.repeat(64) } },
+      ),
+    ) as ComposeConfig;
+    const { backend, frontend, postgres } = services;
+    expect(frontend.network_mode).toBe('service:backend');
+    expect(frontend.ports).toBeUndefined();
+    expect(postgres.ports).toBeUndefined();
+    expect(backend.ports).toHaveLength(3);
+    expect(backend.ports).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ target: 80, published: '80' }),
+        expect.objectContaining({ target: 443, published: '443' }),
+        expect.objectContaining({ target: 8080, host_ip: '127.0.0.1', published: '8080' }),
+      ]),
+    );
+    expect(backend.environment.DEV_CONTAINER).toBe('0');
+    expect(backend.environment.LAPTOP_INGRESS).toBe('1');
+    for (const service of [backend, frontend]) {
+      expect(service.environment.AUTH_PROXY_KEY).toBe('a'.repeat(64));
+    }
+  });
 
   it('includes TURN by default on Laptop', () => {
     const result = laptopServices();
@@ -107,8 +145,9 @@ describeCompose('Local development stack', () => {
     expect(dev.name).toBe('yanemedia-dev');
     expect(Object.keys(dev.services).sort()).toEqual(['backend', 'frontend', 'postgres']);
     const { backend, frontend, postgres } = dev.services;
-    expect(backend.build.target).toBe('source');
-    expect(backend.healthcheck.test.join(' ')).toMatch(/\/api\/v1\/health['"]/);
+    expect(backend.build.target).toBe('development');
+    expect(backend.environment.DEV_CONTAINER).toBe('1');
+    expect(backend.healthcheck.test).toContain('http://127.0.0.1:3000/api/v1/health/ready');
     expect(postgres.ports).toBeUndefined();
     expect(frontend.depends_on.backend.condition).toBe('service_healthy');
     expect(frontend.environment.VITE_SERVER_TORRENT_ENABLED).toBeUndefined();
@@ -134,7 +173,7 @@ describeCompose('Local development stack', () => {
         } else {
           expect(mount.read_only).toBe(true);
           expect(mount.source.replaceAll('\\', '/')).toMatch(
-            /\/(backend\/(src|drizzle)|frontend\/(src|public|index\.html)|scripts\/dev-catalog\.mjs)$/,
+            /\/(frontend\/(src|public|index\.html))$/,
           );
         }
       }

@@ -39,7 +39,21 @@ async fn serve(
     pool: Option<sqlx::PgPool>,
     engine: media::Service,
 ) -> std::io::Result<()> {
-    let listener = TcpListener::bind(("127.0.0.1", config.port)).await?;
+    let host = match std::env::var("DEV_CONTAINER").as_deref() {
+        Ok("1") if std::env::var("NODE_ENV").as_deref() == Ok("development") => "0.0.0.0",
+        _ => "127.0.0.1",
+    };
+    let listener = TcpListener::bind((host, config.port)).await?;
+    let ingress =
+        (std::env::var("LAPTOP_INGRESS").as_deref() == Ok("1")).then(std::time::Instant::now);
+    if ingress.is_some() {
+        let key = std::env::var("AUTH_PROXY_KEY").unwrap_or_default();
+        if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(std::io::Error::other(
+                "expected 64 hex digits in AUTH_PROXY_KEY",
+            ));
+        }
+    }
     let origin = config.origin;
     let root = std::sync::Arc::new(std::fs::File::open(&config.media_root)?);
     let mut warmup = None;
@@ -89,6 +103,23 @@ async fn serve(
         .layer(middleware::from_fn(move |req: Request, next: Next| {
             let origin = origin.clone();
             async move {
+                if let Some(start) = ingress {
+                    let path = req
+                        .extensions()
+                        .get::<axum::extract::MatchedPath>()
+                        .map_or("", |p| p.as_str());
+                    let delay = restart_delay(req.method(), path, start.elapsed().as_secs());
+                    if delay > 0 {
+                        return (
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            [
+                                (CACHE_CONTROL, "no-store".to_owned()),
+                                (RETRY_AFTER, delay.to_string()),
+                            ],
+                        )
+                            .into_response();
+                    }
+                }
                 let api = req
                     .uri()
                     .path()
@@ -237,3 +268,32 @@ pub use assets::avatar_cleanup::cleanup_avatars;
 pub use assets::cleanup::cleanup_catalog;
 pub use media::probe_torrent_discovery;
 pub use media::sync::sync_catalog;
+
+// A new Laptop process has no record of requests accepted by the previous owner.
+fn restart_delay(method: &Method, path: &str, elapsed: u64) -> u64 {
+    let window: u64 = match (method, path) {
+        (_, "/api/v1/health" | "/api/v1/health/ready") => 0,
+        (&Method::PATCH, "/api/v1/profile" | "/api/v1/profile/settings")
+        | (&Method::PUT | &Method::DELETE, "/api/v1/profile/avatar")
+        | (&Method::POST, "/api/v1/media/{locator}/reviews") => 600,
+        _ => 60,
+    };
+    window.saturating_sub(elapsed)
+}
+
+#[test]
+fn laptop_restart_windows() {
+    assert_eq!(restart_delay(&Method::GET, "/api/v1/health/ready", 0), 0);
+    assert_eq!(restart_delay(&Method::GET, "/api/v1/profile", 59), 1);
+    assert_eq!(restart_delay(&Method::GET, "/api/v1/profile", 60), 0);
+    for (method, route) in [
+        (Method::PATCH, "/api/v1/profile"),
+        (Method::PATCH, "/api/v1/profile/settings"),
+        (Method::PUT, "/api/v1/profile/avatar"),
+        (Method::DELETE, "/api/v1/profile/avatar"),
+        (Method::POST, "/api/v1/media/{locator}/reviews"),
+    ] {
+        assert_eq!(restart_delay(&method, route, 60), 540);
+        assert_eq!(restart_delay(&method, route, 600), 0);
+    }
+}

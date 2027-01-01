@@ -19,7 +19,7 @@
 
 | Команда из корня | Результат |
 | --- | --- |
-| `./scripts/dev.sh up` | Собирает и запускает DEV, ожидает готовности PostgreSQL, NestJS и Vite |
+| `./scripts/dev.sh up` | Собирает и запускает DEV, ожидает готовности PostgreSQL, Axum и Vite |
 | `./scripts/dev.sh ps` | Показывает состояние трёх контейнеров DEV |
 | `./scripts/dev.sh logs` | Следит за логами DEV. Ctrl+C завершает просмотр |
 | `./scripts/dev.sh down` | Останавливает и удаляет контейнеры DEV, сохраняет БД и файлы в томах |
@@ -29,13 +29,30 @@
 PostgreSQL доступен внутри сети DEV. Данные лежат в отдельных томах
 `yanemedia-dev_database` и `yanemedia-dev_storage`. Не запускайте обычный
 `docker compose up` для разработки. На ноутбуке он может заменить контейнеры
-рабочего сайта. DEV не требует `backend/.env` и не запускает Rust из `server/`.
+рабочего сайта. DEV не требует `backend/.env`. Для первой сборки нужны доступ к
+GitHub, crates.io, npm и реестру образов, Docker с Linux-контейнерами x86-64
+и несколько минут на компиляцию. Rust и libvips входят в сборку.
 
-Vite подхватывает изменения в `frontend/src`, NestJS пересобирает код из
-`backend/src`, используемый точкой входа Public. После изменения зависимостей,
-настроек или миграций повторите `down` и `up`. Миграции Drizzle применяются при
-старте backend. После переключения ветки запущенные наблюдатели также увидят
-изменения исходников. Перед переключением лучше остановить DEV.
+Vite подхватывает изменения в `frontend/src`. После изменения Rust, зависимостей,
+каталога, настроек или миграций повторите `./scripts/dev.sh up`.
+При старте контейнера `db-migrate drizzle` сверяет журнал, затем Node наполняет
+тестовый каталог и запускается `yanemedia-public`. Для смены ветки остановите DEV.
+
+В PowerShell с Docker Desktop для уже запущенного DEV можно вызвать те же
+Linux CLI из корня репозитория. Аргументы путей относятся к контейнеру.
+
+```powershell
+docker compose -p yanemedia-dev -f compose.dev.yaml exec -T backend catalog-sync --dry-run
+docker compose -p yanemedia-dev -f compose.dev.yaml exec -T backend catalog-cleanup
+docker compose -p yanemedia-dev -f compose.dev.yaml exec -T backend avatar-cleanup
+docker compose -p yanemedia-dev -f compose.dev.yaml exec -T backend probe-torrent-discovery --query North --rounds 1
+docker compose -p yanemedia-dev -f compose.dev.yaml exec -T backend db-migrate drizzle
+```
+
+На свежем DEV все пять команд должны завершиться с кодом 0. Обе очистки
+только показывают отчёт. Без настроенных каталогов раздач проба вернёт
+пустой набор источников. После штатного старта мигратор выведет
+`Applied 0 migrations`.
 
 ### Данные и внешние сервисы DEV
 
@@ -43,7 +60,7 @@ Vite подхватывает изменения в `frontend/src`, NestJS пе�
 добавляет восемь произведений с локальными тестовыми обложками. Учетные записи
 и файлы рабочего сервера не копируются. Начните с гостевого режима. Почта,
 Telegram и Web Push не настроены, регистрация с подтверждением по почте недоступна.
-При старте NestJS запрашивает новинки аниме у внешнего провайдера. Поиск,
+При старте Axum запрашивает новинки аниме у внешнего провайдера. Поиск,
 детали и воспроизведение также могут обращаться к внешним сервисам.
 
 Для проверки стартовых данных откройте сводки
@@ -73,4 +90,4 @@ Telegram и Web Push не настроены, регистрация с подт
 ## Разработка
 
 - [Frontend](frontend/README.md) — интерфейс на React и TypeScript, запуск через Vite.
-- [Backend](backend/README.md) — API на NestJS, PostgreSQL и миграции.
+- [Backend](docs/backend-architecture.md) — Axum, прежний NestJS и PostgreSQL.

@@ -1,0 +1,11 @@
+**
+!Cargo.toml
+!Cargo.lock
+!server/Cargo.toml
+!server/src/**
+!backend/assets/yane-logo.png
+!backend/src/media/catalog/editorial-catalog.manifest.json
+!backend/src/media/catalog/anibridge-mappings.snapshot.json
+!backend/drizzle/*.sql
+!backend/drizzle/meta/_journal.json
+!scripts/dev-catalog.mjs

@@ -10,18 +10,23 @@
 воспроизводит [Companion](./companion.md) на устройстве зрителя.
 
 Для разработки на этом же ноутбуке используйте `./scripts/dev.sh up`.
-Все команды ниже относятся к рабочему сайту.
+Новая поставка использует Rust. До согласованного переключения оставьте
+рабочий сайт на прежней ревизии NestJS. Все команды ниже репетируйте только
+на отдельном хосте с изолированными данными, тестовыми секретами, без
+публичного трафика и реальных отправок. Обновление из старой ревизии запускает
+старый скрипт, который вызывает npm. Для первого перехода используйте порядок
+установки после остановки старого владельца и проверки восстановления.
 
 ## Ручная пересборка на ноутбуке
 
 Перед первым запуском или обновлением [настройте TURN](#голосовой-ретранслятор-turn).
 Если `deploy/laptop/run/turn.conf` уже настроен, сохраните его.
 
-Для уже настроенного `yanemedia.online` с включённым голосовым чатом
+Для уже настроенного стенда Axum с голосовым чатом
 пересоберите текущую рабочую копию из корня репозитория.
 
 ```bash
-./deploy/laptop/compose.sh up --build -d
+./deploy/laptop/compose.sh up --build -d --wait
 ```
 
 Для полной остановки сайта вместе с TURN выполните `./deploy/laptop/compose.sh down`.
@@ -76,7 +81,7 @@ git ls-tree -r --name-only FETCH_HEAD -- docs
 
 ## Первый запуск на новом сервере
 
-1. Подготовьте Docker Compose с поддержкой `!reset` и `!override`.
+1. На Linux x86-64 подготовьте Docker Compose с поддержкой `!reset` и `!override`.
    Если файла `backend/.env` ещё нет, выполните `cp backend/.env.example backend/.env`.
    Укажите `TMDB_API_KEY` для каталога. Дополнительные источники используют
    `KODIK_API_KEY`, `VEOVEO_API_KEY` и `FILMIX_API_KEY`. Для Filmix проверьте
@@ -90,26 +95,54 @@ git ls-tree -r --name-only FETCH_HEAD -- docs
    Caddy обслуживает статику, включая иконки реакций в `/reactions/*`,
    передаёт API и страницы в backend, перенаправляет
    старый IP с сохранением URI. Сертификаты и данные ACME хранятся в томе
-   `yanemedia_laptop-caddy-data`. PostgreSQL и backend не публикуют порты хоста.
+   `yanemedia_laptop-caddy-data`. PostgreSQL и API не публикуют 5432 и 3000.
+   Caddy делит сеть с backend, поэтому Docker показывает порты 80, 443 и
+   локальный 8080 у backend. API на 3000 и шаблон на 8081 доступны только
+   на loopback этой пары. Пересоздавайте оба контейнера вместе.
 3. Настройте [выход в интернет](#выход-в-интернет). Проверьте владельца каталога
-   сокетов. Для чистой установки запустите сервисы в следующем порядке.
+   сокетов. UID и GID backend и прокси по умолчанию 1000. Если они отличаются,
+   задайте MEDIA_EGRESS_UID и MEDIA_EGRESS_GID в корневом `.env` по выводу
+   `id -u` и `id -g`. Владельцу необходимы чтение turn.conf, доступ к сокетам,
+   чтение и запись во всех трёх деревьях storage, включая старые файлы.
+   Сначала проверьте права на копии. Не расширяйте доступ для всех пользователей.
+4. Для чистой установки создайте отдельный ключ входа. Если корневой `.env`
+   существует, добавьте только отсутствующие параметры вручную. Не передавайте
+   ключ в Vite, Git или логи. Caddy и Axum должны получить одинаковое значение.
+   Для сборки нужны GitHub, crates.io, реестры Docker и npm.
 
 ```bash
-install -d -m 700 deploy/laptop/run
-./deploy/laptop/compose.sh config --services
-./deploy/laptop/compose.sh build backend frontend
-./deploy/laptop/compose.sh up -d --wait postgres
-./deploy/laptop/compose.sh up -d happ media-direct turn
-./deploy/laptop/compose.sh run --rm --no-deps -T backend npm run db:migrate
-./deploy/laptop/compose.sh up -d --wait backend frontend
+(
+  set -euC
+  umask 077
+  key=$(openssl rand -hex 32)
+  printf 'AUTH_PROXY_KEY=%s\n' "$key" > .env
+)
+```
+
+После подготовки ключа выполните блок целиком. При сбое мигратора запуск
+сервиса прервётся. Сверьте журнал и устраните причину до повтора.
+
+```bash
+(
+  set -eu
+  install -d -m 700 deploy/laptop/run storage/media-assets/{posters,backdrops} storage/profile-assets storage/playback-ad-videos
+  ./deploy/laptop/compose.sh config --services
+  ./deploy/laptop/compose.sh build backend frontend
+  ./deploy/laptop/compose.sh up -d --wait postgres
+  ./deploy/laptop/compose.sh up -d happ media-direct turn
+  ./deploy/laptop/compose.sh run --rm --no-deps -T backend db-migrate drizzle
+  ./deploy/laptop/compose.sh up -d --wait backend frontend
+)
 ```
 
 При восстановлении существующей базы загрузите дамп в пустую БД до миграций.
-Для наполнения нового каталога см. [руководство по подборкам](../CATALOG_ASSETS_GUIDE.md).
+До первой публикации каталога запрос `/api/v1/media/home/featured` возвращает
+503 и проверка обновления не проходит. Выполните [публикацию подборок](../CATALOG_ASSETS_GUIDE.md)
+перед первым обновлением.
 
 ### Миграции Rust на стенде
 
-В Public, update.sh и DEV схему по-прежнему меняет только Drizzle. Для
+В новой поставке и DEV миграции применяет только `db-migrate` из образа backend. Для
 [репетиции](../backend/test/contracts/README.md#миграции-b10-02) на отдельной
 копии с проверенным `DATABASE_URL` из окружения запустите из корня проекта
 
@@ -150,11 +183,24 @@ git status --short
 `--check` проверяет Compose, доступ к `origin/main`, главную страницу, подборки
 и иконку реакции по локальному HTTP. Чистоту ветки проверяет сам запуск обновления.
 Скрипт блокирует параллельный запуск, выполняет fast-forward, собирает образы,
-создаёт дамп PostgreSQL, проверяет его оглавление и применяет миграции.
-Затем он пытается запустить оба прокси, обновляет backend, frontend и TURN и повторяет
-HTTP-проверку. Ошибка запуска прокси даёт предупреждение. Если обновление
+проверяет ключ, доступ к каталогам хранилищ, миграциям и turn.conf, останавливает Caddy
+и backend, создаёт дамп PostgreSQL, проверяет оглавление и применяет миграции.
+Затем он пытается запустить оба прокси, обновляет backend, frontend и TURN
+и повторяет HTTP-проверку. Ошибка запуска прокси даёт предупреждение.
+
+Заранее предупредите участников комнат, остановите ручные команды записи
+и дождитесь завершения активных запросов. После старта Axum доступны health
+и readiness. Остальные маршруты отвечают 503 с Retry-After первую минуту,
+[длинные ограничения](backend-architecture.md#вход-и-смена-процесса-public)
+действуют 600 секунд. Это касается также аварийного перезапуска.
+
+Если обновление
 прервалось после fast-forward, проверьте версию контейнеров и состояние миграций
-перед повтором. Автоматического отката базы нет.
+перед повтором. При ошибке дампа или миграции API и Caddy остаются
+остановлены. Сохраните первый дамп отдельно, устраните причину, повторите
+обновление и проверьте readiness, вход, каталог и файлы. Ошибка HTTP после
+запуска может означать, что новый процесс уже принимает запись. Остановите
+его до возврата прежнего владельца. Автоматического отката базы нет.
 
 ## Выход в интернет
 
@@ -204,7 +250,7 @@ TURN_CONFIG_FILE=/run/media-egress/turn.conf
 ```
 
 На работающем сервере примените настройки командой
-`./deploy/laptop/compose.sh up -d --no-deps --wait backend turn`.
+`./deploy/laptop/compose.sh up -d --no-deps --wait backend frontend turn`.
 Перезапуск завершит текущие комнаты. После обновления сайта заново войдите
 в голосовой чат из двух сетей. Проверьте звук в обе стороны и маршрут в
 настройках голоса. Для диагностики контейнера используйте
@@ -285,6 +331,7 @@ MEDIA_PROBE_IDS=21,20 MEDIA_PROBE_CONCURRENCY=2 node scripts/probes/probe-anime-
   ./deploy/laptop/compose.sh exec -T postgres pg_restore -l < "$backup/postgres.dump" > /dev/null
   tar -czf "$backup/assets.tar.gz" storage/media-assets storage/profile-assets storage/playback-ad-videos
   tar -tzf "$backup/assets.tar.gz" > /dev/null
+  cp .env "$backup/compose.env"
   cp backend/.env "$backup/backend.env"
   tar --exclude=deploy/laptop/run -czf "$backup/laptop.tar.gz" deploy/laptop
   if test -f deploy/laptop/run/turn.conf; then cp -a deploy/laptop/run/turn.conf "$backup/"; fi
@@ -299,7 +346,7 @@ MEDIA_PROBE_IDS=21,20 MEDIA_PROBE_CONCURRENCY=2 node scripts/probes/probe-anime-
 тома Caddy. Сокеты создаются заново при старте прокси.
 
 Проверяйте восстановление на изолированном хосте без публичного трафика.
-Возьмите ревизию из `revision`, восстановите `backend/.env`, распакуйте
+Возьмите ревизию из `revision`, восстановите `backend/.env` и корневой `.env` из `compose.env`, распакуйте
 `assets.tar.gz` из корня проекта, сверив владельца и права. Сравните
 `laptop.tar.gz` с конфигурацией этой ревизии. Верните файлы IndexNow при наличии.
 Восстановите `deploy/laptop/run/turn.conf` с правами 600

@@ -12,8 +12,8 @@ KNABEN_BASE_URL=https://api.knaben.org
 Можно указать origin своего совместимого сервиса без пути и завершающего `/`.
 Для JacRed допускаются до двух резервных origins через запятую. Очистка всех трёх
 значений отключает поиск, сохраняя ручной ввод magnet/`.torrent` и тот же playback pipeline.
-После изменения `.env` на ноутбуке с `yanemedia.online` выполните
-`./deploy/laptop/compose.sh up -d --no-deps backend`.
+После изменения `backend/.env` в новой [поставке](deployment.md) на стенде выполните
+`./deploy/laptop/compose.sh up -d --no-deps --wait backend frontend`.
 
 ## Как работает поиск
 
@@ -59,14 +59,14 @@ resolve возвращает 404. Cookie `yanemedia_discovery` действуе�
 
 ## Диагностика
 
-Необязательная проверка обращается к настроенному API без создания torrent-сессии:
+Для проверки настроенного API в новой поставке без создания torrent-сессии
+выполните из корня проекта
 
 ```sh
-# Папка: yaneMedia/ (корень проекта)
-./deploy/laptop/compose.sh exec -T backend npm run probe:torrent-discovery -- --query Oppenheimer --kind movie --rounds 2
+./deploy/laptop/compose.sh exec -T backend probe-torrent-discovery --query Oppenheimer --kind movie --rounds 2
 ```
 
-Для Axum задайте переменные каталогов в окружении и запустите проверку
+Для запуска без контейнера задайте переменные каталогов в окружении и запустите проверку
 из корня проекта. БД и Web для неё не нужны.
 
 ```sh

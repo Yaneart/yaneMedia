@@ -4,12 +4,20 @@ services:
     restart: unless-stopped
 
   backend:
-    ports: !reset []
+    # Caddy joins this namespace. Only its listeners are published.
+    ports: !override
+      - "80:80"
+      - "443:443"
+      - "127.0.0.1:8080:8080"
+    user: "${MEDIA_EGRESS_UID:-1000}:${MEDIA_EGRESS_GID:-1000}"
     restart: unless-stopped
     environment:
+      DEV_CONTAINER: "0"
+      LAPTOP_INGRESS: "1"
+      AUTH_PROXY_KEY: ${AUTH_PROXY_KEY:-}
       NODE_ENV: production
       FRONTEND_ORIGIN: https://yanemedia.online
-      SEO_TEMPLATE_URL: http://frontend:8081/index.html
+      SEO_TEMPLATE_URL: http://127.0.0.1:8081/index.html
       MEDIA_EGRESS_SOCKET: /run/media-egress/happ.sock
       MEDIA_EGRESS_DIRECT_SOCKET: /run/media-egress/direct.sock
     volumes:
@@ -99,10 +107,11 @@ services:
 
   frontend:
     image: yanemedia-frontend:laptop
-    ports: !override
-      - "80:80"
-      - "443:443"
-      - "127.0.0.1:8080:8080"
+    network_mode: service:backend
+    networks: !reset []
+    ports: !reset []
+    environment:
+      AUTH_PROXY_KEY: ${AUTH_PROXY_KEY:-}
     restart: unless-stopped
     build:
       context: ./frontend

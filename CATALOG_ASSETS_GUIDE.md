@@ -26,25 +26,23 @@
 
 ## Обычное обновление подборок
 
-Следующие команды меняют каталог [рабочего сайта](docs/deployment.md#ручная-пересборка-на-ноутбуке).
-Для синхронизации уже установленной версии выполните
-`./deploy/laptop/compose.sh exec -T backend npm run catalog:sync`.
+Команды ниже относятся к новой [поставке](docs/deployment.md) на изолированной
+копии. До согласованного переключения рабочий сайт остаётся на прежней
+ревизии NestJS с `npm run catalog:sync` и `npm run catalog:rebuild`.
 
-Измени manifest и увеличь его `version`:
-
-`backend/src/media/catalog/editorial-catalog.manifest.json`
-
-Убедитесь, что PostgreSQL уже запущен. Флаг `--no-deps` обновляет только backend.
+После изменения `backend/src/media/catalog/editorial-catalog.manifest.json`
+увеличьте его `version` и обновите поставку. Манифест встроен в бинарник.
+Для установленной версии выполните
 
 ```bash
-./deploy/laptop/compose.sh up --build -d --no-deps backend
-./deploy/laptop/compose.sh exec -T backend npm run catalog:sync
+./deploy/laptop/compose.sh exec -T backend catalog-sync --dry-run
+./deploy/laptop/compose.sh exec -T backend catalog-sync
 ```
 
 ## Полная пересборка каталога
 
 ```bash
-./deploy/laptop/compose.sh exec -T backend npm run catalog:rebuild
+./deploy/laptop/compose.sh exec -T backend catalog-sync --rebuild
 ```
 
 Команда готовит новую ревизию и переключает каталог после загрузки всех изображений. Во время
@@ -53,7 +51,7 @@
 
 ## Rust на изолированном стенде
 
-Рабочие команды выше остаются у NestJS. Rust-команду
+Rust-команду
 проверяйте только с отдельной копией БД и хранилища. Для автоматического
 сравнения используйте [стенд B04-08](backend/test/contracts/README.md#публикация-каталога-b04-08).
 

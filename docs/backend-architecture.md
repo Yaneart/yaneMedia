@@ -1,8 +1,8 @@
 # Архитектура backend
 
-Backend — модульное NestJS-приложение. Публичный API принадлежит yaneMedia и не раскрывает внутренние типы, идентификаторы и служебные данные внешних провайдеров.
+Рабочий сервер использует NestJS. Новая поставка и Public DEV используют Axum. Публичный API принадлежит yaneMedia и не раскрывает внутренние типы, идентификаторы и служебные данные внешних провайдеров.
 
-Отдельный [пилот Axum](../backend/test/contracts/README.md#пилот-axum) в [server](../server/src/lib.rs) запускается только на loopback. У него собственный health, рабочие маршруты обслуживает NestJS. [Переключение оригиналов и откат](../backend/test/contracts/README.md#переключение-на-стенде-b01-06) выполняются только на изолированном стенде.
+Отдельный [пилот Axum](../backend/test/contracts/README.md#пилот-axum) в [server](../server/src/lib.rs) по умолчанию слушает loopback. В контейнере разработки при DEV_CONTAINER=1 и NODE_ENV=development он слушает 0.0.0.0, Compose публикует API на 127.0.0.1 хоста. У него собственный health, рабочие маршруты обслуживает NestJS. [Переключение оригиналов и откат](../backend/test/contracts/README.md#переключение-на-стенде-b01-06) выполняются только на изолированном стенде.
 
 ## Единый Public на Axum
 
@@ -41,7 +41,11 @@ Caddy завершает TLS, ограничивает чтение заголо
 случайным AUTH_PROXY_KEY (минимум 32 байта). Только от loopback с этим
 ключом Axum принимает единственный IP. Иначе используется адрес соединения.
 У NestJS за Caddy один бюджет входа на прокси. Рабочий laptop пока обращается
-к NestJS по backend:3000. Его сетевую схему потребуется изменить при поставке.
+к NestJS по backend:3000. В новой [поставке](deployment.md) Caddy
+использует сетевое пространство backend. LAPTOP_INGRESS=1 требует общий
+ключ из 64 шестнадцатеричных символов и включает задержку после старта.
+До истечения соответствующего окна Axum отвечает 503 с Retry-After и no-store,
+кроме health и health/ready. Статика Caddy доступна независимо от паузы.
 
 Reload Caddy сохраняет процесс и его лимиты. WSS закрывается с 1001,
 нужно подключиться снова и запросить комнаты. Выход закрывает WSS сессии
@@ -172,8 +176,9 @@ Axum сам обрабатывает выход, сброс пароля и ба
 
 - `main.ts` запускает приложение NestJS с корневым модулем `AppModule`.
 - [Public Compose](../compose.yaml) собирает backend из стадии
-  `runtime` [Dockerfile](../backend/Dockerfile) с API и командами обслуживания
-  каталога. [DEV](../compose.dev.yaml) использует `source` и ждёт GET `/api/v1/health`.
+  `runtime` [Dockerfile](../server/Dockerfile) с API, мигратором и CLI без Node.
+  [DEV](../compose.dev.yaml) использует `development` с Node для фикстур.
+  Оба ждут GET `/api/v1/health/ready`.
 - [NestJS](../backend/src/health/health.controller.ts) и [Axum](../server/src/lib.rs)
   обслуживают три GET проверки состояния под `/api/v1` без авторизации. `/health` возвращает
   `data.status = ok`. У `/health/ready` статус `ready` и

@@ -19,10 +19,17 @@ services:
       - database
 
   backend:
-    image: yanemedia-backend:public
+    image: yanemedia-backend:axum
     build:
-      context: ./backend
+      context: .
+      dockerfile: server/Dockerfile
       target: runtime
+    stop_grace_period: 90s
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "3", "http://127.0.0.1:3000/api/v1/health/ready"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
     cpus: 2
     mem_limit: 4g
     memswap_limit: 4g
@@ -32,6 +39,8 @@ services:
     env_file:
       - ./backend/.env
     environment:
+      NODE_ENV: development
+      DEV_CONTAINER: "1"
       PORT: "3000"
       DATABASE_URL: postgresql://yanemedia:yanemedia@postgres:5432/yanemedia
       MEDIA_ASSETS_ROOT: /app/storage/media-assets
@@ -39,7 +48,7 @@ services:
       PLAYBACK_AD_VIDEOS_ROOT: /app/storage/playback-ad-videos
       SESSION_TTL_DAYS: "30"
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
       - ./storage/media-assets:/app/storage/media-assets
       - ./storage/profile-assets:/app/storage/profile-assets
@@ -60,7 +69,8 @@ services:
     ports:
       - "5173:5173"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     networks:
       - app
 
