@@ -98,6 +98,11 @@
 	import life
 }
 
+(room-web) {
+	import library-routes
+	import life
+}
+
 (life) {
 	@life path_regexp life ^/api/v1/rooms(/requests/[^/]+/(approve|reject)|/[^/]+(/(reconnect|leave|end|invite|link|revoke|join|decline|control|waiting|status|playback|chat|reactions))?)?/?$
 	handle @life {

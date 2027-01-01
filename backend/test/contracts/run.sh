@@ -31,7 +31,7 @@ discovery=false
 if [[ $scenario == --discovery || $scenario == --playback-switch ]]; then discovery=true; fi
 browser=false
 if [[ $scenario == --community || $scenario == --playback || $scenario == --rooms ]]; then set -- --access; fi
-if [[ $scenario == --library-web || $scenario == --library-switch ]]; then browser=true; fi
+if [[ $scenario == --room-web || $scenario == --library-web || $scenario == --library-switch ]]; then browser=true; fi
 if [[ $scenario == --community-switch || $scenario == --notifications || $scenario == --bot || $scenario == --accounts || $scenario == --moderation || $scenario == --comments || $scenario == --reviews || $scenario == --friends || $scenario == --room-life || $scenario == --room-access || $scenario == --room-chat || $scenario == --room-voice || $scenario == --room-sync || $scenario == --avatars || $scenario == --profiles || $scenario == --library || $browser == true ]]; then set -- --sessions; fi
 if [[ $scenario == --auth-switch || $scenario == --ad-videos || $scenario == --ad-settings || $scenario == --ad-statistics || $discovery == true ]]; then set -- --sessions; fi
 if [[ $scenario == --playback-switch || $scenario == --community-switch || $scenario == --auth-switch || $scenario == --library-switch || $scenario == --media-switch ]]; then pg_args=(-c shared_preload_libraries=pg_stat_statements); fi
@@ -39,7 +39,17 @@ if [[ ${1:-} == --registration ]]; then auth+=(--add-host oauth.telegram.org:127
 db=$(docker run --rm -d --network none --tmpfs /var/lib/postgresql \
   "${auth[@]}" \
   -e POSTGRES_USER=pilot -e POSTGRES_PASSWORD=pilot -e POSTGRES_DB=pilot postgres:18.6-alpine "${pg_args[@]}")
-trap 'docker rm -f "$db" >/dev/null' EXIT
+room_driver= room_turn= room_network=
+cleanup() {
+  if [[ -n ${room_driver:-} ]]; then
+    kill "$room_driver" 2>/dev/null || true
+    wait "$room_driver" 2>/dev/null || true
+  fi
+  if [[ -n ${room_turn:-} ]]; then docker rm -f "$room_turn" >/dev/null || true; fi
+  if [[ -n ${room_network:-} ]]; then docker network rm "$room_network" >/dev/null || true; fi
+  docker rm -f "$db" >/dev/null
+}
+trap cleanup EXIT
 for ((i=0; i<30; i++)); do
   if docker exec "$db" pg_isready -h 127.0.0.1 -U pilot -d pilot >/dev/null; then break; fi
   sleep 1
@@ -62,7 +72,7 @@ if [[ ${1:-} == --readiness || ${1:-} == --registration || ${1:-} == --sessions 
   if [[ $scenario == --avatars ]]; then build+=(--bin avatar-cleanup); fi
   if [[ $scenario == --accounts || $scenario == --moderation || $scenario == --comments ]]; then build+=(--features contract-comments); fi
   if [[ $scenario == --community-switch || $scenario == --notifications ]]; then build+=(--features contract-notifications,contract-metadata,contract-clock); fi
-  if [[ $scenario == --room-life || $scenario == --room-access || $scenario == --room-chat || $scenario == --room-voice || $scenario == --room-sync ]]; then build+=(--features contract-friends,contract-clock); fi
+  if [[ $scenario == --room-web || $scenario == --room-life || $scenario == --room-access || $scenario == --room-chat || $scenario == --room-voice || $scenario == --room-sync ]]; then build+=(--features contract-friends,contract-clock); fi
   if [[ $scenario == --friends || $scenario == --sessions || $scenario == --accounts ]]; then build+=(--features contract-friends); fi
   if [[ $scenario == --bot ]]; then build+=(--features contract-bot,contract-metadata); fi
   (cd .. && cargo build --locked -p yanemedia-server "${build[@]}")
@@ -172,7 +182,23 @@ EOF
   if [[ $1 == --rust-catalog ]]; then suite=catalog-read; fi
   output=$(mktemp -d "${TMPDIR:?Set TMPDIR to a private task directory}/$suite.XXXXXXXX")
   echo "$suite artifacts: $output"
-  if $browser; then
+  if [[ $scenario == --room-web ]]; then
+    bun build ../frontend/scripts/room-contract.jsx --production --define 'import.meta.env={"VITE_API_BASE_URL":"/api/v1"}' --outfile="$output/public.js"
+    room_network=$(docker network create --internal "room-${output##*/}")
+    openssl rand -hex 32 | tr -d '\n' >"$output/secret"
+    room_turn=$(docker run --rm -d --network "$room_network" coturn/coturn -n --no-cli --no-tls \
+      --no-multicast-peers --realm=room.test --use-auth-secret --static-auth-secret="$(cat "$output/secret")")
+    docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$room_turn" | tr -d '\n' >"$output/relay"
+    node test/contracts/room-web.mjs "$output" &
+    browser_pid=$!
+    room_driver=$browser_pid
+    for ((i=0; i<100; i++)); do
+      if [[ -s "$output/origin" ]]; then break; fi
+      kill -0 "$room_driver"
+      sleep 0.1
+    done
+    test -s "$output/origin"
+  elif $browser; then
     bun build ../frontend/scripts/library-contract.jsx --production --define 'import.meta.env={"VITE_API_BASE_URL":"http://localhost:5173/api/v1"}' --outfile="$output/public.js"
     node test/contracts/library-web.mjs "$output" "$scenario" &
     browser_pid=$!
@@ -184,7 +210,7 @@ EOF
     --tmpfs /fixture "${probe[@]}" -v "$output:/output" "$image" env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp \
     NODE_ENV=test DATABASE_URL=postgresql://pilot:pilot@127.0.0.1:5432/pilot \
     sh -ec 'cmp bun.lock /current.lock && test ! -e .env && node -r ts-node/register/transpile-only test/contracts/"$2".cjs "$1"' sh "$scenario" "$suite"
-  if $browser; then wait "$browser_pid"; fi
+  if $browser; then wait "$browser_pid"; room_driver=; fi
   exit
 fi
 

@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { fork, spawn } = require('node:child_process');
 const { once } = require('node:events');
-const { writeFileSync } = require('node:fs');
+const { readFileSync, writeFileSync } = require('node:fs');
 const { setTimeout: wait } = require('node:timers/promises');
 const { prepare, connected, url } = require('./postgres.cjs');
 const { isToken } = require('../../src/auth/token');
@@ -9,7 +9,12 @@ const { Agent } = require('undici');
 const playbackSwitch = process.argv[2] === '--playback-switch';
 const discovery =
   (playbackSwitch || process.argv[2] === '--discovery') && require('./discovery.cjs');
-const origin = discovery ? 'https://127.0.0.1:18443' : 'http://localhost:5173';
+const roomWeb = process.argv[2] === '--room-web';
+const origin = roomWeb
+  ? readFileSync('/output/origin', 'utf8')
+  : discovery
+    ? 'https://127.0.0.1:18443'
+    : 'http://localhost:5173';
 const base = 'http://127.0.0.1:3100/api/v1';
 const session = 'yanemedia_session';
 const flow = 'yanemedia_telegram';
@@ -25,7 +30,7 @@ const videos = adSettings || process.argv[2] === '--ad-videos';
 const playback = discovery || videos || process.argv[2] === '--playback';
 const sessions = process.argv[2] === '--sessions';
 const registration = process.argv[2] === '--registration';
-const browser = handover || process.argv[2] === '--library-web';
+const browser = roomWeb || handover || process.argv[2] === '--library-web';
 const avatars = process.argv[2] === '--avatars';
 const profiles = process.argv[2] === '--profiles';
 const notifications =
@@ -38,7 +43,7 @@ const roomAccess = roomVoice || roomChat || roomSync || process.argv[2] === '--r
 const life = roomAccess
   ? require('./room-access.cjs')
   : process.argv[2] === '--room-life' && require('./room-life.cjs');
-const friends = life || Boolean(notifications) || process.argv[2] === '--friends';
+const friends = roomWeb || life || Boolean(notifications) || process.argv[2] === '--friends';
 const accounts = process.argv[2] === '--accounts';
 const moderation = accounts || process.argv[2] === '--moderation';
 const comments = process.argv[2] === '--comments';
@@ -111,12 +116,15 @@ async function run(mode, copy, missing = false, production = true) {
   const key = require('node:crypto').randomBytes(32).toString('hex');
   if (notifications && production) Object.assign(settings, notifications.settings);
   if (life) life.setup(settings);
-  if (rooms || roomVoice) {
+  if (rooms || roomVoice || roomWeb) {
     if (rooms) writeFileSync('/fixture/clock', String(Date.now()));
-    writeFileSync('/fixture/turn', 'static-auth-secret=' + 'ab'.repeat(32));
+    writeFileSync(
+      '/fixture/turn',
+      'static-auth-secret=' + (roomWeb ? readFileSync('/output/secret', 'utf8') : 'ab'.repeat(32)),
+    );
     Object.assign(settings, {
-      TEST_ROOMS: '1',
-      TURN_HOST: 'relay.test',
+      TEST_ROOMS: roomWeb ? '' : '1',
+      TURN_HOST: roomWeb ? readFileSync('/output/relay', 'utf8') : 'relay.test',
       TURN_CONFIG_FILE: '/fixture/turn',
     });
   }
@@ -241,7 +249,9 @@ async function run(mode, copy, missing = false, production = true) {
                       : reviews
                         ? 'reviews'
                         : friends
-                          ? 'life'
+                          ? roomWeb
+                            ? 'room-web'
+                            : 'life'
                           : avatars
                             ? 'avatars'
                             : profiles
@@ -266,6 +276,10 @@ async function run(mode, copy, missing = false, production = true) {
         await wait(100);
       }
     }
+    if (roomWeb)
+      return await connected(name, (db) =>
+        require('./room-bridge.cjs')(db, name, pilot ? proxy : base),
+      );
     if (browser)
       return await connected(name, (db) =>
         require('./library-bridge.cjs')(
