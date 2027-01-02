@@ -73,6 +73,8 @@ fn fixture(direct_enabled: bool) -> (Transport, Proxy, Proxy) {
             "api.themoviedb.org",
             "1.1.1.1",
             "cdn.example",
+            "gencit.info",
+            "ceramet.net",
             "graphql.anilist.co",
             "apicollaps.cc",
         ]
@@ -281,6 +283,48 @@ async fn pinned_tls_limits_redirects_and_safe_errors() {
         let diagnostic = format!("{result:?}");
         assert!(!diagnostic.contains("private") && !diagnostic.contains("http"));
     }
+}
+
+#[tokio::test]
+async fn aderom_only_follows_the_same_public_player() {
+    let (t, happ, _) = fixture(false);
+    let t = Arc::new(t);
+    let request = || StreamRequest {
+        provider: "aderom-streaming",
+        response: StreamResponse::Status,
+        optional_404: true,
+        headers: Default::default(),
+        url: Url::parse("https://gencit.info/tvb/464963").unwrap(),
+    };
+    for target in [
+        "https://ceramet.net/tvb/1",
+        "https://ceramet.net/tvb/464963?key=x",
+        "https://ceramet.net.evil.test/tvb/464963",
+        "http://ceramet.net/tvb/464963",
+    ] {
+        let reply = format!("301 Moved Permanently\r\nLocation: {target}\r\n\r\n");
+        let (result, _) = tokio::join!(t.clone().stream(request()), happ.reply(IP, &reply));
+        assert_eq!(
+            result,
+            Err(failure("aderom-streaming", ProviderInvalidResponse))
+        );
+    }
+    let redirect = "301 Moved Permanently\r\nLocation: https://ceramet.net/tvb/464963\r\n\r\n";
+    let mut private = request();
+    private
+        .headers
+        .insert("User-Agent".into(), "private".into());
+    let (result, _) = tokio::join!(t.clone().stream(private), happ.reply(IP, redirect));
+    assert_eq!(
+        result,
+        Err(failure("aderom-streaming", ProviderInvalidResponse))
+    );
+    let (result, headers) = tokio::join!(t.stream(request()), async {
+        happ.reply(IP, redirect).await;
+        timeout(Duration::from_secs(2), happ.reply(IP, OK)).await
+    });
+    assert_eq!(result.unwrap(), json!(true));
+    assert!(headers.unwrap().contains("host: ceramet.net"));
 }
 
 #[tokio::test]

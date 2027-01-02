@@ -49,6 +49,20 @@ pub(super) struct Network {
     bypass: Mutex<HashMap<String, Instant>>,
 }
 
+// Aderom moved its public iframe. Only the headerless status check may cross origins.
+fn aderom_redirect(req: &Request, next: &Url) -> bool {
+    let Some(id) = req.url.as_str().strip_prefix("https://gencit.info/tvb/") else {
+        return false;
+    };
+    req.streaming
+        && req.optional
+        && req.limit == 0
+        && req.headers.is_empty()
+        && (1..=12).contains(&id.len())
+        && id.bytes().all(|b| b.is_ascii_digit())
+        && next.as_str().strip_prefix("https://ceramet.net/tvb/") == Some(id)
+}
+
 fn pause(map: &Mutex<HashMap<String, Instant>>, key: &str, delay: Duration) {
     let mut map = map.lock().unwrap();
     let now = Instant::now();
@@ -196,7 +210,7 @@ impl Network {
                 let next = req.url.join(location).map_err(|_| INVALID)?;
                 // Never forward provider credentials, POST data or custom headers to another origin.
                 if visited.len() >= req.redirects
-                    || next.origin() != req.url.origin()
+                    || (next.origin() != req.url.origin() && !aderom_redirect(&req, &next))
                     || req.body.is_some()
                 {
                     return Err(INVALID);
