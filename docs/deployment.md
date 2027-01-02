@@ -315,48 +315,148 @@ MEDIA_PROBE_IDS=21,20 MEDIA_PROBE_CONCURRENCY=2 node scripts/probes/probe-anime-
 
 ## Резервная копия и восстановление
 
-Скрипт обновления хранит три последних автоматических дампа в
-`~/yanemedia-backup/update-*/postgres.dump`. Перед крупными изменениями
-приостановите запись в базу и файлы на всё время копирования. Оставьте PostgreSQL
-запущенным. Сверьте наличие всех трёх каталогов с монтированиями backend.
+Три последних автоматических дампа в `~/yanemedia-backup/update-*/postgres.dump`
+содержат только PostgreSQL. Для полного снимка Laptop нужны также три хранилища,
+конфигурация и том Caddy. Ниже команды Bash из корня проекта для Docker Compose
+на Linux. Заранее подготовьте образ `debian:bookworm-slim` с GNU tar, свободное
+место и защищённое хранилище вне сервера. Запишите время начала остановки,
+окончания копирования, начала восстановления, готовности API и успешного входа.
+
+### Согласованный снимок
+
+Сверьте Docker context, ревизию работающей поставки, образы и реальные монтирования
+с Compose. Сохраните доступ к этим образам и исходникам, включая локальные
+изменения. Пример рассчитан на стандартные пути без символьных ссылок, оба
+файла окружения и настроенный TURN. При отличиях сначала уточните источники.
+Предупредите участников комнат, закройте внешний вход, дождитесь завершения
+запросов, остановите обновления, внешние задания, CLI и другие процессы записи.
+Не возобновляйте их до завершения всего снимка. При ошибке оставьте запись
+закрытой, устраните причину и повторите в новом каталоге.
 
 ```bash
 (
-  set -eu
+  set -euo pipefail
   umask 077
+  c=./deploy/laptop/compose.sh
   mkdir -p "$HOME/yanemedia-backup"
   backup=$(mktemp -d "$HOME/yanemedia-backup/manual-$(date +%F)-XXXXXX")
   git rev-parse HEAD > "$backup/revision"
-  ./deploy/laptop/compose.sh exec -T postgres pg_dump -U yanemedia -d yanemedia -Fc > "$backup/postgres.dump"
-  ./deploy/laptop/compose.sh exec -T postgres pg_restore -l < "$backup/postgres.dump" > /dev/null
+  "$c" config > "$backup/resolved.yaml"
+  "$c" images > "$backup/images.txt"
+  "$c" stop frontend
+  "$c" stop backend turn happ media-direct
+  test "$("$c" ps --services --status running)" = postgres
+  test "$("$c" exec -T postgres psql -U yanemedia -Atc \
+    "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()
+     AND backend_type='client backend' AND pid<>pg_backend_pid()")" = 0
+  "$c" exec -T postgres pg_dump -U yanemedia -d yanemedia -Fc > "$backup/postgres.dump"
+  "$c" exec -T postgres pg_restore -l < "$backup/postgres.dump" > /dev/null
   tar -czf "$backup/assets.tar.gz" storage/media-assets storage/profile-assets storage/playback-ad-videos
   tar -tzf "$backup/assets.tar.gz" > /dev/null
   cp .env "$backup/compose.env"
   cp backend/.env "$backup/backend.env"
   tar --exclude=deploy/laptop/run -czf "$backup/laptop.tar.gz" deploy/laptop
-  if test -f deploy/laptop/run/turn.conf; then cp -a deploy/laptop/run/turn.conf "$backup/"; fi
+  cp deploy/laptop/run/turn.conf "$backup/"
   if test -d deploy/laptop/run/indexnow; then cp -a deploy/laptop/run/indexnow "$backup/"; fi
   if test -d docs/development; then cp -a docs/development "$backup/"; fi
+  docker run --rm --network none --volumes-from "$("$c" ps -aq frontend):ro" \
+    debian:bookworm-slim tar -C /data -czf - . > "$backup/caddy.tar.gz"
+  tar -tzf "$backup/caddy.tar.gz" > /dev/null
+  (cd "$backup" && find . -type f ! -path ./SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
   printf '%s\n' "$backup"
 )
 ```
 
-Храните копию с секретами и пользовательскими данными отдельно от сервера
-в защищённом месте. Отдельно сохраните параметры окружения Compose и данные
-тома Caddy. Сокеты создаются заново при старте прокси.
+Защитите копию и контрольную сумму списка файлов отдельно. Внутри есть ключи TLS,
+пароли, данные пользователей и раскрытые переменные Compose. Сокеты прокси
+создаются заново. Для запуска исходной версии верните прежних владельцев
+по инструкции запуска этой ревизии, проверьте их перед открытием входа.
 
-Проверяйте восстановление на изолированном хосте без публичного трафика.
-Возьмите ревизию из `revision`, восстановите `backend/.env` и корневой `.env` из `compose.env`, распакуйте
-`assets.tar.gz` из корня проекта, сверив владельца и права. Сравните
-`laptop.tar.gz` с конфигурацией этой ревизии. Верните файлы IndexNow при наличии.
-Восстановите `deploy/laptop/run/turn.conf` с правами 600
-перед запуском backend и TURN.
-Запустите только PostgreSQL по инструкции первого запуска. Задайте `backup`
-путём к копии и выполните для новой пустой базы:
+### Восстановление на отдельном хосте
+
+Исключите доступ к рабочим сетям, почте, ботам, push и внешним API до запуска
+любых контейнеров. Используйте отдельный Docker daemon без проекта `yanemedia`,
+новые тома и чистую копию ревизии из `revision`. Обёртка фиксирует имя проекта,
+второй каталог на том же хосте сам по себе не изолирует данные.
+Подготовьте исходные образы локально. Задайте `backup` абсолютным путём
+к доверенной копии. Проверьте список до распаковки.
 
 ```bash
-./deploy/laptop/compose.sh exec -T postgres pg_restore --exit-on-error --single-transaction -U yanemedia -d yanemedia < "$backup/postgres.dump"
+(
+  set -eu
+  (cd "$backup" && sha256sum -c SHA256SUMS)
+  test "$(git rev-parse HEAD)" = "$(cat "$backup/revision")"
+  install -m 600 "$backup/compose.env" .env
+  install -m 600 "$backup/backend.env" backend/.env
+  tar -xzf "$backup/laptop.tar.gz"
+  install -d -m 700 deploy/laptop/run
+  mkdir -p deploy/laptop/run/indexnow
+  install -m 600 "$backup/turn.conf" deploy/laptop/run/turn.conf
+  if test -d "$backup/indexnow"; then cp -a "$backup/indexnow/." deploy/laptop/run/indexnow/; fi
+  tar -xzpf "$backup/assets.tar.gz"
+)
 ```
 
-Завершите запуск, проверьте API, каталог и пользовательские файлы.
-Проверка оглавления дампа сама по себе не подтверждает успешное восстановление.
+Сверьте UID/GID и доступ на чтение и запись внутри трёх каталогов для backend,
+чтение turn.conf для TURN. Сравните результат `./deploy/laptop/compose.sh config`
+с `resolved.yaml` в закрытом окружении, учтите переменные оболочки, пути и
+ограничения стенда. Не публикуйте вывод. Создайте контейнеры без запуска
+приложения, верните данные Caddy в пустой том и загрузите дамп в пустую БД
+до миграций. При ошибке разберите причину и повторите на новых томах.
+
+```bash
+(
+  set -eu
+  c=./deploy/laptop/compose.sh
+  "$c" create --no-build --pull never frontend
+  docker run --rm -i --pull never --network none --volumes-from "$("$c" ps -aq frontend)" \
+    debian:bookworm-slim tar -C /data -xzpf - < "$backup/caddy.tar.gz"
+  "$c" up -d --no-build --pull never --wait postgres
+  "$c" exec -T postgres pg_restore --exit-on-error --single-transaction \
+    -U yanemedia -d yanemedia < "$backup/postgres.dump"
+)
+```
+
+### Приёмка и возврат
+
+Сравните журнал `drizzle.__drizzle_migrations`, число записей и заранее
+выбранные контрольные строки с исходными. Проверьте содержимое `/data`
+до запуска Caddy. Запускайте только восстановленную версию с одним владельцем
+записи. Для NestJS используйте команды его ревизии. Для Axum с подготовленными
+образами выполните блок ниже. На той же ревизии ожидается ноль новых миграций.
+
+```bash
+(
+  set -eu
+  c=./deploy/laptop/compose.sh
+  "$c" up -d --no-build --pull never happ media-direct turn
+  "$c" run --rm --pull never --no-deps -T backend db-migrate drizzle
+  "$c" up -d --no-build --pull never --wait backend frontend
+)
+```
+
+1. Проверьте `/api/v1/health/ready` через Caddy. Учитывайте минутную паузу
+   Axum и ограничения до 600 секунд. Войдите тестовой учётной записью,
+   проверьте `/api/v1/auth/me` и прежнюю действующую сессию. Сверьте
+   `mediaRef`, источник, эпизод и позицию в `/api/v1/continue-watching`.
+   Без cookie ожидается 401. Не используйте реальные пароли на стенде.
+2. Сверьте ссылки каталога на `media_assets`, пользователей на `profile_assets`
+   и локальные URL из `playback_ad_settings.video_urls`. Проверьте наличие
+   и контрольные суммы файлов. Откройте через API постер, аватар и ролик
+   по сохранённым ссылкам, сравните байты, включая диапазон видео. Проверьте
+   ключ IndexNow, если он настроен. При расхождении не открывайте трафик
+   и не запускайте очистку.
+
+Если после снимка запись возобновлялась, снова закройте вход и сделайте
+**второй полный снимок** в отдельном каталоге. Сохраните оба до приёмки.
+При совместимой схеме верните прежнюю версию на текущих данных и файлах
+с прежними владельцами заданий. Проверьте также запись и файл, появившиеся
+после первого снимка. Смена маршрута не отменяет транзакций.
+
+Если текущие данные повреждены или несовместимы, оставьте запись закрытой.
+На копиях сравните оба состояния, выделите исправные изменения, включая
+удаления, связанные строки и файлы. Перенесите их в восстановленную копию
+с проверкой связей, конфликтов, последовательностей и уже отправленных
+уведомлений. Повторите приёмку. Автоматического слияния нет. Изменения,
+которых нет ни в одной доступной копии, такой способ не восстановит.
+Согласуйте возможные потери до открытия доступа.
