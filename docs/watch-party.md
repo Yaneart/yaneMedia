@@ -153,6 +153,6 @@ Shift + V) блокируют рацию до повторного нажати�
 завершает все комнаты и очищает их чаты, приглашения и запросы. Списки друзей
 и произведений сохраняются в PostgreSQL.
 
-За проверку прав и общие часы отвечает [RoomsService](../backend/src/rooms/rooms.service.ts),
-за форматы команд — [DTO](../backend/src/rooms/rooms.dto.ts), за синхронизацию
+За права отвечает [модуль доступа](../backend/src/media/friends/rooms/access.rs),
+за общие часы — [сервер воспроизведения](../backend/src/media/friends/rooms/playback.rs), за синхронизацию
 плеера — [playback.ts](../frontend/src/features/rooms/playback.ts).

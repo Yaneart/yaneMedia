@@ -56,7 +56,7 @@ install -d -m 700 "$script_dir/run"
     *[!0-9a-fA-F]*) echo "Invalid AUTH_PROXY_KEY" >&2; exit 1 ;;
   esac
   test "${#AUTH_PROXY_KEY}" = 64 || { echo "Expected 64 hex digits in AUTH_PROXY_KEY" >&2; exit 1; }
-  for file in /run/media-egress/turn.conf drizzle/meta/_journal.json drizzle/*.sql; do
+  for file in /run/media-egress/turn.conf migrations/meta/_journal.json migrations/*.sql; do
     test -r "$file" || { echo "Cannot read $file" >&2; exit 1; }
   done
   for dir in "$MEDIA_ASSETS_ROOT" "$PROFILE_ASSETS_ROOT" "$PLAYBACK_AD_VIDEOS_ROOT"; do
@@ -78,7 +78,7 @@ mv -- "$dump.partial" "$dump"
 trap - EXIT
 printf 'Копия PostgreSQL: %s\n' "$dump"
 
-"${compose[@]}" run --no-deps --pull never --rm --interactive=false -T backend db-migrate drizzle
+"${compose[@]}" run --no-deps --pull never --rm --interactive=false -T backend db-migrate migrations
 for service in happ media-direct; do
   "${compose[@]}" up -d --no-deps --no-build "$service" ||
     printf 'Не удалось запустить необязательный сервис %s.\n' "$service" >&2

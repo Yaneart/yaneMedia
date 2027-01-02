@@ -22,7 +22,7 @@ services:
     image: yanemedia-backend:axum
     build:
       context: .
-      dockerfile: server/Dockerfile
+      dockerfile: backend/Dockerfile
       target: runtime
     stop_grace_period: 90s
     healthcheck:

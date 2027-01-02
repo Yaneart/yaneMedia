@@ -5,17 +5,21 @@
 проследи путь от клиента до хранилища или поставщика данных и обратно.
 
 Для локальной проверки рядом с работающим сервером используй
-[изолированный запуск](../LOCAL_SETUP.md#разработка-рядом-с-работающим-сервером).
+[изолированный запуск](local-setup.md#разработка-рядом-с-работающим-сервером).
 Стенд запускается командой `./scripts/dev.sh up` из корня проекта.
 
 ## Где разместить код
+
+В корне оставляйте общие материалы проекта (`assets/`), запуск DEV и HTTP-пробы сайта (`scripts/`).
+Встроенные ресурсы сервера находятся в `backend/assets/`, подготовка каталога DEV — в
+[backend/scripts](../backend/scripts/dev-catalog.mjs). Пути команд отсчитываются от корня проекта.
 
 | Ответственность | Где искать пример |
 | --- | --- |
 | Сборка приложения, провайдеры, фоновые задачи всей сессии | В [app](../frontend/src/app/UserMediaCanonicalization.tsx). Общие [пути маршрутов](../frontend/src/shared/routing/routes.ts) доступны нижним слоям без импорта из app. |
 | Связь нескольких действий | На [странице медиа](../frontend/src/pages/media/ui/MediaCommunity.tsx) или в переиспользуемом [виджете](../frontend/src/widgets/people/index.ts). При переносе проверь, сохраняются ли выбор вкладки и черновик при её скрытии. |
 | Действие, данные, универсальный UI | Действие принадлежит features, модель и клиент её API — entities. Для UI без предметной логики проверь [экспорты shared](../frontend/src/shared/index.ts) и [руководство по UI](ui-guidelines.md). |
-| HTTP, бизнес-правила, SQL | Внутри модуля Nest раздели [контроллер](../backend/src/media-comments/media-comments.controller.ts), [сервис](../backend/src/media-comments/media-comments.service.ts) и [репозиторий](../backend/src/media-comments/media-comments.repository.ts). Общие механизмы HTTP находятся в platform/http. |
+| HTTP, бизнес-правила, SQL | В Axum найди [маршрут](../backend/src/media/comments.rs) и [обработчик записи](../backend/src/media/comments/write.rs). Общие ответы и ошибки собраны в [media/http](../backend/src/media/http.rs). |
 
 На frontend импортируй через публичный вход среза по направлению
 `app → pages → widgets → features → entities → shared`. Связь двух страниц или
@@ -37,21 +41,21 @@
 ## Контракт и ошибки
 
 1. Сопоставь [запрос комментария](../frontend/src/entities/media-comment/api/mediaCommentApi.ts)
-   с контроллером. Проверь метод, кодирование идентификатора, cookie, CSRF, тело,
+   с обработчиком. Проверь метод, кодирование идентификатора, cookie, CSRF, тело,
    пагинацию, статус и преобразование ответа. Для записи проверь доступ на сервере,
    включая чужую запись и ограничения аккаунта.
 2. Различай отсутствующее поле, явный `null` и неверный тип. Если лишний ключ
-   должен давать 400, проверь его [до удаления через whitelist](../backend/src/platform/http/strict-body-fields.guard.ts).
-   В [HTTP-тесте профиля](../backend/test/profile/profile-http.spec.ts) проверь также,
+   должен давать 400, проверь его до преобразования тела в доменный тип.
+   В HTTP-тесте профиля проверь также,
    что отказ не вызвал запись и сохранился порядок проверок доступа и частоты.
-3. Разбирай внешний JSON как `unknown` до записи в кеш. В [рекомендациях](../backend/src/media/media-recommendations.service.ts)
+3. Разбирай внешний JSON с проверкой структуры до записи в кеш. В [рекомендациях](../backend/src/media/feeds.rs)
    запись без ID или названия пропускается, неверный контейнер даёт 503.
    В [потоке доступности](../frontend/src/entities/media-source/api/streamMediaAvailability.ts)
    проверь [структуру события](../frontend/src/entities/media-source/api/mediaAvailabilityDto.ts)
    до передачи прогресса. Обрыв после pending и повреждённый complete должны
    оставить результат незавершённым. [Тесты потока](../frontend/test/mediaAvailability.test.ts)
    различают допустимый null и пропуск поля.
-4. Сверь статус и код с [фильтром ошибок](../backend/src/platform/http/api-error/api-exception/api-exception.filter.ts).
+4. Сверь статус и код с [фильтром ошибок](../backend/src/media/http.rs).
    Сохрани доменный код. Для обычного 404 исключи путь и query из сообщения.
    Для 502 и 503 проверь реакцию клиента на `UPSTREAM_UNAVAILABLE`.
 
@@ -63,22 +67,22 @@
 задачи, удаление, очистку списков и обрезку прогресса.
 
 - История, избранное, прогресс, оценки, рецензии, уведомления о релизах,
-  отключения Telegram и «Посмотреть вместе» используют [writeUserMedia](../backend/src/user-media/user-media-write.ts).
-  В открытой транзакции планировщика проверь `lockUserMedia` и обработку редиректа.
+  отключения Telegram и «Посмотреть вместе» используют [транзакции реестра](../backend/src/registry/canonicalization.rs).
+  В открытой транзакции планировщика проверь разделяемую блокировку и обработку редиректа.
 - До блокировки строк работ и пользователей писатель берёт разделяемую блокировку,
-  [слияние](../backend/src/media/registry/media-registry.service.ts) сразу берёт исключительную.
+  [слияние](../backend/src/registry/merge.rs) сразу берёт исключительную.
   После ожидания перечитай ссылки отдельным запросом при READ COMMITTED.
   Для комментариев публикация блокирует строку работы через FOR UPDATE.
   Сверь [порядок блокировок и разрешение конфликтов](backend-architecture.md).
-- В [тесте слияния](../backend/test/media/registry/user-media-merge-postgres.integration.spec.ts)
+- В тесте слияния
   проверь оба порядка операций на отдельных соединениях, итоговые ссылки,
   сохранность данных и отсутствие дублей. Для новой таблицы определи, какая
   запись выигрывает при равном времени и что происходит при повторном переносе.
 
 **Курсор** должен воспроизводить полный порядок SQL. Для избранного и оценок
-[курсор v2](../backend/src/profile/profile-collection-cursor.service.ts) хранит время
+[курсор v2](../backend/src/media/cursor.rs) хранит время
 PostgreSQL до микросекунд и `media_ref`. Дата из JSON с миллисекундами потеряет
-часть границы. Проверь [соседние страницы](../backend/test/profile/profile-postgres.integration.spec.ts)
+часть границы. Проверь соседние страницы
 при разных временах внутри одной миллисекунды, равных временах и старом курсоре.
 
 ## Запросы, кеши и освобождение ресурсов
@@ -90,12 +94,12 @@ PostgreSQL до микросекунд и `media_ref`. Дата из JSON с м�
   [прямой вход с поиском и сброс](../frontend/test/mediaCatalogSearch.test.tsx)
   с пустым и свежим кешем. При возврате через историю браузера отдельно посчитай
   запросы поиска и каталога.
-- Для списка разрешай ссылки пакетно. В [сервисе каталога](../backend/src/media/catalog/media-catalog.service.ts)
+- Для списка разрешай ссылки пакетно. В [сервисе каталога](../backend/src/catalog.rs)
   после возможного слияния маршруты читаются повторно. Для кеша задай ключ,
   срок свежести, допустимость устаревшего ответа, предел размера и вытеснение.
   Здесь запасные карточки свежи 5 минут, при сбое доступны ещё 30 минут.
   Предел — 500 карточек. Первой вытесняется та, которую дольше всего не обновляли.
-  [Проверь](../backend/test/media/catalog/media-catalog.service.spec.ts) истечение срока
+  Проверь истечение срока
   с управляемыми часами, одновременные обращения и повтор после ошибки.
 - Назначь владельца асинхронной операции и условия её завершения. Например,
   [MediaView](../frontend/src/pages/media/ui/MediaView.tsx) продлевает выбранную комнату
@@ -109,7 +113,7 @@ PostgreSQL до микросекунд и `media_ref`. Дата из JSON с м�
 
 Воспроизведи дефект до исправления и оставь регрессионный тест. Для преобразования
 данных выбери тест функции и её потребителя, для API — клиентский запрос и HTTP
-через Nest, для SQL и гонок — PostgreSQL. Для интерфейса добавь
+через Axum, для SQL и гонок — PostgreSQL. Для интерфейса добавь
 [проверки в браузере](ui-guidelines.md). Ниже независимые примеры для PowerShell.
 Выбирай только затронутые сценарии. Пропущенный набор не подтверждает результат.
 
@@ -125,32 +129,20 @@ bun run test:companion
 bun run test:local-playback
 ```
 
-### PostgreSQL
+### Сервер и PostgreSQL
 
-Из `backend` в отдельной сессии укажи в `DATABASE_URL` пустую одноразовую БД.
-Применяй миграции только после проверки адреса. Пример для конфликта email
-и отката вложенной транзакции в [auth](../backend/test/auth/auth-postgres.integration.spec.ts).
+В Linux из корня выбери фильтр Cargo или [сценарий Docker](../backend/README.md#проверки).
+Для изменений схемы добавляй SQL и запись журнала [по порядку](deployment.md#миграции-rust-на-стенде).
+Проверь применение с нуля и с прежней версии, повторный запуск и восстановление.
 
-```powershell
-npm.cmd run db:migrate
-$env:AUTH_POSTGRES_TEST = '1'
-npm.cmd test -- --runInBand --runTestsByPath test/auth/auth-postgres.integration.spec.ts
+```bash
+cargo test --locked -p yanemedia-server --lib media::tests::
+./backend/tests/run.sh migrations
+./backend/tests/run.sh public
 ```
 
-Для других сценариев замени флаг и путь в последней паре команд.
-
-| Флаг со значением `1` | Путь от backend |
-| --- | --- |
-| `HISTORY_POSTGRES_TEST` | [test/history/history-postgres.integration.spec.ts](../backend/test/history/history-postgres.integration.spec.ts) |
-| `FAVORITES_POSTGRES_TEST` | [test/favorites/favorites-postgres.integration.spec.ts](../backend/test/favorites/favorites-postgres.integration.spec.ts) |
-| `CONTINUE_WATCHING_POSTGRES_TEST` | [test/continue-watching/continue-watching-postgres.integration.spec.ts](../backend/test/continue-watching/continue-watching-postgres.integration.spec.ts) |
-| `PROFILE_POSTGRES_TEST` | [test/profile/profile-postgres.integration.spec.ts](../backend/test/profile/profile-postgres.integration.spec.ts) |
-| `MEDIA_REGISTRY_POSTGRES_TEST` | [test/media/registry/user-media-merge-postgres.integration.spec.ts](../backend/test/media/registry/user-media-merge-postgres.integration.spec.ts) |
-
-Передавай репозиторию транзакцию из [itWithRollback](../backend/test/postgres-transaction.ts),
-чтобы вложенные операции использовали savepoint. Для независимых транзакций
-создай уникальные фикстуры и удали их по ID в finally. После теста проверь
-с другого соединения, что в затронутых таблицах не осталось тестовых данных.
+Для гонок используй независимые соединения на одноразовой БД.
+После отката проверь результат с другого соединения, как в [тесте транзакций](../backend/src/database/tests.rs).
 
 ### Состав поставки
 
@@ -165,13 +157,7 @@ docker compose config --services
 Для проверки порта сравни `services.backend.environment.PORT` в выводе
 `docker compose config --format json` с ожидаемым значением 3000. Не публикуй полный вывод с секретами. Для Laptop из Bash
 используй [обёртку](../deploy/laptop/compose.sh) `./deploy/laptop/compose.sh config --services`.
-Для обновления каталога сохрани тот же набор файлов по [инструкции каталога](../CATALOG_ASSETS_GUIDE.md).
-
-Из `backend` с доступным Docker проверь границы сборки и Compose.
-
-```powershell
-npm.cmd test -- --runInBand --runTestsByPath test/deployment/public-boundary.spec.ts test/deployment/compose-boundary.spec.ts
-```
+Для обновления каталога сохрани тот же набор файлов по [инструкции каталога](catalog-assets-guide.md).
 
 ## Перед завершением
 
