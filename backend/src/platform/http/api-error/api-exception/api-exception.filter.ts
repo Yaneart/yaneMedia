@@ -34,6 +34,13 @@ export class ApiExceptionFilter implements ExceptionFilter {
       this.logger.logUnexpectedError(ApiExceptionFilter.name);
     }
 
+    if (response.destroyed || response.writableEnded) return;
+    if (response.headersSent) {
+      // A partial stream cannot be replaced with a JSON error.
+      response.destroy();
+      return;
+    }
+
     const domainError = exception instanceof HttpException ? getDomainError(exception) : undefined;
     const body: ApiErrorResponse = {
       error: domainError ?? {

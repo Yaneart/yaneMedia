@@ -4,6 +4,27 @@ import { ApiExceptionFilter } from '../../../src/platform/http/api-error/api-exc
 import type { AppLogger } from '../../../src/platform/logging/app-logger';
 
 describe('ApiExceptionFilter', () => {
+  it.each([
+    { headersSent: true, destroyed: false, writableEnded: false },
+    { headersSent: true, destroyed: false, writableEnded: true },
+    { headersSent: false, destroyed: true, writableEnded: false },
+  ])('does not send JSON after a stream fails with %j', (state) => {
+    const logUnexpectedError = jest.fn();
+    const response = { ...state, status: jest.fn(), destroy: jest.fn() };
+    const host = {
+      switchToHttp: () => ({ getResponse: () => response }),
+    } as unknown as ArgumentsHost;
+
+    new ApiExceptionFilter({ logUnexpectedError } as unknown as AppLogger).catch(
+      new Error('stream failed'),
+      host,
+    );
+
+    expect(response.status).not.toHaveBeenCalled();
+    expect(response.destroy).toHaveBeenCalledTimes(state.destroyed || state.writableEnded ? 0 : 1);
+    expect(logUnexpectedError).toHaveBeenCalledTimes(1);
+  });
+
   it('serializes service unavailability into the public 503 error envelope', () => {
     const logUnexpectedError = jest.fn();
     const logger = {

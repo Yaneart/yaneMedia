@@ -27,6 +27,15 @@ if [[ ${1:-} == --rust-db || ${1:-} == --migrations ]]; then
   auth=(-e POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256)
 fi
 scenario=${1:-}
+ingress=false
+if [[ $scenario == --ingress || $scenario == --rollback ]]; then ingress=true; fi
+if [[ $scenario == --rollback ]]; then
+  companion=${COMPANION_DIR:-/usr/lib/yanecompanion}
+  test -x "$companion/yanecompanion"
+  probe+=(-v "$companion:/helper:ro")
+  auth+=(--add-host api.telegram.org:127.0.0.2)
+  pg_args=(-c shared_preload_libraries=pg_stat_statements)
+fi
 discovery=false
 if [[ $scenario == --discovery || $scenario == --playback-switch ]]; then discovery=true; fi
 browser=false
@@ -35,7 +44,7 @@ if [[ $scenario == --room-switch || $scenario == --room-web || $scenario == --li
 if [[ $scenario == --community-switch || $scenario == --notifications || $scenario == --bot || $scenario == --accounts || $scenario == --moderation || $scenario == --comments || $scenario == --reviews || $scenario == --friends || $scenario == --room-life || $scenario == --room-access || $scenario == --room-chat || $scenario == --room-voice || $scenario == --room-sync || $scenario == --avatars || $scenario == --profiles || $scenario == --library || $browser == true ]]; then set -- --sessions; fi
 if [[ $scenario == --auth-switch || $scenario == --ad-videos || $scenario == --ad-settings || $scenario == --ad-statistics || $discovery == true ]]; then set -- --sessions; fi
 if [[ $scenario == --room-switch || $scenario == --playback-switch || $scenario == --community-switch || $scenario == --auth-switch || $scenario == --library-switch || $scenario == --media-switch ]]; then pg_args=(-c shared_preload_libraries=pg_stat_statements); fi
-if [[ $scenario == --ingress ]]; then set -- --registration; fi
+if $ingress; then set -- --registration; fi
 if [[ $scenario == --public ]]; then
   set -- --readiness
   auth+=(--add-host api.telegram.org:127.0.0.1 --add-host fcm.googleapis.com:127.0.0.1)
@@ -63,7 +72,7 @@ for ((i=0; i<30; i++)); do
 done
 docker exec "$db" pg_isready -h 127.0.0.1 -U pilot -d pilot
 
-if [[ $scenario == --ingress ]]; then
+if $ingress; then
   # Both test processes share this namespace. No direct listener is published.
   [[ $(docker inspect -f '{{.HostConfig.NetworkMode}} {{len .HostConfig.PortBindings}}' "$db") == 'none 0' ]]
 fi
@@ -85,7 +94,7 @@ if [[ ${1:-} == --readiness || ${1:-} == --registration || ${1:-} == --sessions 
   if [[ $scenario == --community-switch || $scenario == --notifications ]]; then build+=(--features contract-metadata,contract-clock); fi
   if [[ $scenario == --room-switch || $scenario == --room-web || $scenario == --room-life || $scenario == --room-access || $scenario == --room-chat || $scenario == --room-voice || $scenario == --room-sync ]]; then build+=(--features contract-clock); fi
   if [[ $scenario == --bot ]]; then build+=(--features contract-metadata); fi
-  if [[ $scenario != --public && $scenario != --ingress ]]; then build+=(--features contract-fixtures); fi
+  if [[ $scenario != --public ]] && ! $ingress; then build+=(--features contract-fixtures); fi
   (cd .. && cargo build --locked -p yanemedia-server "${build[@]}")
   bins=$(cd .. && realpath "${CARGO_TARGET_DIR:-target}/debug")
   if [[ $scenario == --discovery ]]; then probe+=(-v "$bins/probe-torrent-discovery:/probe:ro"); fi
@@ -106,7 +115,7 @@ if [[ ${1:-} == --readiness || ${1:-} == --registration || ${1:-} == --sessions 
     if [[ $1 == --registration || $scenario == --sessions || $discovery == true ]]; then
       smtp=$(mktemp -d "${TMPDIR:?}/smtp.XXXXXXXX")
       openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
-        -addext subjectAltName=IP:127.0.0.1,DNS:localhost,DNS:oauth.telegram.org -addext basicConstraints=CA:FALSE \
+        -addext subjectAltName=IP:127.0.0.1,DNS:localhost,DNS:oauth.telegram.org,DNS:api.telegram.org -addext basicConstraints=CA:FALSE \
         -keyout "$smtp/key.pem" -out "$smtp/cert.pem" 2>/dev/null
       probe+=(-v "$smtp:/smtp:ro")
     fi
@@ -150,6 +159,12 @@ export * from "$PWD/../frontend/src/entities/playback-ads";
 export * from "$PWD/../frontend/src/entities/torrent-session/api/torrentDiscovery";
 EOF
     fi
+    if [[ $scenario == --rollback ]]; then
+      cat >>"$client/client.ts" <<EOF
+export * from "$PWD/../frontend/src/features/favorite/api/favoritesApi";
+export * from "$PWD/../frontend/src/features/companion/api/companionClient";
+EOF
+    fi
     if [[ $scenario == --library ]]; then
       cat >>"$client/client.ts" <<EOF
 export * from "$PWD/../frontend/src/features/opening-history/api/historyApi";
@@ -190,7 +205,7 @@ EOF
     probe+=(-v "$CADDY_BIN:/usr/local/bin/caddy:ro" --tmpfs /bridge)
   fi
   if [[ $scenario == --readiness ]]; then suite=readiness; fi
-  if [[ $scenario == --ingress ]]; then suite=ingress; fi
+  if $ingress; then suite=ingress; fi
   if [[ $scenario == --public ]]; then
     suite=public
     tls=$(mktemp -d "${TMPDIR:?}/public-tls.XXXXXXXX")

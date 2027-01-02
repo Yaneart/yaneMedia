@@ -11,6 +11,7 @@ const { prepare, connected } = require('./postgres.cjs');
 const web = require('/web.cjs');
 const { provider } = require('./telegram.cjs');
 
+const rollback = process.argv[2] === '--rollback' && require('./rollback.cjs');
 const origin = 'https://127.0.0.1:8443';
 const base = origin + '/api/v1';
 const ca = readFileSync('/smtp/cert.pem');
@@ -147,8 +148,10 @@ async function check(db) {
     execFileSync('caddy', ['reload', ...config], { env: { ...env, PHASE, OPEN }, stdio: 'pipe' });
   }
   try {
+    if (rollback) await rollback.setup(db, env, origin, until);
     for (const [i, name] of ['nest', 'axum', 'rollback'].entries()) {
       const axum = i === 1;
+      if (rollback) rollback.begin();
       owner = axum
         ? spawn('/public-server', [], { env, stdio: 'inherit' })
         : fork(require.resolve('../../src/main.ts'), [], { env });
@@ -172,7 +175,12 @@ async function check(db) {
           ['0100007F:0C1C'],
         );
       }
-      const open = i ? short : '*';
+      const open = i
+        ? short +
+          (rollback
+            ? ' /api/v1/media/assets/poster/* /api/v1/media/catalog/* /api/v1/media/unknown-work/availability/stream'
+            : '')
+        : '*';
       if (i) {
         await blockedLogin(503);
         await wait(resume - performance.now());
@@ -244,6 +252,7 @@ async function check(db) {
       await login(6, 429);
       await login(7, axum ? 400 : 429, 1);
       console.log(name, 'TLS, OAuth, CSRF, HEAD, OPTIONS, limits passed');
+      if (rollback) await rollback.phase(db, owner.pid, name, cookie('a'), clients[0], until);
       const ws = await socket(cookie('a'));
       const room = (
         await (
@@ -292,18 +301,26 @@ async function check(db) {
         if (axum) await Promise.all([slowRequest(false), slowRequest(true)]);
         const next = await socket(cookie('a'));
         const end = once(next, 'close', timeout());
-        reload(name + '-paused', '/unused');
+        if (rollback)
+          await rollback.pause(ca, cookie('a'), () => reload(name + '-paused', '/unused'));
+        else reload(name + '-paused', '/unused');
         assert.equal((await end)[0], 1001);
         await blockedLogin(503);
         await call('/rooms', 503, cookie('a'));
       } else ws.close();
       const stopped = once(owner, 'exit', { signal: AbortSignal.timeout(15000) });
-      owner.kill();
-      assert.deepEqual(await stopped, axum ? [0, null] : [null, 'SIGTERM']);
+      // Simulate process loss after the gate closed and the write committed.
+      const crash = rollback && axum;
+      owner.kill(crash ? 'SIGKILL' : 'SIGTERM');
+      assert.deepEqual(
+        await stopped,
+        crash ? [null, 'SIGKILL'] : axum ? [0, null] : [null, 'SIGTERM'],
+      );
       resume = performance.now() + 61000;
       console.log(name, 'stopped, room and connection checks passed');
     }
   } finally {
+    if (rollback) rollback.close();
     owner?.kill('SIGKILL');
     caddy.kill();
     issuer.closeAllConnections();
