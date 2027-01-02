@@ -1,13 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { getAuthAccountKey, clearAccountQueries, useAuth } from '@/entities/auth';
+import {
+  useGuestMigration,
+  getAuthAccountKey,
+  clearAccountQueries,
+  useAuth,
+} from '@/entities/auth';
 import type { CanonicalMediaRef, MediaLocator } from '@/entities/media';
 import {
   isTorrentPlaybackSourceRef,
   registerTorrentPlayerStop,
   resetTorrentClientScope,
-  stopTorrentSession,
 } from '@/entities/torrent-session';
 import {
   isLocalPlaybackSourceRef,
@@ -17,7 +21,6 @@ import {
   type PlaybackSession,
 } from '@/entities/playback';
 import { ApiClientError } from '@/shared/api';
-import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 
 import {
   deleteAccountContinueWatching,
@@ -37,7 +40,7 @@ import {
 import {
   canonicalizeContinueWatchingEntries,
   loadContinueWatchingEntries,
-  removeContinueWatchingEntries,
+  normalizeEntries,
   saveContinueWatchingEntries,
 } from './continueWatchingStorage';
 import { PlaybackSessionContext, type StartPlaybackSessionInput } from './playbackSessionContext';
@@ -59,6 +62,7 @@ type AccountMutation =
       userId: string;
       type: 'save';
       origin: 'playback' | 'migration';
+      retry?: boolean;
       entry: ContinueWatchingProgressEntry;
       rollback?: AccountContinueWatching;
     }
@@ -127,12 +131,18 @@ function applyMutation(
     : removeProgressEntry(current, mutation.mediaRef);
 }
 
-async function executeAccountMutation(mutation: AccountMutation) {
+async function executeAccountMutation(mutation: AccountMutation, checkOwner: () => void) {
+  checkOwner();
   if (mutation.type === 'remove') {
     return deleteAccountContinueWatching(mutation.mediaRef);
   }
 
   const { entry } = mutation;
+  if (mutation.origin === 'migration' && mutation.retry) {
+    const current = await getAccountContinueWatching();
+    checkOwner();
+    if (current.entries.some((item) => item.mediaRef === entry.mediaRef)) return current;
+  }
   return saveAccountContinueWatching(entry.mediaRef, {
     sourceRef: entry.sourceRef,
     episode: entry.episode,
@@ -147,11 +157,21 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
   const [storedSession, setStoredSession] = useState<OwnedPlaybackSession | null>(
     loadPlaybackSession,
   );
-  const [guestEntries, setGuestEntries] = useState<ContinueWatchingEntry[]>(
-    loadContinueWatchingEntries,
-  );
   const accountUserId =
     authState.status === 'authenticated' ? getAuthAccountKey(authState.user) : null;
+  const [guestEntries, setGuestEntries] = useGuestMigration(
+    accountUserId,
+    loadContinueWatchingEntries,
+    saveContinueWatchingEntries,
+    [],
+    (guest, pending) => ({
+      guest: guest.filter((entry) => isLocalPlaybackSourceRef(entry.sourceRef)),
+      pending: normalizeEntries([
+        ...guest.filter((entry) => !isLocalPlaybackSourceRef(entry.sourceRef)),
+        ...pending,
+      ]),
+    }),
+  );
   const resolvedOwnerId =
     authState.status === 'authenticated'
       ? getAuthAccountKey(authState.user)
@@ -183,17 +203,29 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
   sessionOwnerIdRef.current = session ? storedSession?.ownerId : undefined;
   currentUserIdRef.current = accountUserId;
 
+  function confirmProgress(userId: string, result: AccountContinueWatching) {
+    const confirmed = new Set(result.entries.map(({ mediaRef }) => mediaRef));
+    confirmedAccountMediaRefsRef.current.set(userId, confirmed);
+    // Another device may have saved a later item while this queue was paused.
+    mutationQueueRef.current = mutationQueueRef.current.filter((queued) => {
+      if (
+        queued.userId !== userId ||
+        queued.type !== 'save' ||
+        queued.origin !== 'migration' ||
+        !confirmed.has(queued.entry.mediaRef)
+      )
+        return true;
+      migrationQueuedRefsRef.current.delete(`${userId}:${queued.entry.mediaRef}`);
+      return false;
+    });
+  }
+
   const accountQuery = useQuery({
     queryKey: accountContinueWatchingQueryKey(accountUserId ?? 'inactive'),
     queryFn: async ({ signal }) => {
       const result = await getAccountContinueWatching(signal);
 
-      if (accountUserId) {
-        confirmedAccountMediaRefsRef.current.set(
-          accountUserId,
-          new Set(result.entries.map(({ mediaRef }) => mediaRef)),
-        );
-      }
+      if (accountUserId && !signal.aborted) confirmProgress(accountUserId, result);
 
       return result;
     },
@@ -216,15 +248,16 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
   );
 
   const mutation = useMutation<AccountContinueWatching, Error, AccountMutation>({
-    mutationFn: executeAccountMutation,
+    mutationFn: (variables) =>
+      executeAccountMutation(variables, () => {
+        if (currentUserIdRef.current !== variables.userId)
+          throw new DOMException('Account changed', 'AbortError');
+      }),
     onSuccess: (result, variables) => {
       if (currentUserIdRef.current !== variables.userId) return;
 
       failedMutationRef.current = null;
-      confirmedAccountMediaRefsRef.current.set(
-        variables.userId,
-        new Set(result.entries.map(({ mediaRef }) => mediaRef)),
-      );
+      confirmProgress(variables.userId, result);
       queryClient.setQueryData(
         accountContinueWatchingQueryKey(variables.userId),
         applyOutstandingMutations(result),
@@ -253,9 +286,9 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
         applyOutstandingMutations(variables.rollback ?? { entries: [] }),
       );
     },
-    onSettled: (_result, error) => {
+    onSettled: (_result, error, variables) => {
       mutationActiveRef.current = false;
-      if (!error) runNextMutationRef.current();
+      if (!error || currentUserIdRef.current !== variables.userId) runNextMutationRef.current();
       for (const notify of progressWaitersRef.current) notify();
     },
   });
@@ -394,18 +427,21 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
     [clearThrottleTimer, runAccountMutation],
   );
 
-  const updateGuestProgress = useCallback((nextSession: PlaybackSession) => {
-    setGuestEntries((entries) => {
-      const progress = upsertProgressEntry(entries, toGuestEntry(nextSession));
-      const snapshots = new Map(entries.map((entry) => [entry.mediaRef, entry.mediaSnapshot]));
-      snapshots.set(nextSession.mediaRef, nextSession.mediaSnapshot);
+  const updateGuestProgress = useCallback(
+    (nextSession: PlaybackSession) => {
+      setGuestEntries((entries) => {
+        const progress = upsertProgressEntry(entries, toGuestEntry(nextSession));
+        const snapshots = new Map(entries.map((entry) => [entry.mediaRef, entry.mediaSnapshot]));
+        snapshots.set(nextSession.mediaRef, nextSession.mediaSnapshot);
 
-      return progress.map((entry) => ({
-        ...entry,
-        mediaSnapshot: snapshots.get(entry.mediaRef)!,
-      }));
-    });
-  }, []);
+        return progress.map((entry) => ({
+          ...entry,
+          mediaSnapshot: snapshots.get(entry.mediaRef)!,
+        }));
+      });
+    },
+    [setGuestEntries],
+  );
 
   const recordSession = useCallback(
     (nextSession: PlaybackSession, immediate: boolean) => {
@@ -448,10 +484,6 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
         if (current && isLocalPlaybackSourceRef(current.sourceRef)) {
           storeSession({ ...current, state: 'paused' });
         }
-        if (sessionRef.current && isTorrentPlaybackSourceRef(sessionRef.current.sourceRef)) {
-          removePlaybackSession();
-          storeSession(null);
-        }
       }),
     [storeSession],
   );
@@ -471,11 +503,6 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
     if (storedSession) savePlaybackSession(storedSession.ownerId, storedSession.session);
     else removePlaybackSession();
   }, [storedSession]);
-
-  useEffect(() => {
-    if (guestEntries.length > 0) saveContinueWatchingEntries(guestEntries);
-    else removeContinueWatchingEntries();
-  }, [guestEntries]);
 
   useEffect(() => {
     const previousUserId = renderedUserIdRef.current;
@@ -540,7 +567,14 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
         entry,
       });
     }
-  }, [accountQuery.data, accountUserId, guestEntries, runAccountMutation, syncAccountProgress]);
+  }, [
+    setGuestEntries,
+    accountQuery.data,
+    accountUserId,
+    guestEntries,
+    runAccountMutation,
+    syncAccountProgress,
+  ]);
 
   useEffect(() => {
     if (
@@ -591,7 +625,7 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
   const startSession = useCallback(
     (input: StartPlaybackSessionInput) => {
       if (resolvedOwnerId === undefined) return;
-      if (!SERVER_TORRENT_ENABLED && isTorrentPlaybackSourceRef(input.sourceRef)) return;
+      if (isTorrentPlaybackSourceRef(input.sourceRef)) return;
       const previous = sessionRef.current;
       if (
         previous &&
@@ -599,15 +633,6 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
         previous.sourceRef !== input.sourceRef
       )
         resetTorrentClientScope();
-      if (
-        previous &&
-        previous.sourceRef !== input.sourceRef &&
-        isTorrentPlaybackSourceRef(previous.sourceRef)
-      )
-        void stopTorrentSession(
-          previous.sourceRef.slice('torrent:'.length),
-          new AbortController().signal,
-        ).catch(() => undefined);
 
       const durationSeconds = normalizeDuration(input.durationSeconds ?? null);
       const nextSession: PlaybackSession = {
@@ -624,9 +649,7 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
       };
 
       storeSession(nextSession, resolvedOwnerId);
-      // Torrent admission/ready is not decoded viewing progress. The renderer
-      // records the first confirmed metadata/position event after attachment.
-      if (!isTorrentPlaybackSourceRef(input.sourceRef)) recordSession(nextSession, true);
+      recordSession(nextSession, true);
     },
     [recordSession, resolvedOwnerId, storeSession],
   );
@@ -637,7 +660,7 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
 
       const entry = continueWatchingEntries.find((candidate) => candidate.mediaRef === mediaRef);
       if (!entry) return;
-      if (!SERVER_TORRENT_ENABLED && isTorrentPlaybackSourceRef(entry.sourceRef)) return;
+      if (isTorrentPlaybackSourceRef(entry.sourceRef)) return;
 
       const previous = sessionRef.current;
       if (
@@ -646,15 +669,6 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
         previous.sourceRef !== entry.sourceRef
       )
         resetTorrentClientScope();
-      if (
-        previous &&
-        previous.sourceRef !== entry.sourceRef &&
-        isTorrentPlaybackSourceRef(previous.sourceRef)
-      )
-        void stopTorrentSession(
-          previous.sourceRef.slice('torrent:'.length),
-          new AbortController().signal,
-        ).catch(() => undefined);
 
       const nextSession: PlaybackSession = {
         ...entry,
@@ -683,14 +697,9 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
         const current = sessionRef.current;
         storeSession(null);
         if (isLocalPlaybackSourceRef(current.sourceRef)) resetTorrentClientScope();
-        if (isTorrentPlaybackSourceRef(current.sourceRef))
-          void stopTorrentSession(
-            current.sourceRef.slice('torrent:'.length),
-            new AbortController().signal,
-          ).catch(() => undefined);
       }
     },
-    [canManageContinueWatching, removeAccountProgress, storageMode, storeSession],
+    [setGuestEntries, canManageContinueWatching, removeAccountProgress, storageMode, storeSession],
   );
 
   const canonicalizeContinueWatching = useCallback(
@@ -703,7 +712,7 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
       const mediaRef = canonicalMediaRefs.get(current.mediaRef);
       if (mediaRef && mediaRef !== current.mediaRef) storeSession({ ...current, mediaRef });
     },
-    [storeSession],
+    [setGuestEntries, storeSession],
   );
 
   const pauseSession = useCallback(
@@ -781,7 +790,14 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
 
       recordSession(nextSession, reason === 'seek' || reason === 'pause' || reason === 'ended');
     },
-    [authState.status, recordSession, removeAccountProgress, resolvedOwnerId, storeSession],
+    [
+      setGuestEntries,
+      authState.status,
+      recordSession,
+      removeAccountProgress,
+      resolvedOwnerId,
+      storeSession,
+    ],
   );
 
   const setVolume = useCallback(
@@ -806,11 +822,6 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
       if (current && !isPlaybackCompleted(current)) recordSession(current, true);
       storeSession(null);
       if (current && isLocalPlaybackSourceRef(current.sourceRef)) resetTorrentClientScope();
-      if (current && isTorrentPlaybackSourceRef(current.sourceRef))
-        void stopTorrentSession(
-          current.sourceRef.slice('torrent:'.length),
-          new AbortController().signal,
-        ).catch(() => undefined);
     },
     [recordSession, storeSession],
   );
@@ -829,7 +840,7 @@ export function PlaybackSessionProvider({ children }: PlaybackSessionProviderPro
       const previous = queryClient.getQueryData<AccountContinueWatching>(queryKey) ?? {
         entries: [],
       };
-      const retried = { ...failed, rollback: previous };
+      const retried = { ...failed, retry: true, rollback: previous };
       queryClient.setQueryData(queryKey, applyMutation(previous, retried));
       mutationQueueRef.current.unshift(retried);
       runNextMutationRef.current();

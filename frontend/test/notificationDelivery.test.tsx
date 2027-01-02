@@ -1,7 +1,6 @@
 import { afterAll, afterEach, expect, mock, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { MemoryRouter } from 'react-router';
-import { SERVER_TORRENT_ENABLED } from '../src/shared/config/serverTorrent';
 
 GlobalRegistrator.register();
 const { act, cleanup, fireEvent, render } = await import('@testing-library/react');
@@ -45,12 +44,12 @@ test('only new events for this account appear, can be dismissed and open the inb
   expect(reloaded.queryByRole('listitem')).toBeNull();
 });
 
-test('channel toggles are independent, respect mode and block repeat changes', () => {
+test('channel toggles are independent, include room invitations and block repeat changes', () => {
   const change = mock(() => {});
   const props = { muted: ['reply.site'], onChange: change };
   const view = render(<NotificationChannels {...props} />);
   fireEvent.click(view.getByText('Где получать уведомления'));
-  expect(!!view.queryByText('Приглашение смотреть вместе')).toBe(!SERVER_TORRENT_ENABLED);
+  expect(!!view.queryByText('Приглашение смотреть вместе')).toBe(true);
   const checkbox = view.getByLabelText('Ответ на комментарий · Сайт') as HTMLInputElement;
   expect(checkbox.checked).toBe(false);
   fireEvent.click(checkbox);

@@ -11,7 +11,7 @@
 
 <p align="center">
   <strong><a href="https://yanemedia.online">Открыть yaneMedia</a></strong>
-  · <a href="LOCAL_SETUP.md">Запустить у себя</a>
+  · <a href="docs/local-setup.md">Запустить у себя</a>
   · <a href="docs/README.md">Документация</a>
 </p>
 

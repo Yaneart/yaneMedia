@@ -1,7 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { getAuthAccountKey, clearAccountQueries, useAuth } from '@/entities/auth';
+import {
+  useGuestMigration,
+  getAuthAccountKey,
+  clearAccountQueries,
+  useAuth,
+} from '@/entities/auth';
 import type { CanonicalMediaRef, MediaLocator, MediaRef } from '@/entities/media';
 import { ApiClientError } from '@/shared/api';
 import {
@@ -41,9 +46,11 @@ type AccountFavoriteRollback = {
   queryKey: ReturnType<typeof accountFavoritesQueryKey>;
 };
 
-async function executeAccountMutation({
-  change,
-}: AccountFavoriteMutation): Promise<AccountFavorites> {
+async function executeAccountMutation(
+  { change }: AccountFavoriteMutation,
+  checkOwner: () => void,
+): Promise<AccountFavorites> {
+  checkOwner();
   if (change.type === 'remove') {
     return deleteAccountFavorite(change.mediaRefs[0]);
   }
@@ -51,6 +58,7 @@ async function executeAccountMutation({
   let result: AccountFavorites = { mediaRefs: [] };
 
   for (let offset = 0; offset < change.mediaRefs.length; offset += FAVORITES_BATCH_LIMIT) {
+    checkOwner();
     result = await addAccountFavorites(
       change.mediaRefs.slice(offset, offset + FAVORITES_BATCH_LIMIT),
     );
@@ -62,9 +70,15 @@ async function executeAccountMutation({
 export function FavoriteProvider({ children }: FavoriteProviderProps) {
   const { state: authState, setGuest, refresh: refreshAuth } = useAuth();
   const queryClient = useQueryClient();
-  const [guestMediaRefs, setGuestMediaRefs] = useState<Set<MediaRef>>(loadFavoriteMediaRefs);
   const accountUserId =
     authState.status === 'authenticated' ? getAuthAccountKey(authState.user) : null;
+  const [guestMediaRefs, setGuestMediaRefs] = useGuestMigration(
+    accountUserId,
+    loadFavoriteMediaRefs,
+    saveFavoriteMediaRefs,
+    new Set<MediaRef>(),
+    (guest, pending) => ({ guest: new Set(), pending: new Set([...guest, ...pending]) }),
+  );
   const currentUserIdRef = useRef(accountUserId);
   const renderedUserIdRef = useRef(accountUserId);
   const activeAccountMutationsRef = useRef(0);
@@ -78,12 +92,12 @@ export function FavoriteProvider({ children }: FavoriteProviderProps) {
     if (previousUserId && previousUserId !== accountUserId) {
       clearAccountQueries(queryClient, previousUserId);
     }
+    if (previousUserId !== accountUserId) {
+      migrationAttemptRef.current = null;
+      setUpdatingMediaRefs(new Set());
+    }
     renderedUserIdRef.current = accountUserId;
   }, [accountUserId, queryClient]);
-
-  useEffect(() => {
-    saveFavoriteMediaRefs(guestMediaRefs);
-  }, [guestMediaRefs]);
 
   const accountQuery = useQuery({
     queryKey: accountFavoritesQueryKey(accountUserId ?? 'inactive'),
@@ -100,7 +114,11 @@ export function FavoriteProvider({ children }: FavoriteProviderProps) {
     AccountFavoriteMutation,
     AccountFavoriteRollback | undefined
   >({
-    mutationFn: executeAccountMutation,
+    mutationFn: (variables) =>
+      executeAccountMutation(variables, () => {
+        if (currentUserIdRef.current !== variables.userId)
+          throw new DOMException('Account changed', 'AbortError');
+      }),
     onMutate: async (variables) => {
       activeAccountMutationsRef.current += 1;
       setUpdatingMediaRefs((current) => {
@@ -165,16 +183,14 @@ export function FavoriteProvider({ children }: FavoriteProviderProps) {
     },
     onSettled: (_result, _error, variables) => {
       activeAccountMutationsRef.current = Math.max(0, activeAccountMutationsRef.current - 1);
+      if (currentUserIdRef.current !== variables.userId) return;
       setUpdatingMediaRefs((current) => {
         const next = new Set(current);
         variables.change.mediaRefs.forEach((mediaRef) => next.delete(mediaRef));
         return next;
       });
 
-      if (
-        activeAccountMutationsRef.current === 0 &&
-        currentUserIdRef.current === variables.userId
-      ) {
+      if (activeAccountMutationsRef.current === 0) {
         void queryClient.invalidateQueries({
           queryKey: accountFavoritesQueryKey(variables.userId),
           exact: true,
@@ -243,16 +259,19 @@ export function FavoriteProvider({ children }: FavoriteProviderProps) {
   const canUpdateFavorites =
     status === 'ready' && (storageMode === 'guest' || accountQuery.data !== undefined);
 
-  const updateGuestFavorites = useCallback((mediaRef: MediaRef, shouldAdd: boolean) => {
-    setGuestMediaRefs((current) => {
-      if (current.has(mediaRef) === shouldAdd) return current;
+  const updateGuestFavorites = useCallback(
+    (mediaRef: MediaRef, shouldAdd: boolean) => {
+      setGuestMediaRefs((current) => {
+        if (current.has(mediaRef) === shouldAdd) return current;
 
-      const next = new Set(current);
-      if (shouldAdd) next.add(mediaRef);
-      else next.delete(mediaRef);
-      return next;
-    });
-  }, []);
+        const next = new Set(current);
+        if (shouldAdd) next.add(mediaRef);
+        else next.delete(mediaRef);
+        return next;
+      });
+    },
+    [setGuestMediaRefs],
+  );
 
   const updateFavorite = useCallback(
     (mediaRef: MediaRef, shouldAdd: boolean) => {
@@ -328,7 +347,7 @@ export function FavoriteProvider({ children }: FavoriteProviderProps) {
           : next;
       });
     },
-    [],
+    [setGuestMediaRefs],
   );
 
   return (

@@ -1,16 +1,11 @@
-import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import { CheckIcon } from '@/shared/ui/Icons';
 
 const events = [
   ['request', 'Заявка в друзья'],
   ['accept', 'Заявка принята'],
   ['reply', 'Ответ на комментарий'],
-  ...(!SERVER_TORRENT_ENABLED
-    ? [
-        ['invite', 'Приглашение смотреть вместе'],
-        ['join', 'Запрос на совместный просмотр'],
-      ]
-    : []),
+  ['invite', 'Приглашение смотреть вместе'],
+  ['join', 'Запрос на совместный просмотр'],
   ['release', 'Релизы из избранного'],
 ];
 const channels = [

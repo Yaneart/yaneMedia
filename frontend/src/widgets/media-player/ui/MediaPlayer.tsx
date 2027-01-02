@@ -12,11 +12,7 @@ import type { PlayerNavigation, PreferencesAdapter } from '@yaneart/yaneplayer';
 import type { LocalPlayback } from '@/features/companion';
 import type { PlaybackAds } from '@/entities/playback-ads';
 
-import {
-  MediaVideoRenderer,
-  type MediaVideoDirectControls,
-  type TorrentVideoTimeline,
-} from './MediaVideoRenderer';
+import { MediaVideoRenderer, type MediaVideoDirectControls } from './MediaVideoRenderer';
 
 export type MediaPlayerStatus = 'loading' | 'ready' | 'error';
 
@@ -52,7 +48,6 @@ export type MediaPlayerProps = {
   emptyState?: MediaPlayerEmptyState;
   embedded?: boolean;
   directControls?: MediaVideoDirectControls;
-  torrentTimeline?: TorrentVideoTimeline;
   localPlayback?: LocalPlayback;
   preferences?: PreferencesAdapter;
   roomPlayer?: HTMLElement | null;
@@ -135,7 +130,6 @@ export function MediaPlayer({
   emptyState,
   embedded = false,
   directControls,
-  torrentTimeline,
   localPlayback,
   preferences,
   onAdActive,
@@ -302,7 +296,6 @@ export function MediaPlayer({
             shouldAutoPlay={shouldAutoPlay}
             initialPositionSeconds={initialPositionSeconds}
             directControls={directControls}
-            torrentTimeline={torrentTimeline}
             localPlayback={localPlayback}
             preferences={preferences}
             onAdActive={onAdActive}

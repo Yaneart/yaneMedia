@@ -294,6 +294,27 @@ test('malformed version strings cannot be shown as helper version details', asyn
   expect(calls).toHaveLength(1);
 });
 
+test('an expired pairing never stores a grant and a new attempt can succeed', async () => {
+  const ordinary = respond;
+  respond = (path, method) =>
+    path === `/v1/pairings/${requestId}` && method === 'GET'
+      ? json({ state: 'expired' })
+      : ordinary(path, method);
+  const { result } = renderHook(useCompanionConnection);
+  await waitFor(() => expect(result.current.state.status).toBe('idle'));
+  await act(() => result.current.connect());
+  expect(result.current.state).toMatchObject({
+    status: 'error',
+    hasPairing: false,
+    message: expect.stringContaining('Время подтверждения истекло'),
+  });
+  expect(write).not.toHaveBeenCalled();
+  respond = ordinary;
+  await act(() => result.current.connect());
+  expect(result.current.state.status).toBe('paired');
+  expect(token).toBe(savedToken);
+});
+
 test('malformed approved proof is rejected and its request is cancelled', async () => {
   const ordinary = respond;
   respond = (path, method) =>

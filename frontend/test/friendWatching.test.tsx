@@ -6,7 +6,6 @@ import type { Room } from '../src/features/rooms/useRooms';
 import type { Person } from '../src/features/friends/useFriends';
 
 GlobalRegistrator.register();
-mock.module('../src/shared/config/serverTorrent', () => ({ SERVER_TORRENT_ENABLED: false }));
 mock.module('../src/entities/auth', () => ({
   me: mock(),
   useAuth: () => ({ state: { status: 'authenticated', user: {} } }),

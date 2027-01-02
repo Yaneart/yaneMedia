@@ -1,6 +1,5 @@
 import { shortId } from '@/shared/routing/linkIds';
 import { NoticeSender } from '@/shared/ui/Notification';
-import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import { RoomNotice, WatchNotice } from '@/features/rooms/RoomInvites';
 import { useRooms, type Invitation, type WatchRequest } from '@/features/rooms/useRooms';
 import { useMutation } from '@tanstack/react-query';
@@ -545,7 +544,7 @@ export function ReleaseNotificationsPanel({
             !notices.length &&
             !requests.length &&
             !invitations.length &&
-            (SERVER_TORRENT_ENABLED || rooms.isSuccess) &&
+            rooms.isSuccess &&
             !inbox.isPending &&
             !inbox.isError &&
             !groups.length && (

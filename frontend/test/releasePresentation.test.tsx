@@ -80,6 +80,7 @@ test('links a bot from profile, saves digest preference and disconnects the chat
       }
       if (url.endsWith('/settings/link')) return Response.json({ data: { url: linkUrl } });
       if (init?.method === 'PATCH') {
+        expect(JSON.parse(String(init.body))).toEqual({ mode: 'daily' });
         settings = { ...settings, mode: JSON.parse(String(init.body)).mode };
       }
       if (init?.method === 'DELETE') {
@@ -106,11 +107,11 @@ test('links a bot from profile, saves digest preference and disconnects the chat
   const mode = await view.findByRole('button', { name: 'Уведомления в Telegram' });
   fireEvent.click(mode);
   expect(await view.findAllByRole('option')).toHaveLength(3);
-  fireEvent.click(await view.findByRole('option', { name: 'Сводка после 20:00 МСК' }));
-  await waitFor(() => expect(mode.textContent).toContain('Сводка после 20:00 МСК'), {
+  fireEvent.click(await view.findByRole('option', { name: 'Релизы в сводке после 20:00 МСК' }));
+  await waitFor(() => expect(mode.textContent).toContain('Релизы в сводке после 20:00 МСК'), {
     container: view.container,
   });
-  expect(await view.findByText(/Включите уведомления о релизах/)).toBeTruthy();
+  expect(await view.findByText(/Релизы из избранного отключены/)).toBeTruthy();
   fireEvent.click(await view.findByRole('button', { name: 'Отключить чат' }));
   expect(await view.findByRole('button', { name: 'Подключить Telegram' })).toBeTruthy();
   expect(mutations).toEqual(['POST', 'PATCH', 'DELETE']);

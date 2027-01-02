@@ -1,5 +1,11 @@
 {
 	default_sni 89.112.10.57
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 30s
+		}
+	}
 }
 
 (yanemedia) {
@@ -9,7 +15,9 @@
 	@api path /api/v1 /api/v1/*
 	handle @api {
 		header X-Robots-Tag "noindex"
-		reverse_proxy backend:3000
+		reverse_proxy 127.0.0.1:3000 {
+			header_up X-YaneMedia-Proxy {env.AUTH_PROXY_KEY}
+		}
 	}
 
 	handle /index.html {
@@ -33,11 +41,14 @@
 	}
 
 	handle {
-		reverse_proxy backend:3000
+		reverse_proxy 127.0.0.1:3000 {
+			header_up X-YaneMedia-Proxy {env.AUTH_PROXY_KEY}
+		}
 	}
 }
 
 http://:8081 {
+	bind 127.0.0.1
 	root * /srv
 	handle /index.html {
 		file_server

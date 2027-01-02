@@ -57,13 +57,19 @@ async function createResponseError(response: Response) {
 }
 
 function parseProgressEvent(value: string): MediaAvailabilityProgressDto | null {
-  const data = value
-    .split('\n')
-    .filter((line) => line.startsWith('data:'))
-    .map((line) => line.slice(5).replace(/^ /, ''))
-    .join('\n');
+  let event = '';
+  const lines: string[] = [];
+  for (const line of value.split('\n')) {
+    if (line.startsWith('event:')) event = line.slice(6).replace(/^ /, '');
+    if (line.startsWith('data:')) lines.push(line.slice(5).replace(/^ /, ''));
+    if (line === 'data') lines.push('');
+  }
 
-  if (!data) {
+  const data = lines.join('\n');
+  if (event === 'error') {
+    throw new Error(data || 'Availability stream returned an error.');
+  }
+  if (!lines.length) {
     return null;
   }
 
@@ -122,6 +128,7 @@ export async function streamMediaAvailability(
             snapshot.availability === null ? null : mapMediaAvailability(snapshot.availability),
           state: snapshot.state,
         });
+        options.signal?.throwIfAborted();
       }
 
       boundary = buffer.indexOf('\n\n');
@@ -131,6 +138,7 @@ export async function streamMediaAvailability(
   try {
     while (true) {
       const { done, value } = await reader.read();
+      options.signal?.throwIfAborted();
       buffer += decoder.decode(value, { stream: !done });
       emitBufferedEvents();
 
@@ -138,6 +146,9 @@ export async function streamMediaAvailability(
         break;
       }
     }
+  } catch (error) {
+    void reader.cancel().catch(() => {});
+    throw error;
   } finally {
     reader.releaseLock();
   }

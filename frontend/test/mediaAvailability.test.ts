@@ -65,8 +65,48 @@ test('SSE accepts explicit null and episode sources in order', async () => {
   expect(progress.mock.calls[2][0]).toEqual({ state: 'complete', availability: null });
 });
 
-test('invalid JSON rejects the stream before progress', async () => {
-  globalThis.fetch = (async () => new Response('data: {\n\n')) as typeof fetch;
+test.each([
+  ['Media not found', 'Media not found'],
+  ['{"state":"complete","availability":null}', '{"state":"complete","availability":null}'],
+  ['first\r\ndata: second', 'first\nsecond'],
+  ['', 'Availability stream returned an error.'],
+])('SSE error is terminal text even for data %s', async (data, message) => {
+  const body = `event: error\r\nid: 1\r\ndata: ${data}\r\n\r\ndata: {"state":"complete","availability":null}\n\n`;
+  const cancel = mock();
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(body));
+    },
+    cancel,
+  });
+  globalThis.fetch = (async () => new Response(stream)) as typeof fetch;
+  const progress = mock();
+  await expect(streamMediaAvailability('work_fixture', {}, progress)).rejects.toEqual(
+    new Error(message),
+  );
+  expect(progress).not.toHaveBeenCalled();
+  expect(cancel).toHaveBeenCalledTimes(1);
+});
+
+test('abort during pending stops the rest of the same chunk', async () => {
+  const controller = new AbortController();
+  respondWithEvents(
+    { state: 'pending', availability: null },
+    { state: 'complete', availability: null },
+  );
+  const reason = new Error('Cancelled during pending');
+  const progress = mock(() => controller.abort(reason));
+  await expect(
+    streamMediaAvailability('work_fixture', { signal: controller.signal }, progress),
+  ).rejects.toBe(reason);
+  expect(progress).toHaveBeenCalledTimes(1);
+});
+
+test.each(['{', ''])('invalid JSON %s rejects the stream before progress', async (data) => {
+  globalThis.fetch = (async () =>
+    new Response(
+      `: keepalive\n\ndata: ${data}\n\ndata: {"state":"complete","availability":null}\n\n`,
+    )) as typeof fetch;
   const progress = mock();
   await expect(streamMediaAvailability('work_fixture', {}, progress)).rejects.toThrow(
     'Availability stream returned an invalid JSON payload.',
@@ -99,23 +139,27 @@ test.each([
   expect(progress).not.toHaveBeenCalled();
 });
 
-test.each([true, false])(
-  'pending stays unsettled on stream failure (bad final=%s)',
-  async (badFinal) => {
-    const client = new QueryClient();
-    const options = mediaAvailabilityQueryOptions(client, 'work_fixture');
-    const pending = { state: 'pending', availability: availability([source('partial')]) };
-    respondWithEvents(pending, ...(badFinal ? [{ state: 'complete' }] : []));
-    try {
-      await expect(client.fetchQuery({ ...options, retry: false })).rejects.toThrow(
-        badFinal ? 'Availability stream returned an invalid' : 'ended before completion',
-      );
-      expect(client.getQueryData(options.queryKey)?.settled).toBe(false);
-    } finally {
-      client.clear();
-    }
-  },
-);
+test.each([
+  ['event: error\ndata: Media not found\n\n', 'Media not found'],
+  ['data: {"state":"complete"}\n\n', 'invalid snapshot'],
+  ['', 'ended before completion'],
+])('pending stays unsettled on %s until reconnect', async (tail, reason) => {
+  const client = new QueryClient();
+  const options = mediaAvailabilityQueryOptions(client, 'work_fixture');
+  const pending = { state: 'pending', availability: availability([source('partial')]) };
+  globalThis.fetch = (async () =>
+    new Response(`data: ${JSON.stringify(pending)}\n\n${tail}`)) as typeof fetch;
+  try {
+    await expect(client.fetchQuery({ ...options, retry: false })).rejects.toThrow(reason);
+    expect(client.getQueryData(options.queryKey)?.settled).toBe(false);
+    respondWithEvents({ state: 'complete', availability: availability([source('fresh')]) });
+    const result = await client.fetchQuery({ ...options, retry: false });
+    expect(result.settled).toBe(true);
+    expect(result.availability.sources.map((item) => item.sourceRef)).toEqual(['fresh']);
+  } finally {
+    client.clear();
+  }
+});
 
 test.each([false, true])(
   'degraded final SSE keeps old sources and publishes new providers (old degraded=%s)',

@@ -1,39 +1,37 @@
-FROM oven/bun:1.3.14 AS dependencies
+FROM rust:1.101.0-bookworm AS build
+SHELL ["/bin/bash", "-c"]
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY backend/Cargo.toml backend/
+COPY backend/src backend/src
+COPY backend/assets backend/assets
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/src/target,sharing=locked \
+    cargo clean --release -p yanemedia-server && \
+    cargo build --locked --release --bins && \
+    mkdir /bin-out && cp target/release/{yanemedia-public,db-migrate,catalog-sync,catalog-cleanup,avatar-cleanup,probe-torrent-discovery} /bin-out/
 
-WORKDIR /backend
+FROM node:24.18.0-bookworm-slim AS seed
+WORKDIR /seed
+RUN npm install --no-audit --no-fund pg@8.23.0 sharp@0.35.5
+COPY backend/assets assets
+COPY backend/scripts/dev-catalog.mjs scripts/
 
-COPY package.json bun.lock ./
-RUN bun install --frozen-lockfile --network-concurrency 8
+FROM debian:bookworm-slim AS public
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl libstdc++6 && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+RUN curl -fsSL https://registry.npmjs.org/@img/sharp-libvips-linux-x64/-/sharp-libvips-linux-x64-1.3.4.tgz -o vips.tgz && \
+    echo 'e371cb713fc8822c96a0d3fb60a3d092799d0aefab6d7f1fb3b72d8d75f1d109  vips.tgz' | sha256sum -c - && \
+    tar xzf vips.tgz -C /usr/local/lib --strip-components=2 package/lib/libvips-cpp.so.8.18.7 && ldconfig && rm vips.tgz
+COPY backend/migrations migrations
+RUN chmod -R a+rX migrations
+COPY --from=build /bin-out/ /usr/local/bin/
+CMD ["yanemedia-public"]
 
-FROM node:24.18.0-bookworm-slim AS source
-WORKDIR /backend
-COPY --from=dependencies /backend/node_modules ./node_modules
-COPY . .
+FROM public AS development
+COPY --from=seed /usr/local/bin/node /usr/local/bin/
+COPY --from=seed /seed/ ./
+CMD ["sh", "-ec", "db-migrate migrations && node scripts/dev-catalog.mjs && exec yanemedia-public"]
 
-FROM source AS build-public
-RUN npm run build:public
-
-FROM node:24.18.0-bookworm-slim AS public
-WORKDIR /backend
-COPY --from=dependencies /backend/node_modules ./node_modules
-COPY --from=build-public /backend/dist-public ./dist
-COPY package.json bun.lock drizzle.config.ts ./
-COPY drizzle ./drizzle
-COPY scripts ./scripts
-COPY assets ./assets
-EXPOSE 3000
-CMD ["node", "dist/main.public"]
-
-FROM source AS build-home
-RUN npm run build
-
-FROM node:24.18.0-bookworm-slim AS home
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
-WORKDIR /backend
-COPY --from=dependencies /backend/node_modules ./node_modules
-COPY . .
-COPY --from=build-home /backend/dist ./dist
-
-EXPOSE 3000
-
-CMD ["npm", "run", "start:prod"]
+FROM public AS runtime

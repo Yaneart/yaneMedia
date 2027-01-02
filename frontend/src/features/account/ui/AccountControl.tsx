@@ -2,17 +2,12 @@ import { RightIcon } from '@/shared/ui/Icons';
 import GroupIcon from '@mingcute/react/core-regular/group';
 import { routePaths } from '@/shared/routing/routes';
 import { SponsorBadge } from '@/entities/profile/ui/SponsorBadge';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 
 import { getAuthAccountKey, logout, useAuth } from '@/entities/auth';
 import { AdminHeart } from '@/entities/profile';
-import {
-  stopTorrentSession,
-  torrentSessionQueryKeys,
-  type TorrentSession,
-} from '@/entities/torrent-session';
 import { SocialLoginLink } from '@/features/social-access';
 import { privateProfileQueryOptions } from '@/features/social-data';
 import { usePlaybackSession } from '@/features/playback-session';
@@ -35,7 +30,6 @@ const triggerClassName = [
 ].join(' ');
 
 export function AccountControl({ profilePath, placement = 'bottom' }: AccountControlProps) {
-  const queryClient = useQueryClient();
   const { state, setGuest, refresh } = useAuth();
   const { prepareForLogout } = usePlaybackSession();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -58,15 +52,6 @@ export function AccountControl({ profilePath, placement = 'bottom' }: AccountCon
 
     try {
       await prepareForLogout();
-      const knownSessions = queryClient.getQueriesData<TorrentSession | null>({
-        queryKey: torrentSessionQueryKeys.root(accountKey),
-      });
-      const sessionIds = new Set(
-        knownSessions.map(([, session]) => session?.id).filter((id): id is string => !!id),
-      );
-      await Promise.allSettled(
-        [...sessionIds].map((id) => stopTorrentSession(id, AbortSignal.timeout(5_000))),
-      );
       await logout();
       setGuest();
     } catch (error: unknown) {

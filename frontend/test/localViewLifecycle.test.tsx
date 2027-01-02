@@ -17,15 +17,11 @@ const { TorrentResumePrompt } =
   await import('../src/features/torrent-launch/ui/TorrentResumePrompt');
 const noop = () => {};
 let launch: any;
-mock.module('@/shared/config/serverTorrent', () => ({ SERVER_TORRENT_ENABLED: false }));
 mock.module('@/features/torrent-launch', () => ({
   ...episodeModel,
   useLocalTorrent,
   TorrentPreparation: () => null,
   TorrentResumePrompt,
-  TorrentLaunch: () => {
-    throw new Error('Public mounted server launch');
-  },
   LocalTorrentLaunch: (props: any) => {
     launch = props;
     return null;
@@ -490,7 +486,7 @@ test.each([false, true])(
   },
 );
 
-test('Public records only confirmed local episode progress, retains pause and rejects late results after switching to direct', async () => {
+test('Companion records only confirmed local episode progress, retains pause and rejects late results after switching to direct', async () => {
   const { requests, posts, second } = fixture();
   expect(requests).toHaveLength(0);
   const player = await startLocal();
@@ -618,7 +614,7 @@ test('episode navigation resolves only after replacing the imperative player sou
   });
 });
 
-test('Public gates episode attachment on its preroll and records only content progress', async () => {
+test('Companion gates episode attachment on its preroll and records only content progress', async () => {
   const ads = {
     videoUrls: ['https://fixture.test/ad.mp4', 'https://fixture.test/second.mp4'],
     skipAfterSeconds: 8,
@@ -662,7 +658,7 @@ test('Public gates episode attachment on its preroll and records only content pr
   expect(history.session).toMatchObject({ episode: { episodeNumber: 2 }, positionSeconds: 4 });
 });
 
-test('Public keeps the same Companion session during midroll and closes it on exit', async () => {
+test('Companion keeps the same Companion session during midroll and closes it on exit', async () => {
   const adBreak = { videoUrls: ['https://fixture.test/ad.mp4'], skipAfterSeconds: 8 };
   const app = fixture({
     loadAds: async () =>
@@ -723,20 +719,24 @@ test('a paused next episode confirms its own history when a different source res
   });
 });
 
-test('confirmed endings advance consecutive episodes whose sources share revision one', async () => {
+test('only file endings advance consecutive episodes whose HLS sources share revision one', async () => {
   const app = fixture({ thirdEpisode: true });
   const player = await startLocal();
-  const endEpisode = () => {
-    player.emit(100, null, 'playing');
+  const endWindow = (position: number) => {
+    player.emit(position, null, 'playing');
     const snapshot = { ...player.runtime.getSnapshot(), playback: 'ended' };
     player.dispatchEvent(
       new CustomEvent('yp-ended', { detail: { source: snapshot.source, snapshot } }),
     );
   };
-  act(endEpisode);
+  expect(player.navigation.autoAdvance).toBe(false);
+  act(() => endWindow(40));
+  expect(player.navigate).not.toHaveBeenCalled();
+  expect(history.session?.positionSeconds).toBe(40);
+  act(() => endWindow(100));
   await waitFor(() => expect(player.navigation.current.episodeId).toBe(app.second));
   await act(async () => {});
-  act(endEpisode);
+  act(() => endWindow(100));
   await waitFor(() => expect(player.navigation.current.episodeId).toBe(app.third));
   expect(player.navigate).toHaveBeenCalledTimes(2);
 });

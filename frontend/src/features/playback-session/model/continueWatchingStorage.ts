@@ -1,3 +1,4 @@
+import { migrationStorageKey } from '@/entities/auth';
 import type { ContinueWatchingEntry } from '@/entities/playback';
 import { isMediaRef, type CanonicalMediaRef, type MediaLocator } from '@/entities/media';
 import {
@@ -63,7 +64,7 @@ export function canonicalizeContinueWatchingEntries(
   );
 }
 
-function normalizeEntries(entries: readonly ContinueWatchingEntry[]) {
+export function normalizeEntries(entries: readonly ContinueWatchingEntry[]) {
   const uniqueEntries = new Map<string, ContinueWatchingEntry>();
 
   for (const entry of [...entries].sort((first, second) =>
@@ -93,9 +94,11 @@ function normalizeEntries(entries: readonly ContinueWatchingEntry[]) {
   return Array.from(uniqueEntries.values()).slice(0, CONTINUE_WATCHING_ENTRY_LIMIT);
 }
 
-export function loadContinueWatchingEntries(): ContinueWatchingEntry[] {
+export function loadContinueWatchingEntries(owner?: string): ContinueWatchingEntry[] {
   try {
-    const serializedEntries = window.localStorage.getItem(CONTINUE_WATCHING_STORAGE_KEY);
+    const serializedEntries = window.localStorage.getItem(
+      migrationStorageKey(CONTINUE_WATCHING_STORAGE_KEY, owner),
+    );
 
     if (!serializedEntries) {
       return [];
@@ -109,23 +112,26 @@ export function loadContinueWatchingEntries(): ContinueWatchingEntry[] {
   }
 }
 
-export function saveContinueWatchingEntries(entries: readonly ContinueWatchingEntry[]): void {
+export function saveContinueWatchingEntries(
+  entries: readonly ContinueWatchingEntry[],
+  owner?: string,
+): boolean {
   try {
+    if (!entries.length) {
+      window.localStorage.removeItem(migrationStorageKey(CONTINUE_WATCHING_STORAGE_KEY, owner));
+      return true;
+    }
     const storedEntries: StoredContinueWatching = {
       version: CONTINUE_WATCHING_STORAGE_VERSION,
       entries: normalizeEntries(entries),
     };
 
-    window.localStorage.setItem(CONTINUE_WATCHING_STORAGE_KEY, JSON.stringify(storedEntries));
+    window.localStorage.setItem(
+      migrationStorageKey(CONTINUE_WATCHING_STORAGE_KEY, owner),
+      JSON.stringify(storedEntries),
+    );
+    return true;
   } catch {
-    // Список продолжит работать только до обновления страницы.
-  }
-}
-
-export function removeContinueWatchingEntries(): void {
-  try {
-    window.localStorage.removeItem(CONTINUE_WATCHING_STORAGE_KEY);
-  } catch {
-    // Пустой список уже сохранён в памяти приложения.
+    return false;
   }
 }

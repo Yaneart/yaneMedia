@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 
 GlobalRegistrator.register();
-mock.module('../src/shared/config/serverTorrent', () => ({ SERVER_TORRENT_ENABLED: false }));
 mock.module('../src/entities/auth', () => ({
   me: mock(),
   useAuth: () => ({ state: { status: 'authenticated', user: {} } }),

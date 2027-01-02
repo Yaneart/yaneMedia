@@ -2,7 +2,7 @@ import { ApiClientError, apiRequest } from '@/shared/api';
 
 const endpoint = '/profile/kids-pin';
 const profileStatus = { credentials: 'include', cache: 'no-store' } as const;
-type KidsPinStatus = { configured: boolean; email: string };
+type KidsPinStatus = { configured: boolean; email: string | null };
 
 export const kidsPinSettingsPath = '/profile#kids-pin';
 

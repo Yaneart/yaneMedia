@@ -1,4 +1,3 @@
-import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import { useCallback, useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getAuthAccountKey, me, useAuth } from '@/entities/auth';
@@ -112,16 +111,21 @@ export function useFriendsLive(accountKey: string, title?: string, target?: stri
     if (!accountKey || typeof WebSocket === 'undefined') return;
     const url = new URL(createApiUrl('/friends/live'), window.location.href);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-    const queryKey = ['account', accountKey, 'friends'];
     let socket: WebSocket;
     let timer: number;
     let stopped = false;
     let delay = 1000;
     const syncRooms = () => {
-      if (SERVER_TORRENT_ENABLED) return;
       void client.invalidateQueries({ queryKey: ['account', accountKey, 'rooms'] });
     };
-    const sync = () => {
+    const sync = (section = 'friends', ...path: string[]) => {
+      const queryKey = ['account', accountKey, section, ...path];
+      // React Query reuses an in-flight first read even after invalidation.
+      void client.cancelQueries({
+        queryKey,
+        fetchStatus: 'fetching',
+        predicate: (q) => q.state.status === 'pending',
+      });
       void client.invalidateQueries({ queryKey });
     };
     function reportVisibility() {
@@ -148,7 +152,7 @@ export function useFriendsLive(accountKey: string, title?: string, target?: stri
         delay = 1000;
         sync();
         syncRooms();
-        void client.invalidateQueries({ queryKey: ['account', accountKey, 'chat'] });
+        sync('chat');
       };
       socket.onmessage = ({ data }) => {
         if (stopped || typeof data !== 'string' || data.startsWith('{')) return;
@@ -168,9 +172,7 @@ export function useFriendsLive(accountKey: string, title?: string, target?: stri
           const [, room, emoji] = data.split(':');
           window.dispatchEvent(new CustomEvent('room-reaction:' + room, { detail: emoji }));
         } else if (typeof data === 'string' && data.startsWith('chat:')) {
-          void client.invalidateQueries({
-            queryKey: ['account', accountKey, 'chat', data.slice(5)],
-          });
+          sync('chat', data.slice(5));
         } else if (data === 'rooms') syncRooms();
         else sync();
       };

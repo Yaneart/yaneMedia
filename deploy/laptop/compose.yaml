@@ -4,19 +4,26 @@ services:
     restart: unless-stopped
 
   backend:
-    ports: !reset []
+    # Caddy joins this namespace. Only its listeners are published.
+    ports: !override
+      - "80:80"
+      - "443:443"
+      - "127.0.0.1:8080:8080"
+    user: "${MEDIA_EGRESS_UID:-1000}:${MEDIA_EGRESS_GID:-1000}"
     restart: unless-stopped
     environment:
+      DEV_CONTAINER: "0"
+      LAPTOP_INGRESS: "1"
+      AUTH_PROXY_KEY: ${AUTH_PROXY_KEY:-}
       NODE_ENV: production
       FRONTEND_ORIGIN: https://yanemedia.online
-      SEO_TEMPLATE_URL: http://frontend:8081/index.html
+      SEO_TEMPLATE_URL: http://127.0.0.1:8081/index.html
       MEDIA_EGRESS_SOCKET: /run/media-egress/happ.sock
       MEDIA_EGRESS_DIRECT_SOCKET: /run/media-egress/direct.sock
     volumes:
       - ./deploy/laptop/run:/run/media-egress:ro
 
   turn:
-    profiles: [turn]
     image: coturn/coturn:4.19.2@sha256:ccdbc51e6f072130b0fc9eebda21f8d026d0a25581746c52557e887818011a3f
     network_mode: host
     restart: unless-stopped
@@ -28,7 +35,12 @@ services:
     tmpfs:
       - /tmp:size=8m,mode=1777,nosuid,nodev
     volumes:
-      - ./deploy/laptop/run/turn.conf:/etc/turnserver.conf:ro
+      - type: bind
+        source: ./deploy/laptop/run/turn.conf
+        target: /etc/turnserver.conf
+        read_only: true
+        bind:
+          create_host_path: false
     entrypoint: [turnserver]
     command:
       - -c
@@ -95,10 +107,11 @@ services:
 
   frontend:
     image: yanemedia-frontend:laptop
-    ports: !override
-      - "80:80"
-      - "443:443"
-      - "127.0.0.1:8080:8080"
+    network_mode: service:backend
+    networks: !reset []
+    ports: !reset []
+    environment:
+      AUTH_PROXY_KEY: ${AUTH_PROXY_KEY:-}
     restart: unless-stopped
     build:
       context: ./frontend
@@ -117,7 +130,6 @@ services:
         ARG VITE_COMPANION_DOWNLOAD_BASE_URL
         ARG VITE_COMPANION_DOWNLOAD_VERSION
         ARG VITE_YANDEX_METRIKA_ID
-        ENV VITE_SERVER_TORRENT_ENABLED=false
         ENV VITE_COMPANION_SHORT_INSTALL=true
         RUN bun run build
         RUN bun scripts/companion-redirects.ts > /tmp/companion-downloads.caddy

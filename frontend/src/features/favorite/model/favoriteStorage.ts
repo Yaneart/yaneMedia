@@ -1,3 +1,4 @@
+import { migrationStorageKey } from '@/entities/auth';
 import {
   isMediaRef,
   type CanonicalMediaRef,
@@ -35,9 +36,11 @@ export function canonicalizeFavoriteMediaRefs(
   return new Set([...mediaRefs].map((mediaRef) => canonicalMediaRefs.get(mediaRef) ?? mediaRef));
 }
 
-export function loadFavoriteMediaRefs(): Set<MediaRef> {
+export function loadFavoriteMediaRefs(owner?: string): Set<MediaRef> {
   try {
-    const serializedFavorites = window.localStorage.getItem(FAVORITES_STORAGE_KEY);
+    const serializedFavorites = window.localStorage.getItem(
+      migrationStorageKey(FAVORITES_STORAGE_KEY, owner),
+    );
 
     if (!serializedFavorites) {
       return new Set();
@@ -55,11 +58,11 @@ export function loadFavoriteMediaRefs(): Set<MediaRef> {
   }
 }
 
-export function saveFavoriteMediaRefs(mediaRefs: ReadonlySet<MediaRef>): void {
+export function saveFavoriteMediaRefs(mediaRefs: ReadonlySet<MediaRef>, owner?: string): boolean {
   try {
     if (mediaRefs.size === 0) {
-      window.localStorage.removeItem(FAVORITES_STORAGE_KEY);
-      return;
+      window.localStorage.removeItem(migrationStorageKey(FAVORITES_STORAGE_KEY, owner));
+      return true;
     }
 
     const storedFavorites: StoredFavorites = {
@@ -67,8 +70,12 @@ export function saveFavoriteMediaRefs(mediaRefs: ReadonlySet<MediaRef>): void {
       mediaRefs: Array.from(mediaRefs),
     };
 
-    window.localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(storedFavorites));
+    window.localStorage.setItem(
+      migrationStorageKey(FAVORITES_STORAGE_KEY, owner),
+      JSON.stringify(storedFavorites),
+    );
+    return true;
   } catch {
-    // Избранное продолжит работать только до обновления страницы.
+    return false;
   }
 }

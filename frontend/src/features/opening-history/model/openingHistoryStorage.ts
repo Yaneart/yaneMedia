@@ -1,3 +1,4 @@
+import { migrationStorageKey } from '@/entities/auth';
 import { isMediaRef, type CanonicalMediaRef, type MediaLocator } from '@/entities/media';
 
 import type { OpeningHistoryEntry } from './openingHistoryContext';
@@ -117,9 +118,11 @@ export function restoreOpeningHistory(
     .slice(0, OPENING_HISTORY_LIMIT);
 }
 
-export function loadOpeningHistory(): OpeningHistoryEntry[] {
+export function loadOpeningHistory(owner?: string): OpeningHistoryEntry[] {
   try {
-    const serializedHistory = window.localStorage.getItem(OPENING_HISTORY_STORAGE_KEY);
+    const serializedHistory = window.localStorage.getItem(
+      migrationStorageKey(OPENING_HISTORY_STORAGE_KEY, owner),
+    );
 
     if (!serializedHistory) {
       return [];
@@ -137,13 +140,16 @@ export function loadOpeningHistory(): OpeningHistoryEntry[] {
   }
 }
 
-export function saveOpeningHistory(entries: readonly OpeningHistoryEntry[]): void {
+export function saveOpeningHistory(
+  entries: readonly OpeningHistoryEntry[],
+  owner?: string,
+): boolean {
   try {
     const normalizedEntries = normalizeOpeningHistory(entries);
 
     if (normalizedEntries.length === 0) {
-      window.localStorage.removeItem(OPENING_HISTORY_STORAGE_KEY);
-      return;
+      window.localStorage.removeItem(migrationStorageKey(OPENING_HISTORY_STORAGE_KEY, owner));
+      return true;
     }
 
     const storedHistory: StoredOpeningHistory = {
@@ -151,17 +157,13 @@ export function saveOpeningHistory(entries: readonly OpeningHistoryEntry[]): voi
       entries: normalizedEntries,
     };
 
-    window.localStorage.setItem(OPENING_HISTORY_STORAGE_KEY, JSON.stringify(storedHistory));
+    window.localStorage.setItem(
+      migrationStorageKey(OPENING_HISTORY_STORAGE_KEY, owner),
+      JSON.stringify(storedHistory),
+    );
+    return true;
   } catch {
-    // История продолжит работать только до обновления страницы.
-  }
-}
-
-export function removeOpeningHistory(): void {
-  try {
-    window.localStorage.removeItem(OPENING_HISTORY_STORAGE_KEY);
-  } catch {
-    // История уже очищена в памяти приложения.
+    return false;
   }
 }
 

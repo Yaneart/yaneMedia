@@ -12,9 +12,8 @@ import {
 } from '@/features/rooms/playback';
 import { RoomToolbar } from './RoomToolbar';
 import { RoomChat } from '@/features/rooms/RoomChat';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { getAuthAccountKey, useAuth } from '@/entities/auth';
-import { SERVER_TORRENT_ENABLED } from '@/shared/config/serverTorrent';
 import type { AnimeSeasonChainEntry, MediaDetails } from '@/entities/media';
 import {
   getMediaSourcePlaybackIssue,
@@ -30,27 +29,13 @@ import {
   type PlaybackEpisodeSelection,
   type PlaybackSession,
 } from '@/entities/playback';
-import {
-  cacheTorrentSession,
-  isTorrentPlaybackSourceRef,
-  replaceTorrentPlayback,
-  rememberTorrentAudio,
-  switchTorrentFile,
-  stopTorrentSession,
-  torrentPlaybackSourceRef,
-  torrentSessionQueryOptions,
-  torrentSessionQueryKeys,
-  type TorrentSession,
-  type TorrentSessionState,
-  TorrentRequestError,
-} from '@/entities/torrent-session';
+import { isTorrentPlaybackSourceRef } from '@/entities/torrent-session';
 import { FavoriteButton, useFavorites } from '@/features/favorite';
 import { usePlaybackSession, usePlayerPreferences } from '@/features/playback-session';
 import { MediaCommunity } from './MediaCommunity';
 import { UserRating } from '@/features/user-rating';
 import { SeasonSelector } from '@/features/season-selection';
 import {
-  TorrentLaunch,
   LocalTorrentLaunch,
   useLocalTorrent,
   TorrentPreparation,
@@ -344,7 +329,7 @@ export function MediaView({
   const local = useLocalTorrent(preferences);
   const stopLocal = local.stop;
   const [localSelected, setLocalSelected] = useState(
-    !SERVER_TORRENT_ENABLED && isLocalPlaybackSourceRef(savedProgress?.sourceRef ?? ''),
+    isLocalPlaybackSourceRef(savedProgress?.sourceRef ?? ''),
   );
   const [localPaused, setLocalPaused] = useState(false);
   const localAutoSession = useRef<string | null>(null);
@@ -364,24 +349,6 @@ export function MediaView({
     },
     [localScope, pauseSession],
   );
-  const [torrentSelected, setTorrentSelected] = useState(
-    SERVER_TORRENT_ENABLED &&
-      (isLocalPlaybackSourceRef(savedProgress?.sourceRef ?? '') ||
-        isTorrentPlaybackSourceRef(savedProgress?.sourceRef ?? '')),
-  );
-  const [torrentPlayRequest, setTorrentPlayRequest] = useState(0);
-  const [torrentStarting, setTorrentStarting] = useState(false);
-  const [torrentPreparationState, setTorrentPreparationState] =
-    useState<TorrentSessionState | null>(null);
-  const [torrentLaunchError, setTorrentLaunchError] = useState<string | null>(null);
-  const [torrentSwitching, setTorrentSwitching] = useState(false);
-  const [torrentSourceRevision, setTorrentSourceRevision] = useState(0);
-  const torrentSwitchRef = useRef<AbortController | null>(null);
-  const torrentResumeRef = useRef<{
-    episode: PlaybackEpisodeSelection | null;
-    position: number;
-    paused: boolean;
-  } | null>(null);
   const torrentScopeRef = useRef(`${accountKey}:${media.mediaRef}`);
   useEffect(() => {
     const scope = `${accountKey}:${media.mediaRef}`;
@@ -393,12 +360,6 @@ export function MediaView({
     localChoiceMade.current = false;
     localConfirmedBinding.current = null;
     localAutoSession.current = null;
-    torrentSwitchRef.current?.abort();
-    torrentSwitchRef.current = null;
-    torrentResumeRef.current = null;
-    setTorrentSwitching(false);
-    setTorrentSelected(false);
-    setTorrentStarting(false);
   }, [accountKey, media.mediaRef, stopLocal]);
   useEffect(() => {
     if (
@@ -406,8 +367,7 @@ export function MediaView({
       (isLocalPlaybackSourceRef(savedProgress?.sourceRef ?? '') ||
         isTorrentPlaybackSourceRef(savedProgress?.sourceRef ?? ''))
     ) {
-      if (SERVER_TORRENT_ENABLED) setTorrentSelected(true);
-      else setLocalSelected(true);
+      setLocalSelected(true);
     }
   }, [localScope, savedProgress?.sourceRef]);
   useEffect(() => {
@@ -420,136 +380,6 @@ export function MediaView({
     )
       pauseSession(mediaSession);
   }, [localSelected, local.playback, local.pending, mediaSession, pauseSession]);
-  const [launchedTorrent, setLaunchedTorrent] = useState<{
-    accountKey: string;
-    session: TorrentSession;
-  } | null>(null);
-  const ownedTorrent = useRef<{
-    scope: string;
-    id: string | null;
-    playback?: PlaybackSession;
-  } | null>(null);
-  if (
-    ownedTorrent.current?.scope === localScope &&
-    ownedTorrent.current.id &&
-    mediaSession?.sourceRef === torrentPlaybackSourceRef(ownedTorrent.current.id)
-  )
-    ownedTorrent.current.playback = mediaSession;
-  useEffect(() => {
-    const detach = (reset = false) => {
-      const owned = ownedTorrent.current;
-      if (!owned || owned.scope !== localScope) return;
-      ownedTorrent.current = null;
-      torrentSwitchRef.current?.abort();
-      if (owned.id)
-        void queryClient.cancelQueries({
-          queryKey: torrentSessionQueryKeys.session(accountKey, owned.id),
-        });
-      if (owned.playback) endSession(owned.playback);
-      else if (owned.id)
-        void stopTorrentSession(owned.id, new AbortController().signal).catch(() => undefined);
-      if (reset) {
-        setLaunchedTorrent(null);
-        setReadyTorrent(null);
-        setTorrentSelected(true);
-        setTorrentStarting(false);
-      }
-    };
-    const hide = () => detach(true);
-    window.addEventListener('pagehide', hide);
-    return () => {
-      window.removeEventListener('pagehide', hide);
-      detach();
-    };
-  }, [accountKey, endSession, localScope, queryClient]);
-  const savedTorrentId =
-    SERVER_TORRENT_ENABLED &&
-    mediaSession &&
-    launchedTorrent?.accountKey === accountKey &&
-    mediaSession.sourceRef === torrentPlaybackSourceRef(launchedTorrent.session.id)
-      ? mediaSession.sourceRef.slice('torrent:'.length)
-      : null;
-  const torrentQuery = useQuery({
-    ...torrentSessionQueryOptions(accountKey, savedTorrentId ?? 'inactive'),
-    enabled: authState.status === 'authenticated' && !!savedTorrentId,
-    refetchInterval: savedTorrentId ? 60_000 : false,
-    refetchIntervalInBackground: true,
-  });
-  const torrentSession = savedTorrentId
-    ? torrentQuery.data?.id === savedTorrentId
-      ? torrentQuery.data
-      : launchedTorrent?.accountKey === accountKey && launchedTorrent.session.id === savedTorrentId
-        ? launchedTorrent.session
-        : null
-    : torrentSelected && launchedTorrent?.accountKey === accountKey
-      ? launchedTorrent.session
-      : null;
-  const [readyTorrent, setReadyTorrent] = useState<{
-    accountKey: string;
-    session: TorrentSession;
-  } | null>(null);
-  useEffect(() => {
-    if (!torrentSwitching && torrentSession?.state === 'ready' && torrentSession.playback)
-      setReadyTorrent({ accountKey, session: torrentSession });
-  }, [accountKey, torrentSession, torrentSwitching]);
-  const torrentEnded =
-    torrentQuery.isError &&
-    torrentQuery.error instanceof TorrentRequestError &&
-    torrentQuery.error.status === 404;
-  const activeTorrentId = torrentEnded ? null : savedTorrentId;
-
-  useEffect(() => {
-    if (!savedTorrentId || !torrentEnded) return;
-    setLaunchedTorrent(null);
-    setTorrentSelected(false);
-    setTorrentStarting(false);
-    setPlayerStatus('ready');
-    endSession();
-  }, [endSession, savedTorrentId, torrentEnded]);
-  const torrentPlayback =
-    torrentSwitching &&
-    readyTorrent?.accountKey === accountKey &&
-    readyTorrent.session.id === activeTorrentId
-      ? readyTorrent.session.playback
-      : !torrentEnded && torrentSession?.state === 'ready'
-        ? torrentSession.playback
-        : !torrentEnded &&
-            (torrentSession?.state === 'preparing' || torrentSwitching) &&
-            readyTorrent?.accountKey === accountKey &&
-            readyTorrent.session.id === activeTorrentId &&
-            (torrentSwitching ||
-              readyTorrent.session.selectedFileRef === torrentSession?.selectedFileRef)
-          ? readyTorrent.session.playback
-          : null;
-  const torrentUnavailable =
-    !torrentSwitching &&
-    (torrentQuery.isError ||
-      (torrentSession !== null &&
-        ['failed', 'awaiting_playback', 'awaiting_file'].includes(torrentSession.state)));
-  const torrentErrorDescription = torrentQuery.isError
-    ? 'Не удалось связаться с торрент-сервисом. Проверьте подключение и повторите попытку.'
-    : torrentSession?.failure?.code === 'TORRENT_TRANSCODE_FAILED'
-      ? 'Не удалось преобразовать видео для браузера. Попробуйте другой файл.'
-      : torrentSession?.failure?.code === 'TORRENT_PLAYBACK_TIMEOUT'
-        ? 'Видео слишком медленно загружается от участников. Попробуйте позже.'
-        : torrentSession?.failure?.code === 'TORRENT_UNSUPPORTED_MEDIA'
-          ? 'Видео не поддерживается. Выберите SDR-файл до 1080p; HDR и 4K пока недоступны.'
-          : torrentSession?.failure?.code === 'TORRENT_CAPACITY_EXCEEDED'
-            ? 'Сервис сейчас занят. Попробуйте позже.'
-            : 'Проверьте состояние торрента в выборе источника и повторите запуск.';
-  const torrentSource: MediaSourceOption | undefined =
-    torrentPlayback && torrentSession
-      ? {
-          sourceRef: `${torrentPlaybackSourceRef(torrentSession.id)}:${torrentPlayback.generation}`,
-          provider: 'torrent',
-          kind: 'hls',
-          label: 'Торрент',
-          url: torrentPlayback.hlsUrl,
-          availability: 'available',
-          browserSupported: true,
-        }
-      : undefined;
-
   const catalog = createPlaybackSourceCatalog(
     availability ?? emptyAvailability,
     !usesEpisodePlayback(media),
@@ -562,7 +392,6 @@ export function MediaView({
           absoluteEpisodeOffset: 0,
         })
       : undefined;
-  const torrentFiles = torrentEpisodes(torrentSession?.files ?? [], media, currentAnimeSeason);
   const directEpisodes = createAnimePlaybackEpisodes(
     media,
     catalog.directEpisodes,
@@ -622,8 +451,6 @@ export function MediaView({
   const retainedDirectPlayback =
     mediaSession &&
     !localSelected &&
-    !activeTorrentId &&
-    !torrentSelected &&
     directPlayback?.session.sourceRef === mediaSession.sourceRef &&
     directPlayback.session.playbackKey === mediaSession.playbackKey &&
     hasSameEpisode(directPlayback.session.episode, mediaSession.episode)
@@ -709,10 +536,7 @@ export function MediaView({
           usableDirectSources.length > 0 || retainedDirectPlayback !== null,
           directModePending && Boolean(sessionDirectEpisode),
         ));
-  const directSession =
-    playbackMode === 'direct' && !localSelected && !activeTorrentId && !torrentSelected
-      ? mediaSession
-      : null;
+  const directSession = playbackMode === 'direct' && !localSelected ? mediaSession : null;
   const hasPlaybackSources = Boolean(
     selectedEmbedSource ||
     currentDirectSources.length > 0 ||
@@ -845,19 +669,9 @@ export function MediaView({
         availability: 'available',
         browserSupported: true,
       }
-    : activeTorrentId || torrentSelected
-      ? (torrentSource ?? {
-          sourceRef: 'torrent:selection',
-          provider: 'torrent',
-          kind: 'hls' as const,
-          label: 'Торрент',
-          url: '',
-          availability: 'available' as const,
-          browserSupported: true,
-        })
-      : playbackMode === 'embed'
-        ? selectedEmbedSource
-        : selectedDirectSource;
+    : playbackMode === 'embed'
+      ? selectedEmbedSource
+      : selectedDirectSource;
   const selectedSourceRef = selectedSource?.sourceRef ?? null;
 
   const offeredProviderSources = currentDirectSources.filter(
@@ -893,17 +707,14 @@ export function MediaView({
       sessionCatalogSource.provider === selectedDirectSource?.provider);
   const isPlayerStarted = localSelected
     ? !!(local.snapshot || local.pending || local.error)
-    : activeTorrentId !== null || torrentStarting
-      ? true
-      : retainedDirectPlayback !== null ||
-        (sessionSourceMatches &&
-          (!usesPlayerEpisodes || hasSameEpisode(sessionPlaybackEpisode, selectedPlaybackEpisode)));
+    : retainedDirectPlayback !== null ||
+      (sessionSourceMatches &&
+        (!usesPlayerEpisodes || hasSameEpisode(sessionPlaybackEpisode, selectedPlaybackEpisode)));
   const isSelectingSource =
     isInitialSourceSearch &&
     selectedPlaybackMode === null &&
     !isPlayerStarted &&
     !localSelected &&
-    !torrentSelected &&
     selectedSource?.sourceRef !== savedProgress?.sourceRef &&
     !(
       selectedSource &&
@@ -916,8 +727,6 @@ export function MediaView({
     usesPlayerEpisodes &&
     !retainedDirectPlayback &&
     !localSelected &&
-    !activeTorrentId &&
-    !torrentSelected &&
     !mergeEpisodeSources([], episodeAvailability, availabilityEpisode).some(
       (source) => source.sourceRef === selectedDirectSource?.sourceRef,
     );
@@ -931,12 +740,11 @@ export function MediaView({
       : undefined;
   const localFile = localSelected ? local.playback?.fileRef : undefined;
   const localSessionId = localSelected ? local.snapshot?.sessionId : undefined;
-  const torrentFile = !localSelected && torrentPlayback ? torrentSession?.selectedFileRef : null;
   const { playbackAds, prepareNext } = usePlaybackAds(
     accountKey,
     isPlayerStarted &&
       !playbackFailed &&
-      !(localSelected ? local.error : torrentSwitching || torrentUnavailable) &&
+      !(localSelected && local.error) &&
       (playerSource?.kind === 'mp4' || playerSource?.kind === 'hls') &&
       !getMediaSourcePlaybackIssue(playerSource)
       ? {
@@ -946,9 +754,7 @@ export function MediaView({
           file:
             usesEpisodePlayback(media) && localFile && localSessionId
               ? { sessionId: localSessionId, ref: localFile }
-              : usesEpisodePlayback(media) && torrentFile && torrentSession
-                ? { sessionId: torrentSession.id, ref: torrentFile }
-                : undefined,
+              : undefined,
         }
       : null,
   );
@@ -994,191 +800,16 @@ export function MediaView({
     [accountKey, media.mediaRef, selectedSourceRef],
   );
 
-  const handleTorrentReady = useCallback(
-    (ready: TorrentSession, episode?: PlaybackEpisodeSelection | null) => {
-      if (!ready.playback) return;
-      if (ownedTorrent.current?.id !== ready.id)
-        ownedTorrent.current = { scope: localScope, id: ready.id };
-      const resolvedEpisode =
-        episode ??
-        torrentEpisodes(ready.files, media, currentAnimeSeason).find(
-          (row) => row.file.ref === ready.selectedFileRef,
-        )?.episode ??
-        null;
-      const paused = torrentResumeRef.current?.paused ?? false;
-      torrentResumeRef.current = {
-        episode: resolvedEpisode,
-        position: ready.playback.startPositionSeconds,
-        paused,
-      };
-      setTorrentStarting(false);
-      setTorrentLaunchError(null);
-      setLaunchedTorrent({ accountKey, session: ready });
-      setReadyTorrent({ accountKey, session: ready });
-      startSession({
-        mediaRef: media.mediaRef,
-        mediaSnapshot: {
-          title: media.title,
-          slug: media.slug,
-          artwork: media.poster,
-        },
-        sourceRef: torrentPlaybackSourceRef(ready.id),
-        episode: resolvedEpisode,
-        positionSeconds: ready.playback.startPositionSeconds,
-        durationSeconds: ready.playback.durationSeconds,
-      });
-      if (paused) pauseSession();
-      setPlayerStatus('loading');
-    },
-    [accountKey, currentAnimeSeason, localScope, media, pauseSession, startSession],
-  );
-
-  const handleTorrentSessionChange = useCallback(
-    (updated: TorrentSession | null) => {
-      if (updated && ownedTorrent.current?.id !== updated.id)
-        ownedTorrent.current = { scope: localScope, id: updated.id };
-      if (!updated) ownedTorrent.current = null;
-      setLaunchedTorrent(updated ? { accountKey, session: updated } : null);
-      if (!updated) {
-        setTorrentSelected(false);
-        setTorrentStarting(false);
-      }
-      if (!updated && mediaSession && isTorrentPlaybackSourceRef(mediaSession.sourceRef))
-        endSession();
-    },
-    [accountKey, endSession, localScope, mediaSession],
-  );
-
-  const handleTorrentPlaybackError = useCallback((message: string) => {
-    setTorrentLaunchError(message);
-    setPlayerStatus('error');
-  }, []);
-
-  const requestTorrentPlayback = () => {
-    torrentResumeRef.current ??= {
-      episode: requestedTorrentEpisode ?? savedProgress?.episode ?? null,
-      position: torrentResumePosition,
-      paused: mediaSession?.state === 'paused',
-    };
-    setTorrentStarting(true);
-    setTorrentPreparationState('created');
-    setTorrentLaunchError(null);
-    setPlayerStatus('loading');
-    setTorrentPlayRequest((request) => request + 1);
-  };
-
-  const replaceTorrent = useCallback(
-    async (
-      positionSeconds: number,
-      signal: AbortSignal,
-      audioTrackRef?: string,
-      audioOnly = false,
-    ) => {
-      if (!torrentSession || !torrentPlayback || !activeTorrentId)
-        throw new Error('Torrent unavailable');
-      const updated = await replaceTorrentPlayback(
-        torrentSession,
-        positionSeconds,
-        signal,
-        audioTrackRef,
-        true,
-        undefined,
-        audioOnly,
-      );
-      signal.throwIfAborted();
-      await queryClient.cancelQueries({
-        queryKey: torrentSessionQueryKeys.session(accountKey, updated.id),
-        exact: true,
-      });
-      signal.throwIfAborted();
-      cacheTorrentSession(queryClient, accountKey, updated);
-      setLaunchedTorrent({ accountKey, session: updated });
-      return updated;
-    },
-    [accountKey, activeTorrentId, queryClient, torrentPlayback, torrentSession],
-  );
-
   const resetPlayer = useCallback(() => {
     localChoiceMade.current = true;
     stopLocal();
     setLocalSelected(false);
     episodeRequestRef.current?.abort();
-    setTorrentSourceRevision((revision) => revision + 1);
-    torrentSwitchRef.current?.abort();
-    torrentSwitchRef.current = null;
-    setTorrentSwitching(false);
-    torrentResumeRef.current = null;
-    setTorrentSelected(false);
-    setTorrentStarting(false);
-    setTorrentLaunchError(null);
     if (mediaSession) {
       endSession();
     }
-    if (!activeTorrentId && launchedTorrent?.accountKey === accountKey) {
-      void stopTorrentSession(launchedTorrent.session.id, new AbortController().signal).catch(
-        () => undefined,
-      );
-      setLaunchedTorrent(null);
-    }
-    ownedTorrent.current = null;
-
     setPlayerStatus('ready');
-  }, [accountKey, activeTorrentId, endSession, launchedTorrent, mediaSession, stopLocal]);
-
-  useEffect(() => () => torrentSwitchRef.current?.abort(), [accountKey, media.mediaRef]);
-
-  const selectTorrentEpisode = async (row: TorrentEpisode, hostSignal: AbortSignal) => {
-    hostSignal.throwIfAborted();
-    if (!torrentSession || row.file.ref === readyTorrent?.session.selectedFileRef) return;
-    torrentSwitchRef.current?.abort();
-    const request = new AbortController();
-    torrentSwitchRef.current = request;
-    const signal = AbortSignal.any([hostSignal, request.signal]);
-    const adSettings = prepareNext({
-      episode: row.episode,
-      file: usesEpisodePlayback(media)
-        ? { sessionId: torrentSession.id, ref: row.file.ref }
-        : undefined,
-    });
-    setTorrentSwitching(true);
-    const audio = torrentPlayback?.audioTracks.find(
-      (track) => track.ref === torrentPlayback.selectedAudioTrackRef,
-    );
-    if (audio) rememberTorrentAudio(audio);
-    try {
-      await queryClient.cancelQueries({
-        queryKey: torrentSessionQueryKeys.session(accountKey, torrentSession.id),
-        exact: true,
-      });
-      await adSettings;
-      signal.throwIfAborted();
-      const updated = await switchTorrentFile(torrentSession, row.file.ref, 0, signal);
-      signal.throwIfAborted();
-      await queryClient.cancelQueries({
-        queryKey: torrentSessionQueryKeys.session(accountKey, updated.id),
-        exact: true,
-      });
-      signal.throwIfAborted();
-      torrentResumeRef.current = {
-        episode: row.episode,
-        position: 0,
-        paused: playbackIntentRef.current === 'paused',
-      };
-      cacheTorrentSession(queryClient, accountKey, updated);
-      handleTorrentReady(updated, row.episode);
-    } catch (error) {
-      if (!signal.aborted) {
-        setTorrentLaunchError('Не удалось переключить серию. Повторите выбор в плеере.');
-        void torrentQuery.refetch();
-      }
-      throw error;
-    } finally {
-      if (torrentSwitchRef.current === request) {
-        torrentSwitchRef.current = null;
-        setTorrentSwitching(false);
-      }
-    }
-  };
+  }, [endSession, mediaSession, stopLocal]);
 
   const selectEmbedSource = (sourceRef: string) => {
     const source = currentEmbedSources.find((candidate) => candidate.sourceRef === sourceRef);
@@ -1267,10 +898,7 @@ export function MediaView({
   const [chatPlayer, setChatPlayer] = useState<HTMLElement | null>(null);
   const [chatSlot, setChatSlot] = useState<HTMLDivElement | null>(null);
   const roomsQuery = useRooms();
-  const rooms =
-    SERVER_TORRENT_ENABLED || kids
-      ? []
-      : roomsQuery.data?.rooms.filter((r) => r.mediaRef === media.mediaRef);
+  const rooms = kids ? [] : roomsQuery.data?.rooms.filter((r) => r.mediaRef === media.mediaRef);
   const requestedRoom = useParams().roomCode ?? roomParams.get('room');
   const room = requestedRoom
     ? rooms?.find((r) => r.code === requestedRoom || r.id === requestedRoom)
@@ -1504,7 +1132,7 @@ export function MediaView({
       ) ?? getPreferredSource(sources);
     if (!source) return;
     setPreferredDirectTrackKey(getDirectTrackKey(source));
-    selectDirectSource(source, !localSelected && !activeTorrentId && !torrentSelected);
+    selectDirectSource(source, !localSelected);
   };
 
   const selectLocalFile = async (fileRef: string, signal?: AbortSignal) => {
@@ -1600,27 +1228,15 @@ export function MediaView({
           ),
           pending: local.pending,
         }
-      : (activeTorrentId || torrentSelected) && torrentFiles.length > 1
-        ? {
-            ...torrentEpisodeNavigation(
-              torrentFiles,
-              torrentSwitching
-                ? (readyTorrent?.session.selectedFileRef ?? null)
-                : (torrentSession?.selectedFileRef ?? null),
-              media.type !== 'series',
-              selectTorrentEpisode,
-            ),
-            pending: torrentSwitching,
-          }
-        : usesPlayerEpisodes && !activeTorrentId && !torrentSelected
-          ? createPlayerEpisodeNavigation(
-              directEpisodes,
-              selectedDirectEpisode,
-              media.type === 'anime' ||
-                directEpisodes.every((episode) => episode.seasonNumber === undefined),
-              selectDirectEpisode,
-            )
-          : undefined;
+      : usesPlayerEpisodes
+        ? createPlayerEpisodeNavigation(
+            directEpisodes,
+            selectedDirectEpisode,
+            media.type === 'anime' ||
+              directEpisodes.every((episode) => episode.seasonNumber === undefined),
+            selectDirectEpisode,
+          )
+        : undefined;
 
   const startBrowserPlayback = (source: MediaSourceOption) => {
     localChoiceMade.current = true;
@@ -1741,7 +1357,7 @@ export function MediaView({
                   <div className="absolute inset-0 bg-linear-to-br from-transparent via-transparent to-watermark/8" />
                 </div>
                 <div className="media-player-toolbar relative z-10 flex min-w-0 flex-wrap items-center gap-3 rounded-t-card bg-surface/70 px-4 py-3">
-                  {!SERVER_TORRENT_ENABLED && !kids && (
+                  {!kids && (
                     <RoomToolbar
                       player={chatPlayer}
                       requestedRoom={requestedRoom}
@@ -1789,100 +1405,36 @@ export function MediaView({
                       directSources={currentDirectSources}
                       selectedSource={selectedSource}
                       onTorrentOpenChange={setTorrentOpen}
-                      torrentPanel={
-                        SERVER_TORRENT_ENABLED
-                          ? (close) => (
-                              <TorrentLaunch
-                                sourceRevision={torrentSourceRevision}
-                                media={media}
-                                animeRelease={currentAnimeSeason}
-                                requestedEpisode={
-                                  torrentResumeRef.current?.episode ??
-                                  requestedTorrentEpisode ??
-                                  savedProgress?.episode ??
-                                  null
-                                }
-                                selected={torrentSelected || !!activeTorrentId}
-                                open={torrentOpen}
-                                onOpenChange={setTorrentOpen}
-                                mediaRef={media.mediaRef}
-                                season={
-                                  usesEpisodePlayback(media)
-                                    ? selectedDirectEpisode?.seasonNumber
-                                    : undefined
-                                }
-                                episode={
-                                  usesEpisodePlayback(media) &&
-                                  selectedDirectEpisode?.seasonNumber !== undefined
-                                    ? selectedDirectEpisode.episodeNumber
-                                    : undefined
-                                }
-                                activeSession={torrentSession}
-                                resumePositionSeconds={
-                                  torrentResumeRef.current?.position ?? torrentResumePosition
-                                }
-                                playRequest={torrentPlayRequest}
-                                onSourceSelect={() => {
-                                  localChoiceMade.current = true;
-                                  torrentSwitchRef.current?.abort();
-                                  torrentResumeRef.current = {
-                                    episode:
-                                      requestedTorrentEpisode ??
-                                      savedProgress?.episode ??
-                                      (userEpisodeSelectionRef.current
-                                        ? getPlaybackEpisode(selectedDirectEpisode)
-                                        : null),
-                                    position: torrentResumePosition,
-                                    paused: mediaSession?.state === 'paused',
-                                  };
-                                  if (mediaSession) endSession();
-                                  ownedTorrent.current = { scope: localScope, id: null };
-                                  setTorrentStarting(true);
-                                  setTorrentPreparationState('created');
-                                  setTorrentLaunchError(null);
-                                  setPlayerStatus('loading');
-                                  setTorrentPlayRequest((request) => request + 1);
-                                  setTorrentSelected(true);
-                                  setTorrentOpen(false);
-                                  close();
-                                }}
-                                onPlaybackError={handleTorrentPlaybackError}
-                                onPreparationChange={setTorrentPreparationState}
-                                onPlaybackReady={handleTorrentReady}
-                                onSessionChange={handleTorrentSessionChange}
-                              />
-                            )
-                          : (close) => (
-                              <LocalTorrentLaunch
-                                roomFile={roomFile}
-                                local={local}
-                                open={torrentOpen}
-                                onStart={() => {
-                                  setTorrentOpen(false);
-                                  close();
-                                  localChoiceMade.current = true;
-                                  localConfirmedBinding.current = null;
-                                  episodeRequestRef.current?.abort();
-                                  endSession();
-                                  setLocalSelected(true);
-                                  setLocalPaused(false);
-                                  setPlayerStatus('loading');
-                                }}
-                                mediaRef={media.mediaRef}
-                                season={
-                                  usesEpisodePlayback(media)
-                                    ? selectedDirectEpisode?.seasonNumber
-                                    : undefined
-                                }
-                                episode={
-                                  usesEpisodePlayback(media) &&
-                                  selectedDirectEpisode?.seasonNumber !== undefined
-                                    ? selectedDirectEpisode.episodeNumber
-                                    : undefined
-                                }
-                              />
-                            )
-                      }
+                      torrentPanel={(close) => (
+                        <LocalTorrentLaunch
+                          roomFile={roomFile}
+                          local={local}
+                          open={torrentOpen}
+                          onStart={() => {
+                            setTorrentOpen(false);
+                            close();
+                            localChoiceMade.current = true;
+                            localConfirmedBinding.current = null;
+                            episodeRequestRef.current?.abort();
+                            endSession();
+                            setLocalSelected(true);
+                            setLocalPaused(false);
+                            setPlayerStatus('loading');
+                          }}
+                          mediaRef={media.mediaRef}
+                          season={
+                            usesEpisodePlayback(media)
+                              ? selectedDirectEpisode?.seasonNumber
+                              : undefined
+                          }
+                          episode={
+                            usesEpisodePlayback(media) &&
+                            selectedDirectEpisode?.seasonNumber !== undefined
+                              ? selectedDirectEpisode.episodeNumber
+                              : undefined
+                          }
+                        />
+                      )}
                       torrentOpen={torrentOpen}
                       openRequest={sourcePickerRequest}
                       onEmbedSelect={selectEmbedSource}
@@ -1910,28 +1462,12 @@ export function MediaView({
                 loading={
                   localSelected ? (
                     <TorrentPreparation key={local.preparationId} state={local.preparationState} />
-                  ) : torrentSelected || activeTorrentId ? (
-                    <TorrentPreparation
-                      key={torrentPlayRequest}
-                      state={torrentPreparationState ?? torrentSession?.state}
-                    />
                   ) : undefined
                 }
                 selection={
-                  roomFile &&
                   localSelected &&
-                  local.snapshot?.state === 'awaiting_file' &&
-                  !targetFile ? (
-                    <TorrentResumePrompt
-                      episodic={usesEpisodePlayback(media)}
-                      onSelect={() => setTorrentOpen(true)}
-                    />
-                  ) : (localSelected && !local.snapshot && !local.pending && !local.error) ||
-                    (SERVER_TORRENT_ENABLED &&
-                      torrentSelected &&
-                      !torrentSession &&
-                      !torrentStarting &&
-                      !torrentLaunchError) ? (
+                  ((roomFile && local.snapshot?.state === 'awaiting_file' && !targetFile) ||
+                    (!local.snapshot && !local.pending && !local.error)) ? (
                     <TorrentResumePrompt
                       episodic={usesEpisodePlayback(media)}
                       onSelect={() => setTorrentOpen(true)}
@@ -1963,17 +1499,13 @@ export function MediaView({
                       : local.pending || !local.playback
                         ? 'loading'
                         : playerStatus
-                    : activeTorrentId && torrentUnavailable
-                      ? 'error'
-                      : activeTorrentId && !torrentPlayback
+                    : directSourceUnconfirmed && isPlayerStarted
+                      ? episodeAvailabilityPending
                         ? 'loading'
-                        : directSourceUnconfirmed && isPlayerStarted
-                          ? episodeAvailabilityPending
-                            ? 'loading'
-                            : 'error'
-                          : playerStatus
+                        : 'error'
+                      : playerStatus
                 }
-                onStart={torrentSelected ? requestTorrentPlayback : loadPlayer}
+                onStart={loadPlayer}
                 onReady={handlePlayerReady}
                 onError={handlePlayerError}
                 onPlay={() => {
@@ -1988,7 +1520,7 @@ export function MediaView({
                       resumeSession();
                     return;
                   }
-                  if (mediaSession && !torrentSwitchRef.current) resumeSession(mediaSession);
+                  if (mediaSession) resumeSession(mediaSession);
                 }}
                 onPause={() => {
                   if (localSelected) {
@@ -2004,7 +1536,7 @@ export function MediaView({
                     }
                     return;
                   }
-                  if (mediaSession && !torrentSwitchRef.current) pauseSession(mediaSession);
+                  if (mediaSession) pauseSession(mediaSession);
                 }}
                 onProgress={(position, duration, reason) => {
                   if (localSelected) {
@@ -2037,8 +1569,7 @@ export function MediaView({
                     updateProgress(position, duration, reason);
                     return;
                   }
-                  if (mediaSession && !torrentSwitchRef.current)
-                    updateProgress(position, duration, reason, mediaSession);
+                  if (mediaSession) updateProgress(position, duration, reason, mediaSession);
                 }}
                 onRetry={
                   localSelected
@@ -2047,16 +1578,14 @@ export function MediaView({
                           void selectLocalFile(local.snapshot.selectedFileRef);
                         else setTorrentOpen(true);
                       }
-                    : torrentSelected || activeTorrentId
-                      ? requestTorrentPlayback
-                      : directSourceUnconfirmed
-                        ? () => void retryEpisodeAvailability()
-                        : retainedDirectPlayback
-                          ? () =>
-                              restartDirectPlayback(
-                                refreshedDirectSource ?? retainedDirectPlayback.source,
-                              )
-                          : loadPlayer
+                    : directSourceUnconfirmed
+                      ? () => void retryEpisodeAvailability()
+                      : retainedDirectPlayback
+                        ? () =>
+                            restartDirectPlayback(
+                              refreshedDirectSource ?? retainedDirectPlayback.source,
+                            )
+                        : loadPlayer
                 }
                 onSelectAnotherSource={
                   alternativePanel
@@ -2065,34 +1594,14 @@ export function MediaView({
                 }
                 errorDescription={
                   (localSelected ? localLaunchError : null) ??
-                  torrentLaunchError ??
-                  (activeTorrentId
-                    ? torrentErrorDescription
-                    : directSourceUnconfirmed
-                      ? 'Не удалось подготовить выбранный источник. Повторите поиск или выберите другой.'
-                      : undefined)
+                  (directSourceUnconfirmed
+                    ? 'Не удалось подготовить выбранный источник. Повторите поиск или выберите другой.'
+                    : undefined)
                 }
                 emptyState={playerEmptyState}
                 embedded
-                torrentTimeline={
-                  torrentPlayback
-                    ? {
-                        startPositionSeconds: torrentPlayback.startPositionSeconds,
-                        durationSeconds: torrentPlayback.durationSeconds,
-                        audioMode: torrentPlayback.audioMode,
-                        timeline: torrentPlayback.timeline,
-                        playbackRates: torrentPlayback.playbackRates,
-                        audioTracks: torrentPlayback.audioTracks,
-                        selectedAudioTrackRef: torrentPlayback.selectedAudioTrackRef,
-                        generation: torrentPlayback.generation,
-                        subtitleTracks: torrentPlayback.subtitleTracks,
-                        output: torrentPlayback.output,
-                        onReplace: replaceTorrent,
-                      }
-                    : undefined
-                }
                 directControls={
-                  !localSelected && !activeTorrentId && selectedDirectSource
+                  !localSelected && selectedDirectSource
                     ? {
                         tracks: directTracks.map((track) => ({
                           value: track.key,

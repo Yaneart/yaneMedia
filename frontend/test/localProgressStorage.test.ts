@@ -1,7 +1,6 @@
 import { afterAll, afterEach, expect, mock, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 GlobalRegistrator.register();
-mock.module('@/shared/config/serverTorrent', () => ({ SERVER_TORRENT_ENABLED: false }));
 const {
   loadPlaybackSession,
   savePlaybackSession,
@@ -34,7 +33,7 @@ afterEach(() => {
 });
 afterAll(() => GlobalRegistrator.unregister());
 
-test('Public migrates legacy persisted Home session and progress without losing coordinates', () => {
+test('migrates legacy persisted session and progress without losing coordinates', () => {
   localStorage.setItem(
     'yanemedia-playback-session',
     JSON.stringify({ version: 2, ownerId: 'alice', session: old }),
@@ -81,7 +80,7 @@ test('guest local session and history stay separate from accounts; ordinary gues
   expect(mergeAccountAndGuestProgress([], [direct])).toEqual([direct]);
 });
 
-test('cloud API reads migrate Home refs and writes whitelist descriptive fields', async () => {
+test('cloud API reads migrate legacy refs and writes whitelist descriptive fields', async () => {
   let submitted: any;
   globalThis.fetch = mock(async (_url, init) => {
     if (init?.method === 'PUT') submitted = JSON.parse(init.body as string);
